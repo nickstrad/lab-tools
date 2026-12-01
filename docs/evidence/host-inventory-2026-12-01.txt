@@ -1,0 +1,143 @@
+$ date -u +%FT%TZ
+2026-12-01T23:57:37Z
+[exit 0]
+
+$ hostname
+nickstradlab
+[exit 0]
+
+$ uname -a
+Linux nickstradlab 7.0.0-44-generic #44-Ubuntu SMP PREEMPT_DYNAMIC Fri Nov  6 02:38:04 UTC 2026 x86_64 GNU/Linux
+[exit 0]
+
+$ free -h
+               total        used        free      shared  buff/cache   available
+Mem:            12Gi       1.1Gi       7.9Gi        14Mi       4.3Gi        11Gi
+Swap:          4.0Gi          0B       4.0Gi
+[exit 0]
+
+$ df -h /
+Filesystem                         Size  Used Avail Use% Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv   98G   11G   83G  11% /
+[exit 0]
+
+$ df -i /
+Filesystem                         Inodes  IUsed   IFree IUse% Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv 6553600 137750 6415850    3% /
+[exit 0]
+
+$ lscpu
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           48 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  12
+On-line CPU(s) list:                     0-11
+Vendor ID:                               AuthenticAMD
+Model name:                              AMD Ryzen 5 7640HS w/ Radeon 760M Graphics
+CPU family:                              25
+Model:                                   116
+Thread(s) per core:                      2
+Core(s) per socket:                      6
+Socket(s):                               1
+Stepping:                                1
+Frequency boost:                         enabled
+CPU(s) scaling MHz:                      57%
+CPU max MHz:                             5017.8340
+CPU min MHz:                             409.6200
+BogoMIPS:                                8583.96
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good amd_lbr_v2 nopl xtopology nonstop_tsc cpuid extd_apicid aperfmperf rapl pni pclmulqdq monitor ssse3 fma cx16 sse4_1 sse4_2 x2apic movbe popcnt aes xsave avx f16c rdrand lahf_lm cmp_legacy svm extapic cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw ibs skinit wdt tce topoext perfctr_core perfctr_nb bpext perfctr_llc mwaitx cpuid_fault cpb cat_l3 cdp_l3 hw_pstate ssbd mba perfmon_v2 ibrs ibpb stibp ibrs_enhanced vmmcall fsgsbase bmi1 avx2 smep bmi2 erms invpcid cqm rdt_a avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves cqm_llc cqm_occup_llc cqm_mbm_total cqm_mbm_local user_shstk avx512_bf16 clzero irperf xsaveerptr rdpru wbnoinvd cppc arat npt lbrv svm_lock nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold vgif x2avic v_spec_ctrl vnmi avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid overflow_recov succor smca fsrm flush_l1d amd_lbr_pmc_freeze
+Virtualization:                          AMD-V
+L1d cache:                               192 KiB (6 instances)
+L1i cache:                               192 KiB (6 instances)
+L2 cache:                                6 MiB (6 instances)
+L3 cache:                                16 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-11
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Mitigation; Safe RET
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; STIBP always-on; PBRSB-eIBRS Not affected; BHI Not affected
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Mitigation; Clear CPU buffers
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Mitigation; IBPB before exit to userspace
+[exit 0]
+
+$ systemctl is-active docker.service containerd.service postgresql.service ssh.service tailscaled.service k3s.service
+inactive
+inactive
+inactive
+active
+active
+inactive
+[exit 0]
+
+$ systemctl is-enabled docker.service docker.socket containerd.service postgresql.service
+disabled
+disabled
+disabled
+disabled
+[exit 1]
+
+$ pg_lsclusters
+Ver Cluster Port Status Owner    Data directory              Log file
+18  main    5432 down   postgres /var/lib/postgresql/18/main /var/log/postgresql/postgresql-18-main.log
+[exit 0]
+
+$ ip -brief address
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+enp2s0           UP             192.168.1.245/24 metric 100 2603:8090:5100:17d6::1b9d/128 2603:8090:5100:17d6:3a05:25ff:fe31:e860/64 fd00:dc08:da61:bf52:3a05:25ff:fe31:e860/64 fe80::3a05:25ff:fe31:e860/64 
+tailscale0       UNKNOWN        100.70.66.48/32 fd7a:115c:a1e0::a128:4231/128 fe80::c519:26e7:749d:6705/64 
+docker0          DOWN           172.17.0.1/16 
+[exit 0]
+
+$ ip route
+default via 192.168.1.1 dev enp2s0 proto dhcp src 192.168.1.245 metric 100 
+172.17.0.0/16 dev docker0 proto kernel scope link src 172.17.0.1 linkdown 
+192.168.1.0/24 dev enp2s0 proto kernel scope link src 192.168.1.245 metric 100 
+192.168.1.1 dev enp2s0 proto dhcp scope link src 192.168.1.245 metric 100 
+[exit 0]
+
+$ ss -lntu
+Netid State  Recv-Q Send-Q                          Local Address:Port  Peer Address:Port
+udp   UNCONN 0      0                                  127.0.0.54:53         0.0.0.0:*   
+udp   UNCONN 0      0                               127.0.0.53%lo:53         0.0.0.0:*   
+udp   UNCONN 0      0                        192.168.1.245%enp2s0:68         0.0.0.0:*   
+udp   UNCONN 0      0                                   127.0.0.1:323        0.0.0.0:*   
+udp   UNCONN 0      0                                     0.0.0.0:41641      0.0.0.0:*   
+udp   UNCONN 0      0                                100.70.66.48:60001      0.0.0.0:*   
+udp   UNCONN 0      0                                100.70.66.48:60002      0.0.0.0:*   
+udp   UNCONN 0      0                                       [::1]:323           [::]:*   
+udp   UNCONN 0      0          [fe80::3a05:25ff:fe31:e860]%enp2s0:546           [::]:*   
+udp   UNCONN 0      0                                        [::]:41641         [::]:*   
+tcp   LISTEN 0      128                                 127.0.0.1:37889      0.0.0.0:*   
+tcp   LISTEN 0      4096                                  0.0.0.0:22         0.0.0.0:*   
+tcp   LISTEN 0      4096                               127.0.0.54:53         0.0.0.0:*   
+tcp   LISTEN 0      4096                  100.70.66.48%tailscale0:46411      0.0.0.0:*   
+tcp   LISTEN 0      128                                 127.0.0.1:42895      0.0.0.0:*   
+tcp   LISTEN 0      4096                            127.0.0.53%lo:53         0.0.0.0:*   
+tcp   LISTEN 0      4096                                     [::]:22            [::]:*   
+tcp   LISTEN 0      4096   [fd7a:115c:a1e0::a128:4231]%tailscale0:58359         [::]:*   
+[exit 0]
+
+$ git log -3 --oneline
+acdba4c docs: checkpoint platform inventory and preserve prior publication state
+200315c Merge branch 'install-lab-dependencies' into home-lab-platform
+aec82e4 state: finalize bu-cloud publication
+[exit 0]
+
+$ git branch -r --contains 07d3577
+[exit 0]
+

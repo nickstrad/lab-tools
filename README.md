@@ -42,6 +42,28 @@ installing packages. Packages reported as unavailable in a dry run may
 appear after the indexes are refreshed. The installer only changes the
 system through APT.
 
+## Ubuntu lab dependencies
+
+```sh
+./install-lab-dependencies.sh --dry-run
+sudo ./install-lab-dependencies.sh
+```
+
+Installs Docker, Go, PostgreSQL, and Mosh from Ubuntu 26.04 LTS package
+repositories. Mosh provides roaming SSH-based terminal sessions. Use the
+separate terminal tools installer above for shell utilities.
+
+APT may briefly start services during package installation. The installer
+then stops and disables Docker, its socket, containerd, and the PostgreSQL
+umbrella service. PostgreSQL clusters configured for automatic startup are
+switched to manual startup. Run the script when those services can be stopped
+safely.
+
+Start Docker with `sudo systemctl start docker.service`. Stop it with
+`sudo systemctl stop docker.socket docker.service containerd.service`.
+Use `pg_lsclusters` to find PostgreSQL cluster names and versions, then run
+`sudo pg_ctlcluster VERSION NAME start` or `sudo pg_ctlcluster VERSION NAME stop`.
+
 ## Perplexity search
 
 `pplx-search` searches the web through the Perplexity search API. It requires

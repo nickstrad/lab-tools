@@ -93,7 +93,12 @@ func (c apiClient) search(ctx context.Context, key, query string, count int, fil
 			return nil, errors.New("invalid search API response")
 		}
 		if response.Results == nil {
-			response.Results = []result{}
+			return nil, errors.New("invalid search API response")
+		}
+		for _, r := range response.Results {
+			if strings.TrimSpace(r.URL) == "" {
+				return nil, errors.New("invalid search API response")
+			}
 		}
 		return response.Results, nil
 	}

@@ -177,16 +177,29 @@ func TestHTTPStatusesAndRetries(t *testing.T) {
 }
 
 func TestEmptyAndMalformedResponses(t *testing.T) {
-	for _, body := range []string{`{"results":[]}`, `{"results":null}`, `{}`, `null`, `not json ` + testKey, `{"results":"` + testKey + `"}`, `{} trailing`} {
+	for _, body := range []string{
+		`{"results":[]}`,
+		`{"results":null}`,
+		`{}`,
+		`null`,
+		`{"results":[{"title":"Missing URL"}]}`,
+		`{"results":[{"url":null}]}`,
+		`{"results":[{"url":""}]}`,
+		`{"results":[{"url":" \t\n"}]}`,
+		`{"results":[{"url":"https://one.example"},{"title":"Missing URL"}]}`,
+		`not json ` + testKey,
+		`{"results":"` + testKey + `"}`,
+		`{} trailing`,
+	} {
 		t.Run(body, func(t *testing.T) {
 			c := testClient(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) })
 			code, out, stderr := invoke([]string{"--json", "query"}, nil, testKey, c)
-			valid := body == `{"results":[]}` || body == `{"results":null}` || body == `{}` || body == `null`
+			valid := body == `{"results":[]}`
 			if valid {
 				if code != 0 || out != "[]\n" || stderr != "" {
 					t.Fatalf("code %d stdout %q stderr %q", code, out, stderr)
 				}
-			} else if code == 0 || out != "" || strings.Contains(stderr, testKey) || !strings.Contains(stderr, "invalid search API response") {
+			} else if code != 1 || out != "" || stderr != "pplx-search: invalid search API response\n" {
 				t.Fatalf("code %d stdout %q stderr %q", code, out, stderr)
 			}
 		})

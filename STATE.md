@@ -8,7 +8,7 @@ Done:
 - Baseline `f419cc3` contains published pplx-search.
 - Build `d85cbd2` added bu-cloud and GO-CODING-APPROACH.md; handoff `695a40d`.
 - Independent cross-family review: `/root/runs/bu-cloud-tool/review.md`, verdict NITS.
-- This repair addresses required findings 1–3: bounded post-cancel browser settling with terminal confirmation and two inactive observations separated by the poll interval; terminal JSON survives cleanup errors with diagnostic/exit 1; known terminal runs skip cancellation but stop owned browsers; malformed create/start adapter tests retain IDs and CLI/executable fake-HTTP tests prove failed start PATCH stop.
+- Repair commit `f14abd0` addresses required findings 1–3: bounded post-cancel browser settling with terminal confirmation and two inactive observations separated by the poll interval; terminal JSON survives cleanup errors with diagnostic/exit 1; known terminal runs skip cancellation but stop owned browsers; malformed create/start adapter tests retain IDs and CLI/executable fake-HTTP tests prove failed start PATCH stop.
 - README documents the production 2-second grace, fresh 60-second cleanup budget, delayed-provisioning limitation and output/exit semantics. Go guide remains consistent.
 - Optional finding 4: documented second SIGINT remains captured during cleanup. Finding 5 (additional output/error fields) deferred as outside this repair. Finding 6 (stale state) corrected here.
 

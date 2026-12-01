@@ -58,7 +58,10 @@ redirects carrying credentials. Bound response sizes and redact transport
 errors and upstream bodies. Retry only when safe, with a small bound and
 cancellable waits; never retry non-idempotent creation blindly. For paid
 resources, track ownership, set supported server limits, and use a fresh,
-bounded cleanup context after cancellation. Report cleanup failure.
+bounded cleanup context after cancellation. Report cleanup failure with a
+nonzero exit; preserve a validated terminal result when the tool's documented
+output contract permits it. Account for asynchronous provisioning with bounded
+rechecks rather than assuming a single list proves cleanup.
 
 ## Tests, portability and handoff
 

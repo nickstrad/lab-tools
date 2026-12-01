@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/nickstrad/lab-tools/bu-cloud/internal/browseruse"
 	"github.com/nickstrad/lab-tools/bu-cloud/internal/cli"
@@ -45,7 +46,7 @@ type brokenWriter struct{}
 
 func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New(token) }
 func TestCLIIntegration(t *testing.T) {
-	for _, name := range []string{"run", "failed", "cancelled", "list", "start", "stop", "start write failure", "write failure"} {
+	for _, name := range []string{"run", "failed", "cancelled", "list", "start", "stop", "start write failure", "write failure", "cleanup failure", "failed cleanup failure", "malformed start", "poll failure"} {
 		t.Run(name, func(t *testing.T) {
 			stopped := false
 			canceled := false
@@ -55,11 +56,19 @@ func TestCLIIntegration(t *testing.T) {
 				}
 				switch {
 				case r.URL.Path == "/runs":
+					if name == "poll failure" {
+						io.WriteString(w, strings.Replace(run, "completed", "queued", 1))
+						return
+					}
 					io.WriteString(w, run)
 				case strings.HasSuffix(r.URL.Path, "/status"):
+					if name == "poll failure" {
+						w.WriteHeader(503)
+						return
+					}
 					status := "completed"
-					if name == "failed" || name == "cancelled" {
-						status = name
+					if name == "failed" || name == "cancelled" || name == "failed cleanup failure" {
+						status = strings.Fields(name)[0]
 					}
 					io.WriteString(w, `{"status":"`+status+`"}`)
 				case strings.HasSuffix(r.URL.Path, "/cancel"):
@@ -67,17 +76,29 @@ func TestCLIIntegration(t *testing.T) {
 					io.WriteString(w, run)
 				case strings.HasPrefix(r.URL.Path, "/runs/"):
 					body := run
-					if name == "failed" || name == "cancelled" {
-						body = strings.Replace(body, "completed", name, 1)
+					if name == "failed" || name == "cancelled" || name == "failed cleanup failure" {
+						body = strings.Replace(body, "completed", strings.Fields(name)[0], 1)
 					}
 					io.WriteString(w, body)
 				case r.Method == "GET":
+					if strings.Contains(name, "cleanup failure") {
+						io.WriteString(w, `{"items":[`+strings.TrimSuffix(browser, "}")+`,"agentSessionId":"`+session+`"}],"totalItems":1,"pageNumber":1,"pageSize":100}`)
+						return
+					}
 					io.WriteString(w, `{"items":[],"totalItems":0,"pageNumber":1,"pageSize":100}`)
 				case r.Method == "POST":
 					w.WriteHeader(201)
+					if name == "malformed start" {
+						io.WriteString(w, strings.Replace(browser, "wss://example.com/cdp", "bad-url", 1))
+						return
+					}
 					io.WriteString(w, browser)
 				case r.Method == "PATCH":
 					stopped = true
+					if strings.Contains(name, "cleanup failure") {
+						w.WriteHeader(503)
+						return
+					}
 					io.WriteString(w, strings.Replace(browser, "active", "stopped", 1))
 				default:
 					t.Error("unexpected request")
@@ -88,7 +109,7 @@ func TestCLIIntegration(t *testing.T) {
 			switch name {
 			case "list":
 				args = []string{"browsers", "list"}
-			case "start", "start write failure":
+			case "start", "start write failure", "malformed start":
 				args = []string{"browser", "start"}
 			case "stop":
 				args = []string{"browser", "stop", id}
@@ -108,14 +129,33 @@ func TestCLIIntegration(t *testing.T) {
 				return cloud.New(c, time.Millisecond, time.Second), e
 			})
 			want := 0
-			if strings.Contains(name, "failure") || name == "failed" || name == "cancelled" {
+			if strings.Contains(name, "failure") || name == "failed" || name == "cancelled" || name == "malformed start" {
 				want = 1
 			}
 			if code != want || strings.Contains(stderr.String(), token) {
 				t.Fatal(code, &out, &stderr)
 			}
-			if (name == "run" || name == "failed" || name == "cancelled" || name == "write failure") && !canceled {
-				t.Fatal("missing cancel")
+			if canceled && name != "poll failure" {
+				t.Fatal("terminal run cancelled unnecessarily")
+			}
+			if strings.Contains(name, "cleanup failure") {
+				var result struct {
+					Status string  `json:"status"`
+					Result *string `json:"result"`
+				}
+				wantStatus := "completed"
+				if name == "failed cleanup failure" {
+					wantStatus = "failed"
+				}
+				if json.Unmarshal(out.Bytes(), &result) != nil || result.Status != wantStatus || result.Result == nil || *result.Result != "Example Domain" || !strings.Contains(stderr.String(), "billing cleanup failed") || !stopped {
+					t.Fatal(code, &out, &stderr)
+				}
+			}
+			if name == "poll failure" && (out.Len() != 0 || !canceled || code != 1) {
+				t.Fatal(code, &out, &stderr, canceled)
+			}
+			if name == "malformed start" && (out.Len() != 0 || !stopped || stderr.Len() == 0) {
+				t.Fatal(code, &out, &stderr, stopped)
 			}
 			if (name == "stop" || name == "start write failure") && !stopped {
 				t.Fatal("missing stop")

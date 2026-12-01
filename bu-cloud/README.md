@@ -27,7 +27,11 @@ Put flags before positional arguments. Data output is always JSON, one
 value per command. Errors and help go to stderr. Exit codes follow
 `pplx-search`: 0 for success/help, 2 for flag/command syntax errors, 1 for
 validation, provider, cleanup or output errors. Failed and cancelled runs
-print their terminal JSON and exit 1. Run output contains `id`, `sessionId`,
+print their terminal JSON and exit 1. A valid terminal result is also printed
+when billing cleanup fails; stderr reports cleanup failure and the exit code
+is 1, even if the JSON status is `completed`. Consumers must check the exit
+code as well as status. Errors before a valid terminal result produce no
+result JSON. Run output contains `id`, `sessionId`,
 `status`, `model` and nullable `result`; browser output contains `id`,
 `status`, nullable `cdpUrl` and nullable `agentSessionId`. List emits an array
 across all pages, including stopped browsers and `[]` for no browsers.
@@ -40,14 +44,29 @@ fetches `/runs/{id}` once terminal. The default model is `bu-ultrafast`;
 `bu-fast` is also supported. Its local deadline defaults to five minutes
 (range 1 second–1 hour). SIGINT and SIGTERM trigger cleanup.
 
-Every exit after receiving resource IDs attempts the idempotent
-`POST /runs/{id}/cancel`, then lists browsers filtered by the new
-`agentSessionId` and stops each active browser with
-`PATCH /browsers/{id}` and `{"action":"stop"}`. Cleanup uses a fresh
-60-second context, including after cancellation or polling failure.
-A failed cancellation does not prevent browser cleanup. Cleanup failures
-exit nonzero and identify resources to inspect; the tool never selects
-unrelated preexisting sessions for cleanup.
+Known terminal runs skip cancellation and list browsers filtered by the new
+`agentSessionId`, stopping each active browser with `PATCH /browsers/{id}`
+and `{"action":"stop"}`. Nonterminal or unknown runs first attempt
+`POST /runs/{id}/cancel`; its response must confirm a terminal state.
+A failed cancellation remains a cleanup error, even if a subsequent status
+check finds the run terminal, and does not prevent browser cleanup.
+
+After cancellation, cleanup rechecks the owned browser list until there are
+two consecutive observations with no active browsers, separated by a
+two-second grace period (the injected poll interval in tests). Active
+browsers, including late arrivals, are stopped and reset that count. If the
+cancel response did not confirm terminal state, cleanup also rechecks run
+status. Settling requires terminal confirmation. All cleanup uses a fresh
+60-second context, including after cancellation or polling failure; request
+time counts toward this bound. List/stop/ownership failures, unconfirmed
+cancellation, or expiration produce exit 1 with resource IDs to inspect.
+Only validated browsers belonging to the newly owned session are stopped.
+
+These bounded observations reduce the provisioning race; they cannot prevent
+arbitrarily delayed browser provisioning after the settling window. Inspect
+the reported run/session/browser IDs after any cleanup failure. SIGINT and
+SIGTERM remain captured during cleanup, so a second Ctrl-C does not force
+exit; hard process termination can interrupt cleanup.
 
 V4 keeps agent browsers alive for at least 120 seconds after a run, which
 is billed. We explicitly send `keepAlive: 120` and stop them during cleanup.

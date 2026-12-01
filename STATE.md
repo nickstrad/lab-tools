@@ -1,23 +1,24 @@
 # Current state
 
-Goal: add the general Browser Use Cloud v4 CLI and a standing Go coding guide.
-Spec: `/root/runs/bu-cloud-tool/sol-brief.md`; Nick's 2026-12-01 bu-cloud brief.
-Status: implementation complete in `bu-cloud-sol`, awaiting independent review and live smoke.
+Goal: add the general Browser Use Cloud v4 CLI and standing Go coding guide.
+Spec: `/root/briefs/bu-cloud-tool-brief.md`.
+Status: one authorized repair round complete on `bu-cloud-repair`; awaiting fresh confirm review and coordinator-owned live smoke.
 
 Done:
-- Existing `pplx-search` is published on main (baseline `f419cc3cf02ffc45cbc724657c8e8d41ef4910c7`; prior publication evidence: `/root/runs/labtools-pplx-report.md`).
-- `d85cbd29d71c20e41fa29cc2725ed37f1d4b3c81` added `bu-cloud/`: its own module, pure domain, provider adapter, service/client interface, CLI and executable. Commands: run, browsers list, browser start, browser stop.
-- Added owned-run cancellation and browser stop cleanup on completion, cancellation, timeout and polling errors; standalone browser lifetime and output-failure cleanup; request deadlines, redirects rejected, UUID/response validation and redacted failures.
-- Added per-layer tests, fake HTTP integration, real executable wiring and a read-only key-gated live list test. No live key loaded or used by builder.
-- Added `GO-CODING-APPROACH.md`, tool README and root README pointer. API v4 has no maxSteps/run timeout field; documented rejection of --max-steps and local --timeout instead.
+- Baseline `f419cc3` contains published pplx-search.
+- Build `d85cbd2` added bu-cloud and GO-CODING-APPROACH.md; handoff `695a40d`.
+- Independent cross-family review: `/root/runs/bu-cloud-tool/review.md`, verdict NITS.
+- This repair addresses required findings 1–3: bounded post-cancel browser settling with terminal confirmation and two inactive observations separated by the poll interval; terminal JSON survives cleanup errors with diagnostic/exit 1; known terminal runs skip cancellation but stop owned browsers; malformed create/start adapter tests retain IDs and CLI/executable fake-HTTP tests prove failed start PATCH stop.
+- README documents the production 2-second grace, fresh 60-second cleanup budget, delayed-provisioning limitation and output/exit semantics. Go guide remains consistent.
+- Optional finding 4: documented second SIGINT remains captured during cleanup. Finding 5 (additional output/error fields) deferred as outside this repair. Finding 6 (stale state) corrected here.
 
-In progress: independent review and live smoke, owned by coordinator. Builder implementation and offline checks are complete.
+In progress: fresh confirm review, owned by coordinator. No additional repair round dispatched.
 Next:
-1. Independently review committed `bu-cloud-sol` diff and offline checks.
-2. Coordinator runs authorized live list + trivial timed run, then confirms/stops only smoke-owned browsers.
-3. Address review findings; land only after passing review. Coordinator pushes main and writes `/root/runs/bu-cloud-tool/summary.md`.
+1. Coordinator dispatches fresh confirm review against the repair commit and prior NITS.
+2. After passing review, coordinator performs authorized live list + trivial timed run and verifies/stops only smoke-owned browsers.
+3. Coordinator owns landing, pushing and final summary; none performed by repair agent.
 
-Open decisions/blockers: no build blocker. Vendor schema cannot enforce a step cap or server run deadline; local deadline and model/search budget are documented. Lost creation responses can prevent ID-based cleanup; errors instruct inspection before retrying.
-Resume: `/root/Software/lab-tools-bu-cloud-sol`, branch `bu-cloud-sol`; inspect git status/log. Builder result: `/root/runs/bu-cloud-tool/sol-result.md`. Coordinator owns orchestration; builder must not dispatch agents, source the real key, merge or push.
-Validation: `go test ./...`, `go test -race ./...`, `go vet ./...`, CGO-disabled Linux amd64 and darwin arm64 builds, and `git diff --check` all passed. Test commands explicitly unset BROWSER_USE_API_KEY, skipping the read-only live test. Live validation pending.
-Knowledge/scripts assessment: the new guide, README and tests cover the reusable project findings. No separate docs/knowledge or work-scripts additions warranted; no new VM findings for kb.
+Open decisions/blockers: no offline implementation blocker. Bounded observations cannot prevent arbitrarily delayed provisioning. Lost creation responses may omit cleanup IDs. Live smoke remains pending.
+Resume: `/root/Software/lab-tools-bu-cloud-repair`, branch `bu-cloud-repair`; inspect git log/status. Reports: `/root/runs/bu-cloud-tool/{sol-result,review,repair-result}.md`. No background run. Do not source keys, make live calls, delegate, merge or push in this repair seat.
+Validation: required module tests, race tests, vet, CGO-disabled linux/amd64 and darwin/arm64 builds to /tmp, and git diff --check all pass, including terminal-confirmation expiration tests. Every Go check explicitly unsets BROWSER_USE_API_KEY. No live smoke performed.
+Knowledge/scripts assessment: README, guide and tests capture these project findings; no separate docs/knowledge or work-scripts addition warranted, and no durable VM finding for kb.

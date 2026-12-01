@@ -39,35 +39,10 @@ func (s *Service) Run(ctx context.Context, t domain.Task) (result domain.Result,
 	owned, createErr := s.client.CreateRun(ctx, t)
 	// Even a malformed create response may contain valid IDs needed for cleanup.
 	// No caller can supply a sessionId: this POST always creates our own session.
+	knownTerminal := createErr == nil && owned.Validate() == nil && domain.Terminal(owned.Status)
 	defer func() {
-		cleanupCtx, done := context.WithTimeout(context.Background(), s.cleanup)
-		defer done()
-		var cleanupErr error
-		if domain.ValidID(owned.ID) {
-			if e := s.client.CancelRun(cleanupCtx, owned.ID); e != nil {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("could not confirm run cancellation (run %s)", owned.ID))
-			}
-		}
-		if domain.ValidID(owned.SessionID) {
-			browsers, e := s.client.ListBrowsers(cleanupCtx, owned.SessionID)
-			if e != nil {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("could not list owned browsers (session %s)", owned.SessionID))
-			} else {
-				for _, b := range browsers {
-					if b.Validate() != nil || b.AgentSessionID == nil || *b.AgentSessionID != owned.SessionID {
-						cleanupErr = errors.Join(cleanupErr, errors.New("invalid owned browser response"))
-						continue
-					}
-					if b.Status == "active" {
-						if _, e = s.client.StopBrowser(cleanupCtx, b.ID); e != nil {
-							cleanupErr = errors.Join(cleanupErr, fmt.Errorf("could not confirm browser stop (browser %s)", b.ID))
-						}
-					}
-				}
-			}
-		}
-		if cleanupErr != nil {
-			err = errors.Join(err, errors.New("billing cleanup failed; check the identified resources"), cleanupErr)
+		if e := s.cleanupRun(owned, knownTerminal); e != nil {
+			err = errors.Join(err, errors.New("billing cleanup failed; check the identified resources"), e)
 		}
 	}()
 	if createErr != nil {
@@ -85,6 +60,7 @@ func (s *Service) Run(ctx context.Context, t domain.Task) (result domain.Result,
 			return domain.Result{}, errors.New("invalid run status")
 		}
 		if domain.Terminal(status) {
+			knownTerminal = true
 			result, e = s.client.GetRun(ctx, owned.ID)
 			if e != nil {
 				return domain.Result{}, e
@@ -103,6 +79,78 @@ func (s *Service) Run(ctx context.Context, t domain.Task) (result domain.Result,
 		}
 	}
 }
+
+// cleanupRun gives cancellation/provisioning a bounded settling window. Two
+// inactive observations separated by poll are evidence of settling, not a
+// guarantee against arbitrarily delayed provider provisioning.
+func (s *Service) cleanupRun(owned domain.Result, knownTerminal bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), s.cleanup)
+	defer cancel()
+	var cleanupErr error
+	terminal := knownTerminal
+	if !knownTerminal && domain.ValidID(owned.ID) {
+		if e := s.client.CancelRun(ctx, owned.ID); e != nil {
+			cleanupErr = fmt.Errorf("could not confirm run cancellation (run %s)", owned.ID)
+		} else {
+			// The client requires a validated terminal cancellation response.
+			terminal = true
+		}
+	}
+	if !domain.ValidID(owned.SessionID) {
+		return cleanupErr
+	}
+	quiet := 0
+	for {
+		if ctx.Err() != nil {
+			return errors.Join(cleanupErr, fmt.Errorf("cleanup settling expired (run %s, session %s)", owned.ID, owned.SessionID))
+		}
+		if !terminal && domain.ValidID(owned.ID) {
+			status, e := s.client.Status(ctx, owned.ID)
+			terminal = e == nil && domain.Terminal(status)
+		}
+		browsers, e := s.client.ListBrowsers(ctx, owned.SessionID)
+		if e != nil {
+			if ctx.Err() != nil {
+				return errors.Join(cleanupErr, fmt.Errorf("cleanup settling expired (run %s, session %s)", owned.ID, owned.SessionID))
+			}
+			return errors.Join(cleanupErr, fmt.Errorf("could not list owned browsers (session %s)", owned.SessionID))
+		}
+		inactive := true
+		for _, b := range browsers {
+			if b.Validate() != nil || b.AgentSessionID == nil || *b.AgentSessionID != owned.SessionID {
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("invalid owned browser response (session %s)", owned.SessionID))
+				inactive = false
+				continue
+			}
+			if b.Status == "active" {
+				inactive = false
+				stopped, e := s.client.StopBrowser(ctx, b.ID)
+				if e != nil || stopped.Validate() != nil || stopped.ID != b.ID || stopped.Status != "stopped" {
+					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("could not confirm browser stop (browser %s)", b.ID))
+				}
+			}
+		}
+		if knownTerminal {
+			return cleanupErr
+		}
+		if inactive && terminal {
+			quiet++
+		} else {
+			quiet = 0
+		}
+		if quiet >= 2 {
+			return cleanupErr
+		}
+		timer := time.NewTimer(s.poll)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return errors.Join(cleanupErr, fmt.Errorf("cleanup settling expired (run %s, session %s)", owned.ID, owned.SessionID))
+		case <-timer.C:
+		}
+	}
+}
+
 func (s *Service) List(ctx context.Context) ([]domain.Browser, error) {
 	return s.client.ListBrowsers(ctx, "")
 }

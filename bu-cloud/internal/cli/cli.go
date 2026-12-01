@@ -97,12 +97,14 @@ func Run(ctx context.Context, args []string, out, errOut io.Writer, getenv func(
 	}
 	var data any
 	var browserID string
+	var runErr error
 	switch command {
 	case "run":
 		r, err := s.Run(ctx, t)
-		if err != nil {
+		if err != nil && (r.Validate() != nil || !domain.Terminal(r.Status)) {
 			return fail(err)
 		}
+		runErr = err
 		data = r
 	case "browsers list":
 		data, e = s.List(ctx)
@@ -124,6 +126,9 @@ func Run(ctx context.Context, args []string, out, errOut io.Writer, getenv func(
 			}
 		}
 		return fail(errors.New("could not write results"))
+	}
+	if runErr != nil {
+		return fail(runErr)
 	}
 	if r, ok := data.(domain.Result); ok && r.Status != "completed" {
 		return fail(errors.New("agent run ended with status " + r.Status))

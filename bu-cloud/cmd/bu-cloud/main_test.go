@@ -32,7 +32,21 @@ func TestExecutable(t *testing.T) {
 			io.WriteString(w, run)
 		case "/api/v4/runs/" + id + "/status":
 			io.WriteString(w, `{"status":"completed"}`)
+		case "/api/v4/browsers/" + id:
+			if r.Method != "PATCH" {
+				t.Error("expected PATCH")
+			}
+			body, _ := io.ReadAll(r.Body)
+			if string(body) != `{"action":"stop"}` {
+				t.Error(string(body))
+			}
+			io.WriteString(w, `{"id":"`+id+`","status":"stopped"}`)
 		case "/api/v4/browsers":
+			if r.Method == "POST" {
+				w.WriteHeader(201)
+				io.WriteString(w, `{"id":"`+id+`","status":"active","cdpUrl":42}`)
+				return
+			}
 			io.WriteString(w, `{"items":[],"totalItems":0,"pageNumber":1,"pageSize":100}`)
 		default:
 			t.Error("wrong path")
@@ -48,6 +62,7 @@ func TestExecutable(t *testing.T) {
 	}{
 		{[]string{"run", "--task=title of example.com"}, "executable-test-token", 0, "Example Domain"},
 		{[]string{"browsers", "list"}, "executable-test-token", 0, "[]"},
+		{[]string{"browser", "start"}, "executable-test-token", 1, "browser creation failed"},
 		{[]string{"--help"}, "", 0, "Usage:"},
 		{[]string{"browsers", "list"}, "", 1, "BROWSER_USE_API_KEY"},
 		{[]string{"run", "--unknown"}, "", 2, "flag provided"},
@@ -71,11 +86,14 @@ func TestExecutable(t *testing.T) {
 			}
 			code = exit.ExitCode()
 		}
+		if len(tc.args) == 2 && tc.args[1] == "start" && out.Len() != 0 {
+			t.Fatal("failed start printed JSON", &out)
+		}
 		if code != tc.code || !strings.Contains(out.String()+stderr.String(), tc.want) {
 			t.Fatal(tc.args, code, &out, &stderr)
 		}
 	}
-	if strings.Join(calls, ",") != "POST /api/v4/runs,GET /api/v4/runs/"+id+"/status,GET /api/v4/runs/"+id+",POST /api/v4/runs/"+id+"/cancel,GET /api/v4/browsers,GET /api/v4/browsers" {
+	if strings.Join(calls, ",") != "POST /api/v4/runs,GET /api/v4/runs/"+id+"/status,GET /api/v4/runs/"+id+",GET /api/v4/browsers,GET /api/v4/browsers,POST /api/v4/browsers,PATCH /api/v4/browsers/"+id {
 		t.Fatal(calls)
 	}
 }

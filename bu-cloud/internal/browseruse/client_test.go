@@ -252,3 +252,38 @@ func TestResponseIdentityAndStopConfirmation(t *testing.T) {
 		t.Fatal("active stop accepted")
 	}
 }
+
+func TestMalformedCreationRetainsIDs(t *testing.T) {
+	task, _ := domain.NewTask("goal", "bu-fast", time.Minute)
+	for _, body := range []string{
+		strings.Replace(result, `"completed"`, `"unknown"`, 1),
+		strings.Replace(result, `"bu-fast"`, `""`, 1),
+		strings.Replace(result, `"status":"completed"`, `"status":42`, 1),
+		strings.Replace(result, `"model":"bu-fast"`, `"model":{}`, 1),
+		strings.Replace(result, `"result":"Example Domain"`, `"result":[]`, 1),
+	} {
+		t.Run(body, func(t *testing.T) {
+			c := client(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) })
+			r, err := c.CreateRun(context.Background(), task)
+			if err == nil || r.ID != id || r.SessionID != session {
+				t.Fatal(r, err)
+			}
+		})
+	}
+	for _, body := range []string{
+		strings.Replace(browser, `"active"`, `"stopped"`, 1),
+		strings.Replace(browser, `"active"`, `"unknown"`, 1),
+		strings.Replace(browser, `"wss://example.com/cdp"`, `"bad-url"`, 1),
+		strings.Replace(browser, `"wss://example.com/cdp"`, `null`, 1),
+		strings.Replace(browser, `"status":"active"`, `"status":42`, 1),
+		strings.Replace(browser, `"cdpUrl":"wss://example.com/cdp"`, `"cdpUrl":{}`, 1),
+	} {
+		t.Run(body, func(t *testing.T) {
+			c := client(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(201); io.WriteString(w, body) })
+			b, err := c.StartBrowser(context.Background(), 10)
+			if err == nil || b.ID != id {
+				t.Fatal(b, err)
+			}
+		})
+	}
+}

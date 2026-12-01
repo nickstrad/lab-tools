@@ -5,8 +5,8 @@ Spec: `/root/runs/bu-cloud-tool/sol-brief.md`; Nick's 2026-12-01 bu-cloud brief.
 Status: implementation complete in `bu-cloud-sol`, awaiting independent review and live smoke.
 
 Done:
-- Existing `pplx-search` is published on main (baseline `1be63c54e1ec8da274b29c7c0f3335ed38513f0c`; prior publication evidence: `/root/runs/labtools-pplx-report.md`).
-- Added `bu-cloud/`: its own module, pure domain, provider adapter, service/client interface, CLI and executable. Commands: run, browsers list, browser start, browser stop.
+- Existing `pplx-search` is published on main (baseline `f419cc3cf02ffc45cbc724657c8e8d41ef4910c7`; prior publication evidence: `/root/runs/labtools-pplx-report.md`).
+- `d85cbd29d71c20e41fa29cc2725ed37f1d4b3c81` added `bu-cloud/`: its own module, pure domain, provider adapter, service/client interface, CLI and executable. Commands: run, browsers list, browser start, browser stop.
 - Added owned-run cancellation and browser stop cleanup on completion, cancellation, timeout and polling errors; standalone browser lifetime and output-failure cleanup; request deadlines, redirects rejected, UUID/response validation and redacted failures.
 - Added per-layer tests, fake HTTP integration, real executable wiring and a read-only key-gated live list test. No live key loaded or used by builder.
 - Added `GO-CODING-APPROACH.md`, tool README and root README pointer. API v4 has no maxSteps/run timeout field; documented rejection of --max-steps and local --timeout instead.

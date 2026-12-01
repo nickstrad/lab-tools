@@ -1,21 +1,19 @@
 # Current state
 
-Goal: implement the Perplexity architecture amendment.
-Spec: `/root/briefs/labtools-pplx-amendment-brief.md`.
-Status: Sol implementation complete and checked; pending fresh Astra review and coordinator landing.
+Goal: provide the layered Perplexity CLI and optional HTTP server.
+Spec: `/root/briefs/labtools-pplx-amendment-brief.md` (2026-12-01).
+Status: amendment landed on main after Astra PASS; live smoke PASS. Publication verification is recorded in the external report.
 
 Done:
-- Base CLI: `838046bf02c077f1de2c452caad215c53fee6669`; malformed-response repair: `e5c07db98ff24a5c65d09a7ff273403ccd9c292d`.
-- Amendment: this commit (resolve with `git log -1`): immutable validated domain values, shared search service/client interface, Perplexity adapter, CLI and optional HTTP server, key flag/env resolution, README build/install paths.
-- Unit tests for every layer; testing/quick query/count/API parsing/HTTP parameter properties; fake-upstream integration through service and CLI; executable subprocess tests; HTTP integration through a real random-port listener.
-- Required checks PASS from `pplx-search/`: `go test ./...`, `go test -race ./...`, `go vet ./...`, `go build ./cmd/pplx-search`. Root `git diff --check` PASS.
-- Supplemental coverage check: CLI and command entry each 100% statement coverage.
+- `1be63c54e1ec8da274b29c7c0f3335ed38513f0c`: fresh Sol built validated domain values, shared search service/client interface, Perplexity/CLI/HTTP adapters, `--api-key` override, server mode, documentation and tests.
+- Astra reviewed the committed implementation and independently passed `go test ./...`, `go test -race ./...`, `go vet ./...`, build of `./cmd/pplx-search`, and whitespace checks. Review: `/root/runs/labtools-pplx-amend-review.md`.
+- Unit coverage per layer, testing/quick contract properties, service/CLI fake-upstream integration, actual main subprocess test, and HTTP integration through a real random-port listener all pass.
+- One live CLI query, `Go programming language documentation`, with `--json -n 3 --domain go.dev`, returned 3 results. Key sourced privately from the authorized environment file.
 
-In progress: none. No background build or agent remains.
-Next: Astra reviews this branch; coordinator handles any approved landing/push/live smoke.
-Open decisions/blockers: none. This chunk makes no live API calls, merges, or pushes.
-Resume: `/root/Software/lab-tools-amend-sol`, branch `pplx-amend-sol`; inspect `git status` and `git log -1`. All tests run offline against local fake servers.
-Report: `/root/runs/labtools-pplx-amend-sol.result.md`.
+In progress: no implementation or agent runs remain. Coordinator publishes this checkpoint and verifies remote main and clean tree.
+Next: verify publication in `/root/runs/labtools-pplx-report.md`, Amendment pass section. No further implementation planned.
+Open decisions/blockers: none.
+Resume: `/root/Software/lab-tools`, branch `main`; compare `git rev-parse HEAD` with `git ls-remote origin main`, and check `git status --short`. If publication was interrupted, push this reviewed main and complete the report. Sol exited 0; logs/result/exit are `/root/runs/labtools-pplx-amend-sol.*`.
 
-Limitations: HTTP server has no inbound authentication and defaults to localhost; non-local binding is explicit. Live compatibility is not rechecked in this chunk. Review/landing remain pending.
-Knowledge/scripts assessment: README documents the reusable design, operating instructions and checks; tests provide reusable offline fixtures. No separate knowledge or script additions are useful, and no VM/environment findings were introduced.
+Limitations: server is unauthenticated and defaults to localhost; external binding is explicit. Tests are offline; live smoke is separate.
+Knowledge/scripts assessment: README and tests contain reusable design, operating guidance, and fixtures; no additional project knowledge or scripts needed.

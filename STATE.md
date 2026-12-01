@@ -1,23 +1,32 @@
-# Current state
+# Home Lab Platform mission state
 
-Goal: provide portable Go tools following the layered pplx-search pattern.
-Spec: Nick's 2026-12-01 bu-cloud brief; /root/briefs/bu-cloud-tool-brief.md.
-Status: bu-cloud and the Go guide are published on main after independent PASS and live smoke PASS.
+Source: `/home/nick/briefs/home-lab-platform-brief-2026-12-01.md` and
+`/home/nick/briefs/home-lab-platform-doc-2026-12-01.txt`, both read in full.
+Order: Stage 1 scripts/review/land/push, Stage 2 installation, Stage 3 cross-repo plan.
 
-Done:
-- Existing pplx-search publication: baseline f419cc3; evidence /root/runs/labtools-pplx-report.md.
-- d85cbd2 added bu-cloud, its own Go module, domain/provider/service/CLI layers, per-layer tests, README, and root GO-CODING-APPROACH.md with README pointer.
-- f14abd0 repaired cancellation settling, preserved terminal JSON on cleanup failure, and added malformed-response/late-browser regression tests.
-- Fresh cross-family Claude Sonnet confirmation PASS at 6dc9776. Report: /root/runs/bu-cloud-tool/confirm.md; initial review and repair reports are in the same directory.
-- Offline tests, race tests, vet, whitespace checks, and CGO-disabled Linux amd64/macOS arm64 builds passed independently.
-- Live smoke 2026-12-01: browsers list succeeded; run 608eebac-6fda-41fc-acc5-56ec1636ac3e completed with model bu-ultrafast and result "Example Domain" under a 90-second local deadline.
-- Smoke browser 30a9cb75-47d5-46c8-97dc-66e07887ff95 confirmed stopped; active browsers before/after: 0/0. Read-only key-gated TestLiveList passed. Evidence: /root/runs/bu-cloud-tool/smoke.json. Key sourced privately, never recorded.
+## Checkpoint: inventory and reconciliation
 
-In progress: none.
-Next: no implementation work planned. Final publication SHA and verification are recorded in /root/runs/bu-cloud-tool/summary.md.
-Open decisions/blockers: none.
-Resume: /root/Software/lab-tools, branch main. Builder, repair and both review runs exited 0; no background build/review remains. Exit files/reports are under /root/runs/bu-cloud-tool. Check git status --short and compare git rev-parse HEAD with git ls-remote origin main. If final state publication was interrupted, push this reviewed main and refresh the report.
+- Host: nickstradlab, nick, tmux session `lab-platform-orch`.
+- Ubuntu 26.04.1 LTS, x86_64, kernel 7.0.0-44-generic.
+- Ryzen 5 7640HS: 6 physical cores, 12 logical CPUs. RAM about 12 GiB,
+  11 GiB available; swap 4 GiB unused. Root 98 GiB, 11 GiB used, 83 GiB available.
+- Docker, host containerd and Postgres intentionally inactive; SSH and Tailscale active.
+  No k3s, kubectl, Helm or shellcheck initially on PATH.
+- LAN 192.168.1.245; tailnet 100.70.66.48; public IPv6 exists, so binding
+  private endpoints explicitly matters. Existing routes: LAN 192.168.1.0/24,
+  Docker 172.17.0.0/16. No observed overlap with 10.42/16 or 10.43/16.
+- Origin/main fetched at aec82e4; dependency installer 07d3577 was NOT pushed.
+  Worktree `/home/nick/Software/lab-tools-platform`, branch `home-lab-platform`,
+  starts at origin/main and merges the installer branch, preserving both histories.
+  Previous bu-cloud/pplx state retained in docs/evidence/prior-state-2026-12-01.md.
+- Scripts delegated to fresh builder; independent review required before landing.
+- Packaging: small shell interface, upstream pinned Prometheus Helm chart/values;
+  no operator/Grafana/GitOps. Personal application packaging remains Stage 3 plan only.
 
-Limits: current v4 has no maxSteps or server run-timeout field; --max-steps is rejected with guidance to --timeout. Run cleanup uses an independent 60-second deadline, explicit cancellation when needed, and billing-ending browser stop. Lost create responses, process death, network outages, or arbitrarily delayed server provisioning can prevent complete cleanup; the tool reports uncertainty/failure. Browser start transfers stop responsibility to the caller. The default model/search budget is $25, separate from browser charges.
+## Pending
 
-Knowledge/scripts assessment: GO-CODING-APPROACH.md, the tool README and regression tests capture the durable project findings. No separate knowledge or scripts addition needed. The guide is at repo root; each tool has its own module and documented differences.
+Stage 1 implementation, validation and independent review; Stage 2 sudo-aware
+install and real verification; Stage 3 repository inventory and detailed plan.
+No privileged installation attempted and no cluster state changed at this checkpoint.
+Sudo requires Nick's interactive password: never guess/store/bypass it. If blocked,
+record exact resume command here and proceed with Stage 3 per brief.

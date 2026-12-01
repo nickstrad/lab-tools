@@ -1,10 +1,14 @@
-package main
+package cli_test
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/nickstrad/lab-tools/pplx-search/internal/cli"
+	"github.com/nickstrad/lab-tools/pplx-search/internal/domain"
+	"github.com/nickstrad/lab-tools/pplx-search/internal/perplexity"
+	"github.com/nickstrad/lab-tools/pplx-search/internal/search"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,21 +20,21 @@ import (
 
 const testKey = "test-token-never-disclose"
 
-func testClient(t *testing.T, handler http.HandlerFunc) apiClient {
+func testClient(t *testing.T, handler http.HandlerFunc) *perplexity.Client {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return apiClient{http: server.Client(), endpoint: server.URL + "/search", backoff: time.Millisecond}
+	return perplexity.New(testKey, server.Client(), server.URL+"/search", time.Millisecond)
 }
 
-func invoke(args []string, in io.Reader, key string, c apiClient) (int, string, string) {
+func invoke(args []string, in io.Reader, key string, c *perplexity.Client) (int, string, string) {
 	var out, errOut bytes.Buffer
-	code := run(args, in, &out, &errOut, func(name string) string {
+	code := cli.Run(context.Background(), args, in, &out, &errOut, func(name string) string {
 		if name != "PERPLEXITY_API_KEY" {
 			panic("unexpected environment lookup")
 		}
 		return key
-	}, c)
+	}, func(key string) *search.Service { return search.New(c) }, nil)
 	return code, out.String(), errOut.String()
 }
 
@@ -127,7 +131,7 @@ func TestInputErrors(t *testing.T) {
 		{"help", []string{"--help"}, nil, "", "Usage:", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, out, stderr := invoke(tc.args, tc.in, tc.key, apiClient{})
+			code, out, stderr := invoke(tc.args, tc.in, tc.key, nil)
 			if code != tc.code || out != "" || !strings.Contains(stderr, tc.want) || strings.Contains(stderr, testKey) {
 				t.Fatalf("code %d stdout %q stderr %q", code, out, stderr)
 			}
@@ -229,7 +233,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestTransportErrorDoesNotDiscloseCredentials(t *testing.T) {
-	c := apiClient{endpoint: endpoint, http: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New(testKey) })}}
+	c := perplexity.New(testKey, &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New(testKey) })}, perplexity.Endpoint, time.Millisecond)
 	code, out, stderr := invoke([]string{"query"}, nil, testKey, c)
 	if code != 1 || out != "" || strings.Contains(stderr, testKey) || !strings.Contains(stderr, "network error or timeout") {
 		t.Fatalf("code %d stdout %q stderr %q", code, out, stderr)
@@ -240,9 +244,10 @@ func TestCanceledRetry(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503); cancel() })
-	c.backoff = time.Hour
+
 	start := time.Now()
-	if _, err := c.search(ctx, testKey, "query", 10, nil); err == nil {
+	q, _ := domain.NewQuery("query", 10, nil)
+	if _, err := c.Search(ctx, q); err == nil {
 		t.Fatal("expected cancellation error")
 	}
 	if time.Since(start) > time.Second {

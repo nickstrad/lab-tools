@@ -45,15 +45,15 @@ system through APT.
 ## Perplexity search
 
 `pplx-search` searches the web through the Perplexity search API. It requires
-Go 1.26 or newer to build and reads its token from `PERPLEXITY_API_KEY`.
-Set that variable in your environment before running it; the token is never
-accepted as an argument.
+Go 1.26 or newer to build. Set `PERPLEXITY_API_KEY` in your environment,
+or use `--api-key` to override it. A flag value is visible in shell history
+and the process list, so env is the better default on a shared machine.
 
 ```sh
 cd pplx-search
-go build
+go build ./cmd/pplx-search
 # Or install on your Go binary path:
-go install github.com/nickstrad/lab-tools/pplx-search@latest
+go install github.com/nickstrad/lab-tools/pplx-search/cmd/pplx-search@latest
 
 ./pplx-search -n 5 Go release notes
 ./pplx-search --json --domain go.dev --domain golang.org Go tutorials
@@ -67,3 +67,42 @@ numbered titles, URLs, and snippets; `--json` emits only an array of those
 fields, including `[]` when there are no results. Errors go to stderr and
 exit nonzero. Requests have a 30-second deadline and retry once after a
 brief delay on HTTP 429 or 5xx. Redirects are rejected to protect the token.
+Malformed upstream responses fail without printing their contents. Results
+are limited to the requested count even if the upstream API returns more.
+
+Run the optional HTTP server with the same key resolution:
+
+```sh
+./pplx-search serve
+./pplx-search serve --addr 127.0.0.1:9090
+curl 'http://127.0.0.1:8080/healthz'
+curl 'http://127.0.0.1:8080/search?q=Go+tutorials&n=5&domain=go.dev&domain=golang.org'
+```
+
+The default address is `127.0.0.1:8080`. `GET /healthz` returns `ok`;
+`GET /search` returns the same JSON array as `--json`. Supply exactly one
+nonblank `q`; optional integer `n` defaults to 10 and is clamped to 1–10.
+Repeat `domain` for filters. Invalid parameters return HTTP 400, upstream
+failures return 502, and unsupported methods return 405. The server uses
+its startup key; search requests have no API-key parameter. SIGINT or
+SIGTERM gracefully shuts down the server. Binding to an external interface
+exposes this unauthenticated service to that interface's network.
+
+The code separates immutable, validated domain values (`internal/domain`),
+the search service and its client interface (`internal/search`), and the
+Perplexity, CLI, and HTTP adapters. Both frontends call the shared service.
+Assertions guard programmer contracts; external input validation returns
+errors. The executable lives in `cmd/pplx-search`.
+
+Run the offline suite from `pplx-search/`:
+
+```sh
+go test ./...
+go test -race ./...
+go vet ./...
+go build ./cmd/pplx-search
+```
+
+Tests cover each layer, randomized query/count/response parsing contracts,
+local fake upstream servers, the executable entrypoint, and HTTP requests
+through a real listener. They do not call the live API.

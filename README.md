@@ -1,6 +1,6 @@
 # Lab Tools
 
-Small shell utilities for Linux lab machines.
+Small shell and Go utilities for lab machines.
 
 ## Disk usage
 
@@ -106,3 +106,25 @@ go build ./cmd/pplx-search
 Tests cover each layer, randomized query/count/response parsing contracts,
 local fake upstream servers, the executable entrypoint, and HTTP requests
 through a real listener. They do not call the live API.
+
+## Browser Use Cloud
+
+`bu-cloud` runs agents through API v4 and manages cloud browsers for CDP
+clients. Build with Go 1.26 or newer and set `BROWSER_USE_API_KEY`:
+
+```sh
+cd bu-cloud
+go build ./cmd/bu-cloud
+./bu-cloud run --task 'Return the title of https://example.com' --timeout 2m
+./bu-cloud browsers list
+./bu-cloud browser start --timeout-minutes 10
+./bu-cloud browser stop <browser-uuid>
+```
+
+Output is JSON. Runs cancel and stop their owned browsers on exit;
+a standalone browser remains your responsibility to stop. See
+[bu-cloud/README.md](bu-cloud/README.md) for billing, configuration, limits,
+output fields and tests. API v4 has no max-steps option; use `--timeout`.
+
+For new Go tools, follow [GO-CODING-APPROACH.md](GO-CODING-APPROACH.md),
+which records the per-tool module layout, layering and verification pattern.

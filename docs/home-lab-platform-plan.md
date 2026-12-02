@@ -54,6 +54,11 @@ locations; examples are source-derived, not claims of campaign execution.
 Nick retains Object Store landing ownership. Implement its proposed changes
 through Nick's normal review/landing flow, not an automatic lab rollout.
 
+Concurrent delivery is split into owned, dependency-ordered work in the
+[chunk breakdown](home-lab-platform-chunks.md). Live claims/status are in
+`~/AI/shared_state/home-lab-platform/`, following the current protocol and
+Opus's announced CLI migration when it becomes live.
+
 ## Recommended sequence and ownership
 
 1. Keep the verified existing k3s baseline. In a later authorized implementation,

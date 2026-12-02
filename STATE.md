@@ -52,7 +52,7 @@ requests or VM's free-disk rejection threshold for an enforced PVC disk quota.
 
 Current worktree `/home/nick/Software/lab-tools-otel`, branch
 `docs/otel-victoriametrics`; main checkout `/home/nick/Software/lab-tools`.
-Fresh independent review is required before merging/pushing this plan diff.
+OTel/VM plan review passed and the pivot was pushed as f1dc65d.
 No deployment is authorized by this ruling. Future work starts from the live
 cluster baseline, with separately reviewed retained storage, Collector and VM
 packaging, known OTLP→VM query proof, backpressure/freshness checks and alerting.
@@ -70,3 +70,22 @@ Plan diff passed fresh independent review through d88db32; report:
 Merged Opus's published shared-state KB work (origin/main 1f5c937) without
 conflicts. Root verified the lab KB search and doctor: 0 failures/0 warnings.
 All infra/platform files remain byte-for-byte unchanged from 361712f.
+
+
+## Coordination breakdown checkpoint
+
+Astra is publishing [the concurrent chunk plan](docs/home-lab-platform-chunks.md)
+on branch astra/c00-chunk-breakdown, worktree /home/nick/Software/lab-tools-chunks.
+26 stable chunks: Astra/Sol shared platform/campaign/evidence work, Opus/Sonnet
+project images/SDK/readiness/packaging/canaries; live app checks explicitly
+serialize on this one host. This pass implements c00 only, not those future
+components. Fresh review and board seeding follow publication.
+
+Opus drafted the file protocol first; Astra reviewed it and countersigned in
+~/AI/shared_state/home-lab-platform/log.md. Both existing KB stores were checked;
+root kb doctor reports0failures/0warnings. Opus's KB publication1f5c937 is retained.
+No duplicate protocol/KB authoring by Astra. Opus now owns sstate CLI/SQLite
+leases, the agent_work/KB amendment and portable templates; Astra read all FYI
+briefs and will use actor astra after the posted migration. Astra reviews the
+portable templates before landing and verifies the root paradigm entry after
+the tool is live; these follow-ups are pending, not claimed complete.

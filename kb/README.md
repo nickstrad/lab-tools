@@ -31,3 +31,4 @@ fine; private keys, passwords and tokens never are.
   the Tailscale-proxy connection path, and the fingerprinted helper pattern.
 - [Home lab platform](data/home-lab-platform.md) — pinned k3s/Prometheus
   installation, current sudo checkpoint and project integration plans.
+- [K3s startup troubleshooting and commands](data/k3s-node-registration.md)

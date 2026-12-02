@@ -306,8 +306,10 @@ func (t *sqlTx) onePlan(q string, arg any) (domain.Plan, error) {
 	return p, err
 }
 
-func (t *sqlTx) PlanBySlug(s domain.Slug) (domain.Plan, error) { return t.onePlan(`slug = ?`, s.String()) }
-func (t *sqlTx) PlanByID(id int64) (domain.Plan, error)        { return t.onePlan(`id = ?`, id) }
+func (t *sqlTx) PlanBySlug(s domain.Slug) (domain.Plan, error) {
+	return t.onePlan(`slug = ?`, s.String())
+}
+func (t *sqlTx) PlanByID(id int64) (domain.Plan, error) { return t.onePlan(`id = ?`, id) }
 
 func (t *sqlTx) Plans() ([]domain.Plan, error) {
 	rows, err := t.tx.QueryContext(t.ctx, `SELECT `+planCols+` FROM plans ORDER BY id`)

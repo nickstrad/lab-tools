@@ -360,3 +360,64 @@ func encodeEvents(events []domain.Event) []byte {
 	}
 	return b.Bytes()
 }
+
+// CheckLeaseInvariants checks model-free invariants across every plan in a
+// store: at most one unreleased lease per chunk, strictly increasing event
+// ids, and exactly one lease-acquired event per lease row.
+func CheckLeaseInvariants(ctx context.Context, store coord.Store) error {
+	return store.View(ctx, func(tx coord.Tx) error {
+		plans, err := tx.Plans()
+		if err != nil {
+			return err
+		}
+		leaseIDs := map[int64]bool{}
+		for _, p := range plans {
+			leases, err := tx.Leases(p.ID, true)
+			if err != nil {
+				return err
+			}
+			unreleased := map[int64]int{}
+			for _, l := range leases {
+				if err := l.Validate(); err != nil {
+					return err
+				}
+				leaseIDs[l.ID] = true
+				if l.Unreleased() {
+					if unreleased[l.ChunkID]++; unreleased[l.ChunkID] > 1 {
+						return fmt.Errorf("chunk %d has two unreleased leases", l.ChunkID)
+					}
+				}
+			}
+		}
+		events, err := tx.Events(coord.EventFilter{})
+		if err != nil {
+			return err
+		}
+		var last int64
+		acquired := map[int64]int{}
+		for _, e := range events {
+			if e.ID <= last {
+				return fmt.Errorf("event ids not increasing: %d after %d", e.ID, last)
+			}
+			last = e.ID
+			if e.Type == domain.EventLeaseAcquired {
+				var pl struct {
+					LeaseID int64 `json:"lease_id"`
+				}
+				if err := json.Unmarshal(e.Payload, &pl); err != nil {
+					return err
+				}
+				acquired[pl.LeaseID]++
+			}
+		}
+		if len(acquired) != len(leaseIDs) {
+			return fmt.Errorf("%d leases, %d acquired events", len(leaseIDs), len(acquired))
+		}
+		for id, n := range acquired {
+			if n != 1 || !leaseIDs[id] {
+				return fmt.Errorf("lease %d: %d acquired events", id, n)
+			}
+		}
+		return nil
+	})
+}

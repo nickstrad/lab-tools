@@ -175,7 +175,8 @@ func readOnlyDSN(path string) (string, error) {
 }
 
 // Query runs one read-only statement against dir's database on a separate
-// connection opened with mode=ro and PRAGMA query_only=ON, returning at most
+// connection opened with mode=ro, PRAGMA query_only=ON, ATTACH disabled and a
+// deny-by-default authorizer, returning at most
 // limit rows (Truncated reports more were available). timeout bounds the
 // whole query.
 func Query(ctx context.Context, dir, text string, limit int, timeout time.Duration) (QueryResult, error) {
@@ -211,6 +212,9 @@ func Query(ctx context.Context, dir, text string, limit int, timeout time.Durati
 	defer conn.Close()
 	if _, err := conn.ExecContext(ctx, `PRAGMA query_only = ON`); err != nil {
 		return QueryResult{}, wrapQueryErr(err)
+	}
+	if err := lockDown(conn); err != nil {
+		return QueryResult{}, err
 	}
 	rows, err := conn.QueryContext(ctx, stmt)
 	if err != nil {
@@ -260,11 +264,54 @@ func Query(ctx context.Context, dir, text string, limit int, timeout time.Durati
 	return res, nil
 }
 
+// pragmasWithArg are read-only pragmas whose argument names a table or
+// index (or a check depth) rather than assigning a value.
+var pragmasWithArg = map[string]bool{"table_info": true, "table_xinfo": true, "index_list": true, "index_info": true,
+	"index_xinfo": true, "foreign_key_list": true, "foreign_key_check": true, "quick_check": true, "integrity_check": true, "table_list": true}
+
+// readOnlyAuthorizer is a deny-by-default SQLite authorizer: only reads,
+// SELECT, recursive CTEs, functions (except load_extension) and listed
+// read-only pragmas compile.
+func readOnlyAuthorizer(action sqlite.AuthorizerActionCode, arg1, arg2, _, _ string) sqlite.AuthorizerReturnCode {
+	switch action {
+	case sqlite.AuthSelect, sqlite.AuthRead, sqlite.AuthRecursive:
+		return sqlite.AuthorizerOK
+	case sqlite.AuthFunction:
+		if strings.EqualFold(arg2, "load_extension") {
+			return sqlite.AuthorizerDeny
+		}
+		return sqlite.AuthorizerOK
+	case sqlite.AuthPragma:
+		name := strings.ToLower(arg1)
+		if readPragmas[name] && (arg2 == "" || pragmasWithArg[name]) {
+			return sqlite.AuthorizerOK
+		}
+	}
+	return sqlite.AuthorizerDeny
+}
+
+// lockDown installs the read-only authorizer and forbids ATTACH on conn.
+func lockDown(conn *sql.Conn) error {
+	if _, err := sqlite.Limit(conn, sqlite3.SQLITE_LIMIT_ATTACHED, 0); err != nil {
+		return fmt.Errorf("configure read-only connection: %w", err)
+	}
+	return conn.Raw(func(dc any) error {
+		reg, ok := dc.(sqlite.AuthorizerRegisterer)
+		if !ok {
+			return errors.New("configure read-only connection: driver has no authorizer")
+		}
+		return reg.RegisterAuthorizer(readOnlyAuthorizer)
+	})
+}
+
 func wrapQueryErr(err error) error {
 	var se *sqlite.Error
 	if errors.As(err, &se) {
 		switch se.Code() & 0xff {
-		case sqlite3.SQLITE_READONLY, sqlite3.SQLITE_AUTH, sqlite3.SQLITE_PERM:
+		case sqlite3.SQLITE_READONLY, sqlite3.SQLITE_AUTH, sqlite3.SQLITE_PERM, sqlite3.SQLITE_ERROR:
+			if se.Code()&0xff == sqlite3.SQLITE_ERROR && !strings.Contains(err.Error(), "not authorized") && !strings.Contains(err.Error(), "too many attached") {
+				break
+			}
 			return fmt.Errorf("%w: %v", ErrWriteRefused, err)
 		case sqlite3.SQLITE_INTERRUPT:
 			return errors.New("query interrupted (timeout)")

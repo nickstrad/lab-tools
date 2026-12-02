@@ -207,7 +207,7 @@ func (e *TransitionError) Unwrap() error { return ErrTransition }
 //	blocked     --unblock-->  in-progress
 //	claimed, in-progress, review    --complete--> done
 //	claimed, in-progress  --release-->  todo
-//	blocked, review       --release-->  unchanged (the state outlives the holder)
+//	todo, blocked, review --release-->  unchanged (the state outlives the holder)
 //	any non-done --claim--> unchanged when not todo (takeover keeps progress)
 //	done is terminal.
 func Transition(from Status, action Action) (Status, error) {

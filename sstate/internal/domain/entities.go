@@ -110,8 +110,8 @@ func (l Lease) Validate() error {
 	return nil
 }
 
-func (l Lease) Unreleased() bool         { return l.ReleasedAt == nil }
-func (l Lease) Live(now time.Time) bool  { return l.ReleasedAt == nil && l.ExpiresAt.After(now) }
+func (l Lease) Unreleased() bool           { return l.ReleasedAt == nil }
+func (l Lease) Live(now time.Time) bool    { return l.ReleasedAt == nil && l.ExpiresAt.After(now) }
 func (l Lease) Expired(now time.Time) bool { return l.ReleasedAt == nil && !l.ExpiresAt.After(now) }
 
 // Close returns the lease released at now for reason.

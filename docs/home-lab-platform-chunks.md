@@ -165,7 +165,7 @@ Namespace quotas and priority do not substitute for observing host pressure.
 ### c13-native-campaign-profiles — Map both projects into native simulation/property/fuzz profiles
 
 - **Produces / owned paths:** campaigns/profiles/object-store/ and mini-gateway/ profiles with explicit scripts/SQL selection and artifact manifests.
-- **Acceptance:** Source-derived seed/replay behavior, pinned-seed dedup, E7 aggregate sweep retained, Gateway partial SQL scoped; property/fuzz/race separate; no fake landing-gate claims.
+- **Acceptance:** Source-derived seed/replay behavior, pinned-seed dedup, E7 aggregate sweep retained, Gateway partial SQL scoped; property/fuzz/race separate; no fake landing-gate claims; runner image matches the combined landed native-test source.
 - **Concurrency and ownership reason:** Parallel with telemetry commissioning; project expertise owns profiles, Astra owns generic runner. Coordinate runner interface changes through log.
 
 ### c14-observability-commission — Install and verify the new shared telemetry path
@@ -183,13 +183,13 @@ Namespace quotas and priority do not substitute for observing host pressure.
 ### c16-object-package — Package the three-peer Object Store topology
 
 - **Produces / owned paths:** Project portable Kustomize base plus apps/object-store/ lab overlay, client/peer services, retained PVCs/probes/policies.
-- **Acceptance:** Three single-replica regional peers with TCP/UDP bootstrap and declared 3 GiB/2 CPU ceiling; no claim of routed9-node coverage or host HA; low-data profile and optional drivers.
+- **Acceptance:** Three single-replica regional peers with TCP/UDP bootstrap and declared 3 GiB/2 CPU ceiling; no claim of routed9-node coverage or host HA; low-data profile and optional drivers; rebuild/pin runtime image from the combined source including required SDK/readiness changes.
 - **Concurrency and ownership reason:** Parallel with c17; deployment-free render validation here, with project base reviewed/landed through Nick before pinned overlay is finalized.
 
 ### c17-gateway-package — Package Gateway with retained Postgres17
 
 - **Produces / owned paths:** Project base plus apps/mini-gateway/ overlay; PG17 PVC/fixtures, gateway config/Secret references/probes/policies.
-- **Acceptance:** One replica, tested zero-surge/Recreate budget includes cancel connections and reserve; no committed secrets; non-destructive stop; aggregate 3 GiB/2 CPU ceiling.
+- **Acceptance:** One replica, tested zero-surge/Recreate budget includes cancel connections and reserve; no committed secrets; non-destructive stop; aggregate 3 GiB/2 CPU ceiling; rebuild/pin runtime image from the combined source including required SDK/readiness changes.
 - **Concurrency and ownership reason:** Parallel with c16; separate project/overlay paths. Tier R external mode is needed for its campaign, not ordinary baseline deployment.
 
 ### c18-object-canary — Build an independent immutable-object correctness canary
@@ -239,6 +239,19 @@ Namespace quotas and priority do not substitute for observing host pressure.
 - **Produces / owned paths:** experiments/ project fault profiles, incident bundles and verified upgrade/stop/rebuild procedures.
 - **Acceptance:** Time-bounded pod-only dependency/peer interruption and recovery; mixed wire/disk compatibility and backup restore checks before rollback claims; no admin network targets.
 - **Concurrency and ownership reason:** After baseline only; one selected app, dedicated disposable fixtures. Destructive disk/volume tests and reboot stay outside scope without Nick explicit authorization.
+
+## Image integration rule
+
+c05/c06 deliver reusable image definitions and initial build evidence, not a
+permanent digest for code that has yet to land. Every downstream consumer must
+rebuild and publish from the **combined landed application revision** containing
+its required SDK/readiness/harness/canary changes, then pin that digest and
+record the source SHA. In particular c16/c17 must not reuse early runtime images
+that predate c07–c10; c13 must build its runner from the actual native-test
+revision, and c22 must use a runner containing c11's external-dependency mode.
+Repeat image smoke/contract checks after integration. Nick's Object Store
+landing ownership still applies. This is an integration acceptance requirement,
+not a dependency cycle back into the initial image-definition chunks.
 
 ## Shared-file and interface rules
 

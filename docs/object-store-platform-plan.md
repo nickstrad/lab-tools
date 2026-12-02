@@ -5,6 +5,8 @@ Inventory: 2026-12-02 UTC, `nickstrad/object-store` at
 `/home/nick/Software/object-store`. This is a source inspection and plan;
 no application files changed, no application builds/tests/campaigns ran, and
 no live deployment is claimed. Nick retains Object Store landing authority.
+Updated for Nick’s OTel SDK → Collector → VictoriaMetrics ruling on 2026-12-02.
+This changes the planned telemetry path only; no app or cluster changes occurred.
 The common campaign contract, host-wide budgets and sequencing live in
 [the cross-repository plan](home-lab-platform-plan.md).
 
@@ -20,7 +22,7 @@ The common campaign contract, host-wide budgets and sequencing live in
 | Real-process tests | `test/e2e/{realcluster,tierr,objctl}_test.go`: opt-in `E2E_TIER_R=1`; tests build real binaries, use private temp data and loopback ports | Run in dedicated runner Jobs with sufficient memory and compiler/CGO for race binaries; avoid Docker-in-Docker and host mounts |
 | Operations | `cmd/objctl/root.go`: health, members, buckets, object reads/writes, conditions, quotas, migrations; `--addr`, `--json`, `--timeout` | Reuse commands in thin operational scripts; add a narrow probe command if needed rather than making every image contain curl/jq |
 | Load | `cmd/objload`, `internal/objload`: indefinite or finite open-loop load, bounded workers/keys/buckets/payloads, two mixes, seed and missed-arrival reports | Phase scheduling and durable machine-readable summaries/metrics; exit 0 alone is not a workload quality verdict |
-| Telemetry | `docs/observability.md`, `internal/metrics/catalogue.go`: 83 bounded descriptors, OTLP/HTTP, direct Prometheus, CSV; one adapter/process | Reuse shared Collector/Prometheus; preserve metric names, stable identities and freshness; optional bounded histograms later |
+| Telemetry | `docs/observability.md`, `internal/metrics/catalogue.go`: 83 bounded descriptors, OTLP/HTTP, direct Prometheus, CSV; one adapter/process | Add an OTel SDK adapter at the runtime boundary; send only to shared Collector, which exports to VictoriaMetrics; preserve metric names, stable identities, CSV and freshness |
 | Packaging/canary | Compose development topology and local observability stack; no portable Kubernetes base or continuous independent canary found | Three stable peers with PVCs; clarify peer address refresh and health semantics; add objcanary using a separate expected-state ledger |
 
 ## Campaign commands and exact mapping
@@ -185,39 +187,72 @@ privacy is part of this initial deployment, not a claim of application auth.
 
 ## Telemetry, variable load and independent canary
 
-Reuse the existing adapter boundary. Preferred shared path:
-`objnode -> OTLP/HTTP Collector -> Prometheus scrape`; configure the existing
-`-observability`, `-observability-adapter otel`, interval 10s, timeout 2s, and
-settings with full `http://...:4318/v1/metrics` URL plus explicit `insecure:true`
-inside the private network. Collector fan-out is the correct place for multiple
-backends because each objnode selects one adapter. Carry stable `node_id` and
-`region`; preserve names using the existing exporter translation policy and
-remove `boot_id` before Prometheus storage. Test compatibility with the newly
-pinned shared Collector rather than blindly copying the local old versions.
+Nick's target is `objnode OTel SDK -> shared OTel Collector -> VictoriaMetrics`.
+The Collector is the only application telemetry ingestion point and the fan-out
+point for future backends; objnode never receives a VictoriaMetrics address.
+This supersedes the earlier direct-scrape alternative and Collector-to-Prometheus
+scrape recommendation. `platform/prometheus/` stays unchanged as a kept platform
+alternative, not a deprecated component. It was never deployed, so no data
+migration is required. The target backend here is VictoriaMetrics.
 
-Direct scraping is an alternative, using the existing Prometheus adapter at
-pod-local `0.0.0.0:9464`, `/metrics`, `stale_after=30s`, a ClusterIP-only service
-and ingress policy allowing observability. Prometheus must explicitly select
-these targets; the initial platform self-scrape config will not discover them.
-With a 10s collect interval, scrape at 15s and verify freshness failures as well
-as successful scrapes. Use distinct job labels if changing adapter paths to
-avoid counting the same process twice.
+The current `internal/telemetry/otel.go` is a hand-written OTLP/HTTP JSON
+adapter, **not** OpenTelemetry SDK instrumentation; `go.mod` has no OTel SDK
+dependency. It already emits gauges and cumulative monotonic sums
+(`aggregationTemporality: 2`) and can provide an interim compatibility path into
+the Collector. Configure `-observability`, `-observability-adapter otel`, interval
+10s, timeout 2s, and the full settings URL
+`http://otel-collector.observability.svc:4318/v1/metrics` with explicit
+`insecure:true` inside the private cluster. The exporter validates the full
+`/v1/metrics` path, so a base URL alone is insufficient. This is compatibility
+work, not fulfillment of Nick's SDK requirement by relabeling the existing code.
 
-Keep CSV for finite offline experiments: per-node private 0700 directories,
-`max_file_bytes` and `keep_files` bounded, sync enabled; export finalized
-segments before teardown. Preserve exact uint64 CSV values, sequence/boot
-metadata and DuckDB 2.0.0 reports. The existing `make test-otel`, CSV tests and
-`TestObjnodeOTelPrometheus` provide useful pipeline acceptance assertions;
-adapt their assertions to the shared stack rather than deploying another
-Collector/Prometheus for every app. Do not add telemetry SDKs to protocol code.
+Project work adds a pinned OTel Go SDK behind the existing runtime/telemetry
+adapter boundary, mapping the bounded catalogue into equivalent instruments
+and preserving snapshot semantics. Keep SDK goroutines, clocks and transport
+out of the deterministic protocol core and simulator. Select cumulative
+aggregation for monotonic counters and any future histograms; test gauges,
+start timestamps and counter resets across process restart. SDK OTLP export
+can use Collector gRPC `otel-collector.observability.svc:4317` or HTTP on 4318,
+with SDK-specific endpoint configuration tested rather than assuming the
+current adapter's full-URL option has identical semantics. Bounded queues,
+timeouts, shutdown flush and rejection reporting must preserve the current
+runtime contracts. SDK dependency introduction needs normal project review;
+this mission does not change application code.
+
+Collector metrics output uses the remote-write exporter and exact VictoriaMetrics
+single-server endpoint defined in the shared plan:
+`http://victoria-metrics.observability.svc:8428/api/v1/write`.
+No direct objnode backend connection or parallel direct scrape is part of the
+planned path. Preserve names with a tested remote-write translation policy
+(initial candidate `UnderscoreEscapingWithoutSuffixes`), stable `node_id` and
+`region`, and an explicit resource-label allowlist. Drop `boot_id` from the
+metrics export, not from CSV/evidence, and retain proper counter reset semantics.
+Seeds, object keys, run UUIDs and raw errors must never become metric labels.
+The old Prometheus-exporter `send_timestamps`/`metric_expiration` configuration
+is not a remote-write configuration: validate actual timestamps, staleness and
+source-last-success alerts end to end. Restrict NetworkPolicy to app → Collector;
+only the Collector may write metrics to VictoriaMetrics. Backend additions
+remain Collector configuration changes, without app-specific backend code.
+
+Keep CSV for finite offline experiments unchanged: per-node private 0700
+directories, `max_file_bytes` and `keep_files` bounded, sync enabled; export
+finalized segments before teardown. Preserve exact uint64 CSV values,
+sequence/boot metadata and DuckDB 2.0.0 reports. Existing `make test-otel`, CSV
+tests and `TestObjnodeOTelPrometheus` supply reusable assertion ideas, but their
+old scrape topology is not proof of the new path. Add a shared-stack contract
+check covering native JSON and SDK export → Collector → VictoriaMetrics query,
+metric names/types, reset handling and sample timestamps, with known CSV
+counters as independent evidence. OTLP/remote-write numeric conversion does not
+replace CSV's exact uint64 evidence. Do not deploy a per-app metrics backend or
+Collector. Retain existing local development/CI adapters and tests.
 
 Observe gossip transitions/timeouts, runtime queue depth/capacity, RPC timeouts,
 metadata/shard inventory, repair activity/budgets, OCC discards and saga states,
 plus host/pod CPU, RSS, restarts, OOM and disk growth. Existing durations and
 counts yield means only; add bounded latency histograms at runtime/HTTP edges
 if tail analysis is required. Avoid object keys, seeds, run UUIDs and raw error
-strings as Prometheus labels. Job evidence remains authoritative even if a
-short process never gets scraped.
+strings as metric labels. Job evidence remains authoritative even if a
+short process exits before its telemetry is exported.
 
 Reuse `objload`, initially `-rate 2 -workers 2 -keys 100 -buckets 2 -size 1K-4K
 -profile mixed -seed 1 -duration 10m` with all three private HTTP peers in
@@ -278,11 +313,12 @@ floor, preserving data.
    an intentional test failure through a dedicated fixture, cancellation,
    missing shard reporting and artifact survival after pod deletion. No
    destructive real-volume test is needed to validate the reporting path.
-2. **Phase 3 / telemetry and notification:** prove an HTTP request counter
-   increases, stable node/region identities survive restarts, boot IDs do not
+2. **Phase 3 / telemetry and notification:** prove native OTLP compatibility
+   and then SDK → Collector → VictoriaMetrics ingestion/query; an HTTP request
+   counter increases, stable node/region identities survive restarts, boot IDs do not
    create series, freshness alerts fire on a stopped exporter, and correctness
    notification plus resolution delivery works. Prove result records survive
-   a job shorter than one scrape interval. Compare a CSV/DuckDB run with known
+   a job shorter than one collection/export interval. Compare a CSV/DuckDB run with known
    expected counters independently of the live metrics backend.
 3. **Phase 4 / live service:** production image starts non-root on a new PVC;
    three peers converge, normal objctl PUT/GET and stale conditional-write

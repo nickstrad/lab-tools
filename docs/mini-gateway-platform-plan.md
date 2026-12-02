@@ -7,6 +7,8 @@ No project code, configuration, database or test corpus was changed. Commands
 below are source-verified recipes for future implementation; they were **not
 executed** as campaigns in this mission. Shared scheduling, evidence retention,
 quotas and rollout order belong to [the cross-repo plan](home-lab-platform-plan.md).
+Updated for Nick’s OTel SDK → Collector → VictoriaMetrics ruling on 2026-12-02;
+this changes documentation only, without app or cluster mutations.
 
 ## What exists and what must change
 
@@ -18,7 +20,7 @@ quotas and rollout order belong to [the cross-repo plan](home-lab-platform-plan.
 | Simulation | `scripts/sweep.sh`, `internal/sim/simtest`, `test/e2e`, `cmd/mgsim`. | Reuse native ranges/replay, mount durable evidence, aggregate coverage honestly. `mgsim` is 11 toy echo + 5 database baseline scenarios, not the full gateway/fleet test suite. |
 | Property/fuzz | Native model tests and Go fuzz targets; `scripts/fuzz.sh` and planted-bug tests. | Expose missing property case/range controls in the project without replacing its generators. Export crashers and bounded fuzz cache. |
 | Live tests | `scripts/tier-r.sh`, `test/e2e/realtier.go`, `test/bench/benchrun`: Docker-managed dependencies, real processes and isolated ports. | Project introduces an explicit externally provisioned dependency mode; platform runs owned PG17 dependencies and finite Jobs. Existing scripts cannot simply be placed in an unprivileged Kubernetes Job. |
-| Telemetry | `/healthz`, `/stats`, `/metrics`, CSV, OTLP/HTTP JSON; `deploy/obs-dev/otelcol.yaml`, `scripts/obs-chain.sh`. | Connect to shared backend, preserve adapter naming/merge laws; add freshness and canary alerts. |
+| Telemetry | `/healthz`, `/stats`, `/metrics`, CSV, OTLP/HTTP JSON; `deploy/obs-dev/otelcol.yaml`, `scripts/obs-chain.sh`. | Add OTel SDK instrumentation at the obs/runtime boundary; export only to shared Collector, then VictoriaMetrics; preserve CSV, naming/merge laws and freshness. |
 | Readiness | `internal/shell/admin.go` returns 503 only for failed health; degraded health is 200. `drain_test.go` proves 200 while draining; `tcp_test.go` proves admin answers while engine blocked. | Project adds explicit readiness semantics (accepting, not draining, fresh engine publication), independently tested. HTTP 200 from `/healthz` alone is insufficient. |
 | Longevity | Existing open-loop load profiles, calibrated benchmark/soak scripts; no standalone SQL correctness canary found. | Project adds independent bounded SQL canary and machine-readable failures; lab-tools provides phase schedules and retained expected-state storage. |
 
@@ -192,7 +194,9 @@ read passwords from stdin.
 
 Bind inside-pod listeners to reachable pod interfaces but expose only ClusterIP.
 NetworkPolicy permits gateway-to-Postgres, authorized client/load/canary-to-gateway,
-observability-to-admin, gateway-to-OTLP, and required DNS. No ingress, hostPort,
+restricted administrative access, gateway-to-Collector OTLP, and required DNS.
+Only the Collector writes to VictoriaMetrics; the gateway gets no backend URL.
+No ingress, hostPort,
 NodePort or unauthenticated external admin endpoint. Admin access uses localhost
 port-forward over tailnet SSH. Shared backend credentials **do not provide
 per-tenant database-level isolation**; workloads must honor that documented scope.
@@ -254,26 +258,64 @@ not a physical disk quota. Monitor WAL, fixture growth and disk headroom.
 
 ## Telemetry, workloads and correctness canary
 
-Begin with direct Prometheus scraping of `/metrics` every 15 seconds. Then
-validate OTLP/HTTP push at existing `obs.otlp.endpoint` with a 10-second
-interval into shared Collector Contrib `/v1/metrics`. Select one authoritative
-route per series; do not double count the same gateway through both.
-`deploy/obs-dev/otelcol.yaml` supplies a naming compatibility example:
-`UnderscoreEscapingWithoutSuffixes`, resource-to-telemetry conversion and
-`send_timestamps: false`. Recheck those settings against the platform's pinned
-collector and compare counters/histograms against CSV using the existing
-`obs-chain` assertions adapted to external services. Keep stable project/app/
-instance labels; run IDs, SQL text, credentials and seeds remain in artifacts.
+Nick's target is `gateway OTel SDK -> shared OTel Collector -> VictoriaMetrics`.
+The Collector is the sole application telemetry ingestion endpoint and the
+fan-out point for future backends. This supersedes the earlier recommendation
+to begin with direct `/metrics` scraping and choose an OTLP path later. Keep
+`/metrics`, CSV and the existing development/CI observability workflow, but do
+not scrape the same app directly into the planned backend or configure a backend
+URL in application code. `platform/prometheus/` remains an unchanged, kept
+platform alternative; Prometheus was never deployed, so no migration is needed.
+
+Existing `internal/obs/otlp/encode.go` and the OTLP worker implement custom
+OTLP/HTTP JSON, **not** an OTel SDK; `go.mod` currently depends on pgx, not OTel.
+The wire adapter already sends gauges, cumulative monotonic sums and cumulative
+histograms (`aggregationTemporality: 2`). Point `obs.otlp.endpoint` to
+`http://otel-collector.observability.svc:4318/v1/metrics` with a 10-second
+interval as the interim compatibility path. Current config validation permits
+plain HTTP only (`internal/config/validate.go`); TLS/gRPC support belongs to
+the planned SDK adapter, not an existing capability. Keep this initial HTTP
+leg private with NetworkPolicy. Preserve its bounded tenant fold,
+queue/retry/drop/partial-success reporting and shutdown behavior. This can prove
+Collector ingestion now without falsely declaring the SDK requirement complete.
+
+Project work adds pinned OpenTelemetry Go SDK instrumentation/export behind the
+existing obs/runtime boundary, preserving immutable snapshots and deterministic
+simulation contracts. Keep SDK clocks, goroutines and I/O out of the core engine.
+Map the catalogue to instruments with cumulative counter/histogram temporality,
+explicit histogram boundaries and stable service/instance identity. Verify SDK
+reader/export cadence, snapshot lifetime, counter resets and histogram buckets
+against existing fixtures; do not replay a cumulative snapshot as a new increment
+on each collection. SDK clients may use Collector OTLP gRPC on 4317 or HTTP on
+4318; test the chosen SDK endpoint configuration and bounded shutdown flush.
+SDK dependencies and instrumentation are later project changes, not part of this
+docs-only mission. Future tracing also goes to the Collector, but no trace store
+or durable trace retention is supplied by this metrics-backend plan.
+
+Collector forwards metrics through its remote-write exporter to the shared
+VictoriaMetrics single-server endpoint
+`http://victoria-metrics.observability.svc:8428/api/v1/write`.
+`deploy/obs-dev/otelcol.yaml` is naming evidence, not a config to copy wholesale:
+its `prometheus` exporter, `send_timestamps: false` and `metric_expiration` apply
+to the old scrape leg. Test the remote-write translation strategy (initial
+candidate `UnderscoreEscapingWithoutSuffixes`) against the current names, which
+already include `_total`; avoid duplicate suffixes. Allowlist stable project/app/
+instance and bounded tenant labels, excluding run UUIDs, seeds, object keys, SQL
+text and credentials. Verify timestamp and restart/reset behavior in VM queries.
+Use the existing `obs-chain` fixtures/SQL to add native JSON and SDK → Collector
+→ VictoriaMetrics contract checks; CSV evidence paths remain unchanged.
 Fleet counters/gauges sum, high-water marks take max and histogram buckets add;
-use the existing merge-law tests and SQL, not generic sum-everything rules.
+retain the merge-law tests rather than generic sum-everything rules. Collector
+fan-out allows adding another backend without application changes.
 
 Track queue waits/occupancy, pool open+connecting and churn, admission sheds,
 per-tenant fairness, AIMD state, coalescing hits/waiters, breaker transitions,
 retry credit/refusals, drain outcomes, exporter queue/drops/retries, process
 memory/goroutines/FDs and snapshot freshness. Keep completed campaign outcomes
-in durable results even if no Prometheus scrape occurs. Collector's retained
-series can look fresh after a push source stops; alert on source publication/
-last-success freshness, not only scrape `up`.
+in durable results even if no telemetry export occurs. Alert on source
+publication/last-success and Collector exporter errors, queue saturation and
+lag; successful backend queries or a healthy receiver alone do not establish
+that the gateway is still publishing fresh samples.
 
 Use bounded finite `loadgen` phases with explicit seed, duration, rate,
 connections, outstanding cap, drain, summary JSON and CSV directory. Reuse
@@ -311,11 +353,12 @@ profiles must not suppress unexpected row/checksum/isolation mismatches.
    coverage, restart-safe artifacts and minimized fuzz input replay. Increase
    parallelism only under common host quotas. Never equate repeated fixed
    property loops with expanded seed coverage.
-2. **Phase 3: shared telemetry.** Prove direct metric scraping, OTLP naming and
-   aggregation parity against CSV, host/pod metrics, stale-publisher detection,
+2. **Phase 3: shared telemetry.** Prove native JSON compatibility and subsequent
+   SDK → Collector → VictoriaMetrics metric naming/type/aggregation parity
+   against unchanged CSV, host/pod metrics, stale-publisher detection,
    exporter failure alerts and notification/resolution delivery. Confirm an
-   instant Job's durable result is discoverable even with no scrape. No
-   per-application Prometheus or Collector deployment is needed.
+   instant Job's durable result is discoverable even with no telemetry export.
+   No per-application backend or Collector deployment is needed.
 3. **Phase 4: ordinary deployment and finite live test.** Land production image,
    portable base, readiness fixes and dependency-driver interface through the
    project's existing review/gates. Deploy PG17 with retained storage and gateway

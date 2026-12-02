@@ -234,7 +234,10 @@ A singleton cluster-state receiver remains optional; avoid duplicate collection.
 Memory limiter, attribute filtering, batch processor and bounded export queues
 are first-class components. Drop unbounded attributes on resource AND datapoint
 levels before exporting; disable unrestricted `target_info`/scope metadata.
-Allow only bounded project/service/instance/region/mode/outcome labels. Stable
+Allow bounded project/service/instance/region/mode/outcome labels plus reviewed
+per-metric catalogue dimensions: Object Store node_id, Gateway bounded tenant/
+component/reason, and histogram bucket boundaries. Preserve these distinctions
+when applying the allowlist; dropping them can collapse unrelated series. Stable
 instance means a configured peer/fleet identity, never a UUID. Seed, object key,
 run UUID, SQL/error text and credentials belong in evidence, not metric labels.
 
@@ -260,7 +263,7 @@ exporters:
       enabled: false
     disable_scope_info: true
     resource_constant_labels:
-      included: [service.name, service.namespace, service.instance.id, region]
+      included: [service.name, service.namespace, service.instance.id, node_id, region]
     remote_write_queue:
       enabled: true
       queue_size: 1000

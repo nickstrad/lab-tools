@@ -148,33 +148,46 @@ a standalone browser remains your responsibility to stop. See
 [bu-cloud/README.md](bu-cloud/README.md) for billing, configuration, limits,
 output fields and tests. API v4 has no max-steps option; use `--timeout`.
 
+## Multi-agent patterns: shared_state and agent_work
+
+Portable patterns for running several AI agents, from any vendor, on one
+machine or repo. Point an agent at a folder and say "add this here":
+
+- [shared_state/](shared_state/) — many agents work one plan of chunks
+  through a per-plan SQLite database owned by `sstate` (below): leases
+  grant exclusive rights to a chunk, events give the shared history, and
+  direct SQL is read-only. It has a protocol, an AGENTS.md snippet,
+  templates and `bootstrap.sh` for a new host. Canonical link:
+  https://github.com/nickstrad/lab-tools/tree/main/shared_state
+- [agent_work/](agent_work/) — an agents' workbench for any repo or host:
+  reusable scripts, saved read queries, questions, side quests for cheap
+  models, pain points and a kb, with an adoption snippet. Canonical link:
+  https://github.com/nickstrad/lab-tools/tree/main/agent_work
+
+Both were generalized from the live nickstradlab instance at
+`~/AI/shared_state`. The `sstate` tool is the source of truth for the
+mechanics.
+
 ## shared_state coordination (sstate)
 
 `sstate` keeps shared_state coordination data in SQLite: plans of chunks,
 TTL leases on chunks (at most one live lease per chunk, never stolen,
 expired leases taken over with recorded events) and an append-only event
 log. Any number of agents can share one coordination directory. Writes go
-through the CLI only; reads may also use `sstate query` (read-only SQL).
-Build with Go 1.26 or newer; no cgo is needed:
+through the CLI only, and reads may also use read-only SQL. Build with Go
+1.26 or newer (no cgo), then verify with the tool's own round trip:
 
 ```sh
 cd sstate
 go build ./cmd/sstate
-SSTATE=./sstate sh examples/quickstart.sh       # verify on a scratch dir
-
-export SSTATE_DIR=~/AI/shared_state/<work-item> SSTATE_PLAN=<plan> SSTATE_ACTOR=<you>
-./sstate status
-./sstate claim --ttl 15m --scope <worktree> <chunk>   # exit 3 if someone holds it
-./sstate heartbeat <chunk>
-./sstate complete <chunk>                              # also releases the lease
-./sstate export --out "$SSTATE_DIR/BOARD.md"
+SSTATE=./sstate sh examples/quickstart.sh       # scratch dir, fictional plan
 ```
 
-`--json` gives machine-readable output on every command. Exit codes are 0
-for success, 1 for runtime errors, 2 for usage errors and 3 for lease
-conflicts. See [sstate/README.md](sstate/README.md) for the lease semantics,
-schema, commands, JSON shapes, legacy import and tests. Usage examples live
-in [sstate/examples/](sstate/examples/).
+Usage, lease semantics, schema, JSON shapes and exit codes are in
+[sstate/README.md](sstate/README.md). Tested usage examples are in
+[sstate/examples/](sstate/examples/), which is the canonical source; other
+docs link there instead of copying commands. The multi-agent pattern built
+on it is [shared_state/](shared_state/) (above).
 
 For new Go tools, follow [GO-CODING-APPROACH.md](GO-CODING-APPROACH.md),
 which records the per-tool module layout, layering and verification pattern.

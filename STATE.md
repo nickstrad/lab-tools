@@ -48,3 +48,20 @@ Implementation commits 3744f82 and a7a9f4f passed independent review; report
 Bash parsing and full diff whitespace checks. Helm chart rendering/checksum,
 resource/private-service assertions, refusal paths and upstream pins checked.
 This is not live-cluster proof. Landing to main and pushing before Stage 2.
+
+## Checkpoint: Stage 2 blocked by sudo; publication authentication pending
+
+Stage 1 merged into local main at 9885e6f. `git push origin main` failed:
+`fatal: could not read Username for 'https://github.com': No such device or address`.
+No local Git credential helper/gh found; checking the connected GitHub tool.
+
+Actual invocation `/home/nick/Software/lab-tools/infra/k3s/install.sh` exited 3:
+```text
+SUDO REQUIRED; no changes made. Nick must run in his terminal:
+  sudo /home/nick/Software/lab-tools/infra/k3s/install.sh
+```
+This is the exact pending privileged command. Nick can run it in a new pane of
+`lab-platform-orch`; automation is not holding a password prompt. No k3s service,
+cluster, Prometheus deployment, query proof or restart check exists yet.
+Helm v3.22.1 was installed user-locally for rendering without sudo.
+Continuing Stage 3 read-only repository inventory and planning per the brief.

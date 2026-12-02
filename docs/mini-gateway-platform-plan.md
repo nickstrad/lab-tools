@@ -44,10 +44,19 @@ Small sweep, followed by SQL assertions only after preserving the test outcome:
 MG_REQUIRE_DUCKDB=1 GOMAXPROCS=1 \
 SWEEP_SEED_BASE=1 RUN_DIR=/results/shard-0/runs \
 DST_ARTIFACTS=/results/shard-0/traces \
-  scripts/sweep.sh -seeds 3 -run '^TestScenarioE2E$'
-scripts/csv-assert.sh /results/shard-0/runs
+  scripts/sweep.sh -seeds 3 -run '^TestScenarioE2E$/^e2e-tx-integrity$'
+scripts/csv-assert.sh /results/shard-0/runs/e2e-tx-integrity \
+  test/analysis/e2e-tx-integrity/*.sql
 scripts/report.sh /results/shard-0/runs
 ```
+
+Use the explicit SQL-file form for partial profiles, as `scripts/chaos.sh`
+already does: the no-SQL-argument form requires **every** scenario that has
+assertions, including tier-R outputs, and intentionally fails if any is absent.
+Keep an explicit expected-scenario list in the campaign so missing output does
+not become a skipped check. A report over a selected subset may show uncovered
+claims; retain that coverage honestly rather than demanding a whole-project
+verdict from partial evidence.
 
 The runner captures the exit code from every command; report generation must
 not turn a failed sweep into a pass or prevent capture of earlier evidence.

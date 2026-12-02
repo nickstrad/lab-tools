@@ -40,3 +40,11 @@ local PVC, 30-day/10GB TSDB retention, and private access. Shared OTel and
 notifications remain later plan work. Independent reviewer is checking final
 rendering and safety before landing. Actual inventory is in
 `docs/evidence/host-inventory-2026-12-01.txt`. No privileged changes yet.
+
+## Checkpoint: Stage 1 review PASS
+
+Implementation commits 3744f82 and a7a9f4f passed independent review; report
+`docs/evidence/stage1-review.md` committed a67f196. Root repeated shellcheck,
+Bash parsing and full diff whitespace checks. Helm chart rendering/checksum,
+resource/private-service assertions, refusal paths and upstream pins checked.
+This is not live-cluster proof. Landing to main and pushing before Stage 2.

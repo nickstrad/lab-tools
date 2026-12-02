@@ -42,6 +42,7 @@ the templates.
 ## Verify
 
 ```sh
-cd sstate && go test ./... && SSTATE="$(go env GOPATH)/bin/sstate" sh -c 'go install ./cmd/sstate && sh examples/quickstart.sh' | tail -1
+# from the lab-tools repo root
+(cd sstate && go test ./... && go build -o "${TMPDIR:-/tmp}/sstate" ./cmd/sstate && SSTATE="${TMPDIR:-/tmp}/sstate" sh examples/quickstart.sh | tail -1)
 shared_state/bootstrap.sh --root "$(mktemp -d)/ss" --bin "$(mktemp -d)" --no-kb | grep quickstart
 ```

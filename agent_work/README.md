@@ -81,8 +81,8 @@ instead (see `../shared_state/PROTOCOL.md`).
 
    ```sh
    git clone --depth 1 https://github.com/nickstrad/lab-tools /tmp/lab-tools
-   mkdir -p <repo>/agent_work
-   cp -rn /tmp/lab-tools/agent_work/templates/. <repo>/agent_work/   # -n: never overwrite existing files
+   test ! -e <repo>/agent_work &&   # refuse to overwrite an existing one
+     cp -R /tmp/lab-tools/agent_work/templates <repo>/agent_work
    cp /tmp/lab-tools/agent_work/README.md <repo>/agent_work/PROTOCOL.md
    ```
 

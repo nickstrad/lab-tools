@@ -1,5 +1,13 @@
 # Home Lab Platform — current mission state
 
+
+> **Twin update 2026-12-01 19:05 CT - publication block CLEARED.** Nick completed
+> gh auth login on the lab (account nickstrad, repo+workflow scopes, git
+> protocol configured by gh). Twin pushed local main: origin/main is now
+> 0a454f7, verified equal to local HEAD. The publication-blocked note below
+> is superseded. Stage 2 still waits only on Nick running
+> sudo /home/nick/Software/lab-tools/infra/k3s/install.sh.
+
 Updated 2026-12-02 UTC. Full brief and design doc read before work:
 `/home/nick/briefs/home-lab-platform-brief-2026-12-01.md` and
 `/home/nick/briefs/home-lab-platform-doc-2026-12-01.txt`.

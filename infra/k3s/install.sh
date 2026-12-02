@@ -34,8 +34,11 @@ getent passwd nick >/dev/null || fail 'nick user is absent'
 marker=/var/lib/lab-tools/k3s-managed
 if [[ ! -f $marker ]]; then
   [[ ! -e /home/nick/.kube/lab-platform.yaml ]] || fail 'dedicated kubeconfig already exists without ownership marker; inspect manually'
-  [[ ! -e /etc/rancher/k3s/config.yaml && ! -e /var/lib/rancher/k3s && ! -e /etc/systemd/system/k3s.service ]] || fail 'existing unmanaged k3s state; inspect manually'
+  [[ ! -e /etc/rancher/k3s && ! -e /var/lib/rancher/k3s && ! -e /etc/systemd/system/k3s.service && ! -e /etc/systemd/system/k3s-agent.service ]] || fail 'existing unmanaged k3s state; inspect manually'
 fi
+shopt -s nullglob
+config_overrides=(/etc/rancher/k3s/config.yaml.d/*.yaml)
+[[ ${#config_overrides[@]} == 0 ]] || fail 'k3s configuration drop-ins may override private bindings; inspect manually'
 if [[ -f /etc/rancher/k3s/config.yaml ]]; then
   cmp -s "$base/config.yaml" /etc/rancher/k3s/config.yaml || fail 'existing config differs; explicit reviewed upgrade required'
 fi

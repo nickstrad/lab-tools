@@ -7,6 +7,9 @@ source "$base/versions.env"
 export KUBECONFIG=${KUBECONFIG:-/home/nick/.kube/lab-platform.yaml}
 [[ -r $KUBECONFIG ]] || { echo "Missing readable kubeconfig: $KUBECONFIG" >&2; exit 1; }
 kube() { /usr/local/bin/k3s kubectl --request-timeout=30s "$@"; }
+[[ $(kube config view --minify -o jsonpath='{.clusters[0].cluster.server}') == https://100.70.66.48:6443 ]] || {
+  echo 'Refusing kubeconfig for another API endpoint; expected https://100.70.66.48:6443' >&2; exit 1;
+}
 systemctl is-active k3s
 systemctl is-enabled k3s
 /usr/local/bin/k3s --version

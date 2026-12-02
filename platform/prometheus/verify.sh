@@ -3,11 +3,14 @@ set -euo pipefail
 [[ $# == 0 ]] || { echo 'usage: verify.sh' >&2; exit 2; }
 export KUBECONFIG=${KUBECONFIG:-/home/nick/.kube/lab-platform.yaml}
 kube() { /usr/local/bin/k3s kubectl --request-timeout=30s -n observability "$@"; }
+[[ $(kube config view --minify -o jsonpath='{.clusters[0].cluster.server}') == https://100.70.66.48:6443 ]] || {
+  echo 'Refusing kubeconfig for another API endpoint; expected https://100.70.66.48:6443' >&2; exit 1;
+}
 kube rollout status statefulset/lab-prometheus --timeout=180s
 kube wait --for=condition=Ready pod -l app.kubernetes.io/instance=lab-prometheus --timeout=180s
 kube get pods,pvc,service -o wide
 [[ $(kube get service lab-prometheus -o jsonpath='{.spec.type}') == ClusterIP ]]
-[[ $(kube get pvc -o jsonpath='{.items[0].status.phase}') == Bound ]]
+[[ $(kube get pvc storage-volume-lab-prometheus-0 -o jsonpath='{.status.phase}') == Bound ]]
 tmp=$(mktemp -d)
 pid=''
 # Called by EXIT trap.

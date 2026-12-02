@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Set up the shared_state pattern on this host from a lab-tools checkout.
-# Safe to re-run: it creates what is missing and never overwrites a file.
+# Safe to re-run: it creates missing folders and files and never overwrites an
+# existing one, except that it rebuilds the sstate binary in --bin each run.
 # See shared_state/README.md; the sstate tool's README is the source of truth.
 set -euo pipefail
 
@@ -33,6 +34,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ -n "$plan" ] && ! printf '%s' "$plan" | grep -Eqx '[a-z0-9][a-z0-9._-]{0,63}'; then
+  echo "bootstrap: --plan must be a slug: lowercase [a-z0-9][a-z0-9._-]{0,63} (got: $plan)" >&2; exit 2
+fi
 repo=$(cd "$(dirname "$0")/.." && pwd)
 [ -f "$repo/sstate/go.mod" ] && [ -f "$repo/agent_work/README.md" ] \
   || { echo "bootstrap: $repo is not a lab-tools checkout" >&2; exit 1; }

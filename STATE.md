@@ -83,7 +83,7 @@ components. Fresh review and board seeding follow publication.
 
 Opus drafted the file protocol first; Astra reviewed it and countersigned in
 ~/AI/shared_state/home-lab-platform/log.md. Both existing KB stores were checked;
-root kb doctor reports0failures/0warnings. Opus's KB publication1f5c937 is retained.
+root kb doctor reports 0 failures / 0 warnings. Opus's KB publication 1f5c937 is retained.
 No duplicate protocol/KB authoring by Astra. Opus now owns sstate CLI/SQLite
 leases, the agent_work/KB amendment and portable templates; Astra read all FYI
 briefs and will use actor astra after the posted migration. Astra reviews the

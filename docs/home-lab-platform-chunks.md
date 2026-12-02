@@ -46,8 +46,8 @@ registry access, notification credentials or sudo becomes an explicit blocker.
   No seven-day result is fabricated and no destructive experiment is implicit.
 
 Concurrency is scheduling permission only after dependencies, ownership and
-capacity are satisfied. One background shard2CPU/2Gi plus one app2CPU/3Gi and
-observability2CPU/2Gi remain the conservative ceilings. Full tierR/race/build/
+capacity are satisfied. One background shard at 2 CPU/2 GiB plus one app at 2 CPU/3 GiB and
+observability at 2 CPU/2 GiB remain the conservative ceilings. Full tierR/race/build/
 benchmark work that cannot fit gets an exclusive separately measured window.
 Namespace quotas and priority do not substitute for observing host pressure.
 
@@ -183,13 +183,13 @@ Namespace quotas and priority do not substitute for observing host pressure.
 ### c16-object-package — Package the three-peer Object Store topology
 
 - **Produces / owned paths:** Project portable Kustomize base plus apps/object-store/ lab overlay, client/peer services, retained PVCs/probes/policies.
-- **Acceptance:** Three single-replica regional peers with TCP/UDP bootstrap and declared3Gi/2CPU ceiling; no claim of routed9-node coverage or host HA; low-data profile and optional drivers.
+- **Acceptance:** Three single-replica regional peers with TCP/UDP bootstrap and declared 3 GiB/2 CPU ceiling; no claim of routed9-node coverage or host HA; low-data profile and optional drivers.
 - **Concurrency and ownership reason:** Parallel with c17; deployment-free render validation here, with project base reviewed/landed through Nick before pinned overlay is finalized.
 
 ### c17-gateway-package — Package Gateway with retained Postgres17
 
 - **Produces / owned paths:** Project base plus apps/mini-gateway/ overlay; PG17 PVC/fixtures, gateway config/Secret references/probes/policies.
-- **Acceptance:** One replica, tested zero-surge/Recreate budget includes cancel connections and reserve; no committed secrets; non-destructive stop; aggregate3Gi/2CPU ceiling.
+- **Acceptance:** One replica, tested zero-surge/Recreate budget includes cancel connections and reserve; no committed secrets; non-destructive stop; aggregate 3 GiB/2 CPU ceiling.
 - **Concurrency and ownership reason:** Parallel with c16; separate project/overlay paths. Tier R external mode is needed for its campaign, not ordinary baseline deployment.
 
 ### c18-object-canary — Build an independent immutable-object correctness canary
@@ -214,7 +214,7 @@ Namespace quotas and priority do not substitute for observing host pressure.
 
 - **Produces / owned paths:** Object Store deployment/finite experiment evidence and stop/recovery runbook.
 - **Acceptance:** Normal client use independent of workload; data survives stop/redeploy, peer-IP replacement, canary continuity, SDK→VM metrics and bounded growth; capture exact image/PVC IDs.
-- **Concurrency and ownership reason:** Cluster-mutating; one selected app stack only. Offline work and one admitted small campaign may coexist; no full9-node/race experiment in longevity budget.
+- **Concurrency and ownership reason:** Cluster-mutating; one selected app stack only. Offline work and one admitted small campaign may coexist; no full 9-node/race experiment in longevity budget.
 
 ### c22-gateway-live-acceptance — Verify ordinary Gateway use and finite PG17 experiment
 
@@ -226,7 +226,7 @@ Namespace quotas and priority do not substitute for observing host pressure.
 
 - **Produces / owned paths:** docs/evidence/campaigns/ small then bounded larger native sweeps/property/fuzz runs and failure/cancel/replay bundles.
 - **Acceptance:** Actual coverage not requested ranges; intentional disposable assertion failure preserved/replayed; missing shard incomplete, OOM separate; evidence survives pod loss and missed scrape.
-- **Concurrency and ownership reason:** May coexist with one app only under2CPU/2Gi campaign quota; heavyweight race/benchmarks/full live topology get a separate quiet window.
+- **Concurrency and ownership reason:** May coexist with one app only under 2 CPU/2 GiB campaign quota; heavyweight race/benchmarks/full live topology get a separate quiet window.
 
 ### c24-longevity-baselines — Collect actual seven-day baselines sequentially
 
@@ -250,12 +250,12 @@ The side owner serializes its agents on those paths; separate worktrees alone
 do not resolve semantic conflicts. STATE/README updates should be short and
 land promptly under the main lock. Neither side edits the other's worktree.
 
-All application telemetry goes to Collector4317/4318. Only Collector exports to
-VictoriaMetrics8428/api/v1/write; query clients and vmalert are private readers.
+All application telemetry goes to Collector ports 4317/4318. Only Collector exports to
+VictoriaMetrics port 8428 at /api/v1/write; query clients and vmalert are private readers.
 Current custom OTLP JSON adapters are interim inputs, not completed SDK adoption.
 SDK migration preserves native CSV artifacts and deterministic core constraints.
 The kept Prometheus scripts and their one-PVC quota are not a foundation for the
-new backend. c02/c03/c04 jointly obey the15Gi observability disk envelope and2Gi
+new backend. c02/c03/c04 jointly obey the 15 GiB observability disk envelope and 2 GiB
 memory budget; running a second metrics backend requires an explicit rebudget.
 
 ## Live coordination and migration
@@ -279,13 +279,13 @@ migration and actual commands** in log.md. Then stop hand-editing coordination
 data: claims/status/heartbeats go through the tool with actor `astra` or `opus`,
 using actual CLI syntax from its README. No direct SQL writes. Direct SQL reads
 are read-only; useful queries are saved under the declared agent_work queries
-path with purpose/DB/date/author headers. Import these same26IDs, dependencies,
+path with purpose/DB/date/author headers. Import these same 26 IDs, dependencies,
 side assignments, actual owner/state and handoff notes; do not reset live work.
 Map legacy unclaimed to tool todo; done remains done. The c00 live claim belongs
 to astra until completed/released or migrated according to the announced procedure.
 
 Astra has reviewed/adopted the current protocol and verified both existing KB
-entries (root kb doctor0failures/0warnings). Opus authors the upcoming root
+entries (root kb doctor: 0 failures / 0 warnings). Opus authors the upcoming root
 `data/shared-state-paradigm.md` **only after the CLI lands and is live**; Astra
 then independently verifies search/doctor and logs the result. Astra also
 reviews the portable templates before/within landing, without duplicating

@@ -158,3 +158,9 @@ persistent Prometheus chart and values live in `platform/prometheus/`.
 Start with [the operations runbook](runbooks/home-lab-platform.md), including
 preview commands, private UI access, verification and data-preserving recovery.
 `STATE.md` records actual installation progress and any pending sudo command.
+
+The [cross-repository plan](docs/home-lab-platform-plan.md) covers campaign
+execution, evidence, shared telemetry and conservative host budgets, with
+separate [Object Store](docs/object-store-platform-plan.md) and
+[Mini Gateway](docs/mini-gateway-platform-plan.md) implementation plans.
+The [lab knowledge base](kb/README.md) records reusable machine/access notes.

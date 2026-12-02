@@ -167,8 +167,9 @@ Never run compilation/fuzzing with host-CPU autodetected worker counts.
 
 Provisional storage allocation against the 83 GiB initial free space:
 Prometheus 15 GiB envelope (10 GB retained blocks + overhead), Object Store
-three 4 GiB PVC requests, Postgres 8 GiB, evidence 10 GiB, and image/build/log
-working space 8 GiB: 53 GiB total, leaving about 30 GiB. Stop admission at 20 GiB
+three 4 GiB PVC requests, Postgres 8 GiB, two independent canary ledgers at
+1 GiB each, evidence 10 GiB, and image/build/log working space 8 GiB:
+55 GiB total, leaving about 28 GiB. Stop admission at 20 GiB
 free. Both app datasets remain counted even when one app is stopped. Local-path
 PVC sizes are requests, not enforced filesystem quotas. Measure actual paths,
 WAL and image caches; add tested filesystem quotas later if needed. Bound object

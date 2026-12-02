@@ -242,7 +242,7 @@ Initial live profile, mutually exclusive with the full Object Store live profile
 | Gateway | 500m | 512 MiB | 100m / 128 MiB; no durable business data |
 | Postgres 17 | 1000m | 1536 MiB | 250m / 512 MiB; retained 8 GiB PVC |
 | Load generator | 350m | 384 MiB | 50m / 64 MiB; bounded exported summaries |
-| SQL canary | 150m | 128 MiB | 25m / 32 MiB; small independent expected-state store |
+| SQL canary | 150m | 128 MiB | 25m / 32 MiB; retained 1 GiB independent expected-state store |
 
 Aggregate limits: 2 CPUs, 2560 MiB, leaving 512 MiB of the 3 GiB profile for
 small helper/operational needs. These are initial ceilings to measure, not

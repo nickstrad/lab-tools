@@ -195,3 +195,22 @@ cluster state/storage and killall changes cluster networking. Uninstall,
 PVC/PV deletion, namespace deletion, and destructive disk cleanup require an
 explicit separately approved recovery procedure with verified backups. Never
 remove Docker volumes or change administrative networking to repair k3s.
+
+## Actual mission execution record (2026-12-02 UTC)
+
+Independent static/render review passed; see `docs/evidence/stage1-review.md`.
+Actual non-root Helm bootstrap/render succeeded with `v3.22.1+gd6c1a0e`.
+The k3s invocation from the main checkout returned exit 3 before changes:
+
+```text
+$ /home/nick/Software/lab-tools/infra/k3s/install.sh
+SUDO REQUIRED; no changes made. Nick must run in his terminal:
+  sudo /home/nick/Software/lab-tools/infra/k3s/install.sh
+```
+
+No password prompt is being held by automation. Nick runs that command in a
+new pane of `lab-platform-orch`. Next run both verification scripts and deploy
+Prometheus as shown above, recording actual node/pod/PVC/query outputs and image
+IDs. The k3s service restart check is pending initial installation and successful
+verification; no reboot was performed. No live Prometheus access is available
+yet. The forwarding commands above become usable only after deployment passes.

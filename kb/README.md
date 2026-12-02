@@ -29,3 +29,5 @@ fine; private keys, passwords and tokens never are.
 - [Muse (Twin) SSH access to a new VM](data/muse-ssh-access.md) — how Muse
   gets SSH access to a new lab VM: its public key in `authorized_keys`,
   the Tailscale-proxy connection path, and the fingerprinted helper pattern.
+- [Home lab platform](data/home-lab-platform.md) — pinned k3s/Prometheus
+  installation, current sudo checkpoint and project integration plans.

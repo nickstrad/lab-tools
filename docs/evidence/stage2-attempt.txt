@@ -1,0 +1,16 @@
+Recorded 2026-12-02 UTC from the actual mission invocation, before any k3s installation.
+
+$ /home/nick/Software/lab-tools/infra/k3s/install.sh
+SUDO REQUIRED; no changes made. Nick must run in his terminal:
+  sudo /home/nick/Software/lab-tools/infra/k3s/install.sh
+[exit 3]
+
+$ /home/nick/.local/lib/lab-platform/v3.22.1/helm version --short
+v3.22.1+gd6c1a0e
+[exit 0]
+
+Node Ready: NOT RUN (sudo blocked installation).
+Prometheus pods/PVC/query: NOT RUN (cluster absent).
+Resolved runtime container digests: unavailable until deployment.
+k3s service restart: NOT RUN (cluster absent).
+Reboot: NOT AUTHORIZED / NOT RUN.

@@ -9,7 +9,7 @@ rediscovered.
 
 It is portable: copy `templates/` into a repo, add the AGENTS snippet,
 and it works. It is used standalone in a repo, and embedded inside
-[`../shared_state/`](../shared_state/) on hosts that coordinate many
+[shared_state](https://github.com/nickstrad/lab-tools/tree/main/shared_state) on hosts that coordinate many
 agents through a database.
 
 ## Layout
@@ -23,8 +23,8 @@ agents through a database.
 | `pain-points/` | Friction agents actually hit, which feeds tooling fixes | Appended to `pain-points/PAIN-POINTS.md` |
 | `kb/` | Agent-maintained knowledge about this repo or host: `kb/data/` short entries, `kb/writeups/` long form | Markdown with front matter |
 
-Each folder in [`templates/`](templates/) has a README giving the exact
-file format.
+Each folder in [`templates/`](https://github.com/nickstrad/lab-tools/tree/main/agent_work/templates) has a README
+giving the exact file format.
 
 ### How the kb fits
 
@@ -40,7 +40,7 @@ kb --root <repo>/agent_work/kb search '<topic>' --caller <agent>
 
 kb writes its own `.gitignore` for its derived index files. Inside
 shared_state, the kb store is rooted at the shared_state folder itself
-instead (see `../shared_state/PROTOCOL.md`).
+instead (see [shared_state/PROTOCOL.md](https://github.com/nickstrad/lab-tools/blob/main/shared_state/PROTOCOL.md)).
 
 ## Rules (every agent, every session)
 
@@ -77,19 +77,24 @@ instead (see `../shared_state/PROTOCOL.md`).
 
 ## Adopt this in a repo
 
-1. Copy the skeleton to the repo root:
+1. Copy the skeleton and this protocol to the repo root. The whole
+   sequence refuses to run if the destination exists:
 
    ```sh
-   git clone --depth 1 https://github.com/nickstrad/lab-tools /tmp/lab-tools
-   test ! -e <repo>/agent_work &&   # refuse to overwrite an existing one
-     cp -R /tmp/lab-tools/agent_work/templates <repo>/agent_work
-   cp /tmp/lab-tools/agent_work/README.md <repo>/agent_work/PROTOCOL.md
+   repo=<path/to/repo>; dest="$repo/agent_work"
+   if [ -e "$dest" ]; then
+     echo "refusing: $dest already exists" >&2; false
+   else
+     git clone --depth 1 https://github.com/nickstrad/lab-tools /tmp/lab-tools &&
+     cp -R /tmp/lab-tools/agent_work/templates "$dest" &&
+     cp /tmp/lab-tools/agent_work/README.md "$dest/PROTOCOL.md"
+   fi
    ```
 
    **Default:** `agent_work/` at the repo root. **Variant:** `.agent-work/`
    when the repo wants it hidden from casual listings or its docs
    tooling. Pick one per repo and use the same name in the snippet.
-2. Paste [`AGENTS-snippet.md`](AGENTS-snippet.md) into the repo's
+2. Paste [`AGENTS-snippet.md`](https://github.com/nickstrad/lab-tools/blob/main/agent_work/AGENTS-snippet.md) into the repo's
    `AGENTS.md` (or `CLAUDE.md`), replacing the `<placeholders>`.
 3. Git: **commit** the protocol, scripts, saved queries, questions, side
    quests, pain points and kb Markdown. **Ignore** live databases, local

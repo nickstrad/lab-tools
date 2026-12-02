@@ -1,0 +1,69 @@
+# Shared, standalone Prometheus. Infrastructure collection/alerts follow separately.
+alertmanager:
+  enabled: false
+kube-state-metrics:
+  enabled: false
+prometheus-node-exporter:
+  enabled: false
+prometheus-pushgateway:
+  enabled: false
+configmapReload:
+  prometheus:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 100m
+        memory: 64Mi
+server:
+  fullnameOverride: lab-prometheus
+  replicaCount: 1
+  statefulSet:
+    enabled: true
+    pvcDeleteOnStsDelete: false
+    pvcDeleteOnStsScale: false
+  service:
+    type: ClusterIP
+  ingress:
+    enabled: false
+  persistentVolume:
+    enabled: true
+    storageClass: lab-local-retain
+    size: 15Gi
+  retention: 30d
+  retentionSize: 10GB
+  global:
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    evaluation_interval: 15s
+    external_labels:
+      lab: nickstradlab
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: '1'
+      memory: 1536Mi
+# Disable arbitrary annotation discovery for the initial shared backend.
+# Add explicit bounded per-app jobs with reviewed config when apps are deployed.
+scrapeConfigs:
+  kubernetes-api-servers:
+    enabled: false
+  kubernetes-nodes:
+    enabled: false
+  kubernetes-nodes-cadvisor:
+    enabled: false
+  kubernetes-service-endpoints:
+    enabled: false
+  kubernetes-service-endpoints-slow:
+    enabled: false
+  prometheus-pushgateway:
+    enabled: false
+  kubernetes-services:
+    enabled: false
+  kubernetes-pods:
+    enabled: false
+  kubernetes-pods-slow:
+    enabled: false

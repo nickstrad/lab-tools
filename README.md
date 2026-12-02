@@ -150,3 +150,11 @@ output fields and tests. API v4 has no max-steps option; use `--timeout`.
 
 For new Go tools, follow [GO-CODING-APPROACH.md](GO-CODING-APPROACH.md),
 which records the per-tool module layout, layering and verification pattern.
+
+## Home lab platform
+
+Pinned single-server k3s/containerd bootstrap lives in `infra/`; the shared
+persistent Prometheus chart and values live in `platform/prometheus/`.
+Start with [the operations runbook](runbooks/home-lab-platform.md), including
+preview commands, private UI access, verification and data-preserving recovery.
+`STATE.md` records actual installation progress and any pending sudo command.

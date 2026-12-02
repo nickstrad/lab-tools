@@ -1,0 +1,31 @@
+# Single nickstradlab server. Tailnet address must exist before startup.
+bind-address: 100.70.66.48
+advertise-address: 100.70.66.48
+node-ip: 100.70.66.48
+node-name: nickstradlab
+tls-san:
+  - 100.70.66.48
+  - nickstradlab
+write-kubeconfig-mode: "0600"
+flannel-backend: host-gw
+flannel-iface: tailscale0
+cluster-cidr: 10.42.0.0/16
+service-cidr: 10.43.0.0/16
+secrets-encryption: true
+disable:
+  - traefik
+  - servicelb
+  - metrics-server
+kubelet-arg:
+  - address=100.70.66.48
+  - read-only-port=0
+  - anonymous-auth=false
+  - system-reserved=cpu=1000m,memory=1Gi
+  - kube-reserved=cpu=500m,memory=512Mi
+  - eviction-hard=memory.available<500Mi,nodefs.available<15%,imagefs.available<15%
+  - container-log-max-size=10Mi
+  - container-log-max-files=3
+kube-proxy-arg:
+  - metrics-bind-address=127.0.0.1:10249
+  - healthz-bind-address=127.0.0.1:10256
+  - nodeport-addresses=100.70.66.48/32

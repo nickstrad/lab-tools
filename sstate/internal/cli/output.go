@@ -197,6 +197,19 @@ func openDeps(v coord.ChunkView, status map[string]domain.Status) string {
 	return strings.Join(open, ",")
 }
 
+// statusReasonWidth bounds the blocked reason shown in the human status
+// table; chunk show, --json and export carry the full text.
+const statusReasonWidth = 40
+
+// clip shortens s to at most n runes, marking a cut with an ellipsis.
+func clip(s string, n int) string {
+	r := []rune(strings.Join(strings.Fields(s), " "))
+	if len(r) <= n {
+		return string(r)
+	}
+	return string(r[:n-1]) + "…"
+}
+
 func cell(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if s == "" {
@@ -234,7 +247,7 @@ func writeBoard(w io.Writer, b coord.Board) error {
 		holder, exp := leaseSummary(v.Lease, b.GeneratedAt)
 		st := string(v.Chunk.Status)
 		if v.Chunk.Status == domain.StatusBlocked {
-			st += ": " + v.Chunk.BlockedOn
+			st += ": " + clip(v.Chunk.BlockedOn, statusReasonWidth)
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", v.Chunk.Slug, cell(st), cell(side), holder, exp, openDeps(v, status), cell(v.Chunk.Title))
 	}

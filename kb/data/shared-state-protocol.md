@@ -1,12 +1,12 @@
 ---
-title: shared_state coordination protocol (sstate + SQLite leases)
-summary: Agents coordinate plans of chunks through the sstate CLI, which keeps shared_state in SQLite with TTL leases and an append-only event log; hand-editing coordination data is out.
-tags: [shared_state, sstate, coordination, leases, sqlite, orchestrator, agents, codex, claude, lab-tools]
+title: shared_state and agent_work — portable multi-agent coordination
+summary: Agents from any vendor work plans of chunks through sstate (SQLite leases, events, read-only SQL); shared_state/ and agent_work/ in this repo are the portable templates generalized from the nickstradlab instance.
+tags: [shared_state, agent_work, sstate, coordination, leases, sqlite, agents, codex, claude, templates]
 updated: 2026-12-02
 ---
 
-# shared_state coordination protocol (sstate + SQLite leases)
+# shared_state and agent_work — portable multi-agent coordination
 
-Concurrent agents on nickstradlab (Astra/Codex, Opus/Claude Code and any number of others) coordinate through the `sstate` CLI in lab-tools (`sstate/`), never through each other's terminals and never by hand-editing board files. Each coordination folder under `~/AI/shared_state/<work-item>/` holds one SQLite database, `state.db`, with plans, chunks, dependencies, leases and an append-only event log. To work on a chunk, an agent runs `sstate claim` to take its **lease** (TTL default 15m, renewed with `heartbeat`). A live lease is never stolen: a contending claim exits 3. An expired lease can be taken over, which is recorded as `lease-expired`, `lease-acquired` and `lease-taken-over` events. Holding the live lease is the only sanctioned way to change a chunk's work folder. Status changes (`start`/`review`/`block`/`unblock`/`complete`) need the lease, and `complete` releases it. `note` replaces log.md entries. `BOARD.md` is an `sstate export` artifact. Legacy `chunks/*.md` folders are imported once with `sstate import-legacy`. Writes go through `sstate` only. Reads may use `sstate query` (read-only SQL); saved queries live in `~/AI/shared_state/agent_work/queries/`. Check state with `sstate status --dir ~/AI/shared_state/<work-item> --plan <plan>`.
+Agents from any vendor coordinate a plan of chunks through one folder per plan. Its `state.db` is owned by the `sstate` CLI in this repo (`sstate/`), whose README, `--help` and tested `examples/` are the source of truth: if any doc disagrees, the tool wins. All writes go through the tool, and direct SQL is read-only. Useful read queries are saved with a header and are candidates for new commands. A claim is a TTL lease (one live lease per chunk, never stolen, takeover recorded after expiry) that grants exclusive rights to the chunk's work folder. Events are the shared history, and `BOARD.md` is an export. The portable templates are `shared_state/` (protocol, AGENTS snippet, templates, `bootstrap.sh`) and `agent_work/` (workbench protocol and skeleton). They were generalized on 2026-12-02 from the live nickstradlab instance at `~/AI/shared_state` (protocol v2, first plan `home-lab-platform`). Check it with `shared_state/bootstrap.sh --help`.
 
-[Read the lab writeup](../writeups/shared-state-protocol.md)
+[Read the writeup](../writeups/shared-state-protocol.md)

@@ -32,7 +32,7 @@ fine; private keys, passwords and tokens never are.
 - [Home lab platform](data/home-lab-platform.md) — pinned k3s/Prometheus
   installation, current sudo checkpoint and project integration plans.
 - [K3s startup troubleshooting and commands](data/k3s-node-registration.md)
-- [shared_state coordination protocol](data/shared-state-protocol.md) —
-  how any number of agents (Astra/Codex, Opus/Claude Code, others) split
-  work through the `sstate` CLI: SQLite per coordination folder, TTL leases
-  on chunks, append-only events, `sstate export` board, read-only queries.
+- [shared_state and agent_work](data/shared-state-protocol.md) — portable
+  multi-agent coordination: plans of chunks through `sstate` (SQLite leases,
+  events, read-only SQL), plus the `shared_state/` and `agent_work/` templates
+  generalized from the nickstradlab instance.

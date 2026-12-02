@@ -89,3 +89,10 @@ leases, the agent_work/KB amendment and portable templates; Astra read all FYI
 briefs and will use actor astra after the posted migration. Astra reviews the
 portable templates before landing and verifies the root paradigm entry after
 the tool is live; these follow-ups are pending, not claimed complete.
+
+Chunk breakdown review PASS through 5d3b970, recorded in
+[docs/evidence/chunk-breakdown-review.md](docs/evidence/chunk-breakdown-review.md)
+(commit 4ef2bdb). Validated 26 unique IDs, all dependencies, acyclic ordering,
+ownership/concurrency and downstream combined-source image rebuild gates.
+The next checkpoint is publication and non-overwriting board seeding; only
+c00 is owned by Astra in this pass.

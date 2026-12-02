@@ -32,7 +32,7 @@ fine; private keys, passwords and tokens never are.
 - [Home lab platform](data/home-lab-platform.md) — pinned k3s/Prometheus
   installation, current sudo checkpoint and project integration plans.
 - [K3s startup troubleshooting and commands](data/k3s-node-registration.md)
-- [shared_state cross-orchestrator protocol](data/shared-state-protocol.md) —
-  how concurrent orchestrators (Astra/Codex, Opus/Claude Code) split work via
-  `~/AI/shared_state/`: per-chunk status files, atomic claims, main merge
-  lock, append-only log and generated board.
+- [shared_state coordination protocol](data/shared-state-protocol.md) —
+  how any number of agents (Astra/Codex, Opus/Claude Code, others) split
+  work through the `sstate` CLI: SQLite per coordination folder, TTL leases
+  on chunks, append-only events, `sstate export` board, read-only queries.

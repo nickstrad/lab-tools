@@ -1,5 +1,13 @@
 # Home Lab Platform — current state
 
+> **sstate landed 2026-12-02 (Opus).** `sstate/`: Go CLI that owns shared_state
+> coordination data in SQLite (WAL) with TTL chunk leases, append-only events,
+> read-only `query`, legacy import and tested `examples/`. Brief:
+> ~/briefs/shared-state-cli-brief-2026-12-01.md. Built by a fresh Opus subagent;
+> reviewed by the Opus orchestrator (tests, -race, fuzz, import of a copy of the
+> live board, write-refusal probes). Migration of ~/AI/shared_state/home-lab-platform
+> follows and is announced in its log.
+
 Updated 2026-12-02. Active ruling read in full:
 `~/briefs/home-lab-platform-otel-vm-ruling-2026-12-01.md`.
 This pass is documentation only: no cluster mutations, service restart,

@@ -148,6 +148,34 @@ a standalone browser remains your responsibility to stop. See
 [bu-cloud/README.md](bu-cloud/README.md) for billing, configuration, limits,
 output fields and tests. API v4 has no max-steps option; use `--timeout`.
 
+## shared_state coordination (sstate)
+
+`sstate` keeps shared_state coordination data in SQLite: plans of chunks,
+TTL leases on chunks (at most one live lease per chunk, never stolen,
+expired leases taken over with recorded events) and an append-only event
+log. Any number of agents can share one coordination directory. Writes go
+through the CLI only; reads may also use `sstate query` (read-only SQL).
+Build with Go 1.26 or newer; no cgo is needed:
+
+```sh
+cd sstate
+go build ./cmd/sstate
+SSTATE=./sstate sh examples/quickstart.sh       # verify on a scratch dir
+
+export SSTATE_DIR=~/AI/shared_state/<work-item> SSTATE_PLAN=<plan> SSTATE_ACTOR=<you>
+./sstate status
+./sstate claim --ttl 15m --scope <worktree> <chunk>   # exit 3 if someone holds it
+./sstate heartbeat <chunk>
+./sstate complete <chunk>                              # also releases the lease
+./sstate export --out "$SSTATE_DIR/BOARD.md"
+```
+
+`--json` gives machine-readable output on every command. Exit codes are 0
+for success, 1 for runtime errors, 2 for usage errors and 3 for lease
+conflicts. See [sstate/README.md](sstate/README.md) for the lease semantics,
+schema, commands, JSON shapes, legacy import and tests. Usage examples live
+in [sstate/examples/](sstate/examples/).
+
 For new Go tools, follow [GO-CODING-APPROACH.md](GO-CODING-APPROACH.md),
 which records the per-tool module layout, layering and verification pattern.
 

@@ -97,39 +97,39 @@ Ver Cluster Port Status Owner    Data directory              Log file
 [exit 0]
 
 $ ip -brief address
-lo               UNKNOWN        127.0.0.1/8 ::1/128 
-enp2s0           UP             192.168.1.245/24 metric 100 2603:8090:5100:17d6::1b9d/128 2603:8090:5100:17d6:3a05:25ff:fe31:e860/64 fd00:dc08:da61:bf52:3a05:25ff:fe31:e860/64 fe80::3a05:25ff:fe31:e860/64 
-tailscale0       UNKNOWN        100.70.66.48/32 fd7a:115c:a1e0::a128:4231/128 fe80::c519:26e7:749d:6705/64 
-docker0          DOWN           172.17.0.1/16 
+lo               UNKNOWN        127.0.0.1/8 ::1/128
+enp2s0           UP             192.168.1.245/24 metric 100 2603:8090:5100:17d6::1b9d/128 2603:8090:5100:17d6:3a05:25ff:fe31:e860/64 fd00:dc08:da61:bf52:3a05:25ff:fe31:e860/64 fe80::3a05:25ff:fe31:e860/64
+tailscale0       UNKNOWN        100.70.66.48/32 fd7a:115c:a1e0::a128:4231/128 fe80::c519:26e7:749d:6705/64
+docker0          DOWN           172.17.0.1/16
 [exit 0]
 
 $ ip route
-default via 192.168.1.1 dev enp2s0 proto dhcp src 192.168.1.245 metric 100 
-172.17.0.0/16 dev docker0 proto kernel scope link src 172.17.0.1 linkdown 
-192.168.1.0/24 dev enp2s0 proto kernel scope link src 192.168.1.245 metric 100 
-192.168.1.1 dev enp2s0 proto dhcp scope link src 192.168.1.245 metric 100 
+default via 192.168.1.1 dev enp2s0 proto dhcp src 192.168.1.245 metric 100
+172.17.0.0/16 dev docker0 proto kernel scope link src 172.17.0.1 linkdown
+192.168.1.0/24 dev enp2s0 proto kernel scope link src 192.168.1.245 metric 100
+192.168.1.1 dev enp2s0 proto dhcp scope link src 192.168.1.245 metric 100
 [exit 0]
 
 $ ss -lntu
 Netid State  Recv-Q Send-Q                          Local Address:Port  Peer Address:Port
-udp   UNCONN 0      0                                  127.0.0.54:53         0.0.0.0:*   
-udp   UNCONN 0      0                               127.0.0.53%lo:53         0.0.0.0:*   
-udp   UNCONN 0      0                        192.168.1.245%enp2s0:68         0.0.0.0:*   
-udp   UNCONN 0      0                                   127.0.0.1:323        0.0.0.0:*   
-udp   UNCONN 0      0                                     0.0.0.0:41641      0.0.0.0:*   
-udp   UNCONN 0      0                                100.70.66.48:60001      0.0.0.0:*   
-udp   UNCONN 0      0                                100.70.66.48:60002      0.0.0.0:*   
-udp   UNCONN 0      0                                       [::1]:323           [::]:*   
-udp   UNCONN 0      0          [fe80::3a05:25ff:fe31:e860]%enp2s0:546           [::]:*   
-udp   UNCONN 0      0                                        [::]:41641         [::]:*   
-tcp   LISTEN 0      128                                 127.0.0.1:37889      0.0.0.0:*   
-tcp   LISTEN 0      4096                                  0.0.0.0:22         0.0.0.0:*   
-tcp   LISTEN 0      4096                               127.0.0.54:53         0.0.0.0:*   
-tcp   LISTEN 0      4096                  100.70.66.48%tailscale0:46411      0.0.0.0:*   
-tcp   LISTEN 0      128                                 127.0.0.1:42895      0.0.0.0:*   
-tcp   LISTEN 0      4096                            127.0.0.53%lo:53         0.0.0.0:*   
-tcp   LISTEN 0      4096                                     [::]:22            [::]:*   
-tcp   LISTEN 0      4096   [fd7a:115c:a1e0::a128:4231]%tailscale0:58359         [::]:*   
+udp   UNCONN 0      0                                  127.0.0.54:53         0.0.0.0:*
+udp   UNCONN 0      0                               127.0.0.53%lo:53         0.0.0.0:*
+udp   UNCONN 0      0                        192.168.1.245%enp2s0:68         0.0.0.0:*
+udp   UNCONN 0      0                                   127.0.0.1:323        0.0.0.0:*
+udp   UNCONN 0      0                                     0.0.0.0:41641      0.0.0.0:*
+udp   UNCONN 0      0                                100.70.66.48:60001      0.0.0.0:*
+udp   UNCONN 0      0                                100.70.66.48:60002      0.0.0.0:*
+udp   UNCONN 0      0                                       [::1]:323           [::]:*
+udp   UNCONN 0      0          [fe80::3a05:25ff:fe31:e860]%enp2s0:546           [::]:*
+udp   UNCONN 0      0                                        [::]:41641         [::]:*
+tcp   LISTEN 0      128                                 127.0.0.1:37889      0.0.0.0:*
+tcp   LISTEN 0      4096                                  0.0.0.0:22         0.0.0.0:*
+tcp   LISTEN 0      4096                               127.0.0.54:53         0.0.0.0:*
+tcp   LISTEN 0      4096                  100.70.66.48%tailscale0:46411      0.0.0.0:*
+tcp   LISTEN 0      128                                 127.0.0.1:42895      0.0.0.0:*
+tcp   LISTEN 0      4096                            127.0.0.53%lo:53         0.0.0.0:*
+tcp   LISTEN 0      4096                                     [::]:22            [::]:*
+tcp   LISTEN 0      4096   [fd7a:115c:a1e0::a128:4231]%tailscale0:58359         [::]:*
 [exit 0]
 
 $ git log -3 --oneline
@@ -140,4 +140,3 @@ aec82e4 state: finalize bu-cloud publication
 
 $ git branch -r --contains 07d3577
 [exit 0]
-

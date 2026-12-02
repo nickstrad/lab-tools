@@ -1,27 +1,45 @@
 # Home Lab Platform: cross-repository implementation plan
 
-Prepared 2026-12-02 from the December 1 brief/design and current source, after
-Stage 1 implementation and the Stage 2 sudo check. This is a plan, not a claim
-that campaigns, application deployments, OTel, notifications or longevity runs
-have been implemented. Object Store and Mini Gateway source is unchanged.
+Updated 2026-12-02 under Nick's OTel/VictoriaMetrics ruling, read in full at
+`~/briefs/home-lab-platform-otel-vm-ruling-2026-12-01.md`. This pass changes
+planning documents only. No cluster or application changes are authorized.
+The target is **OpenTelemetry SDK → shared Collector → VictoriaMetrics**.
+The Collector is the sole telemetry ingestion/fan-out boundary; applications
+never send directly to a metrics or trace backend. CSV evidence is unchanged.
 
 ## Current result and source baseline
 
-Stage 1 provides pinned k3s/containerd bootstrap, private cluster verification,
-pinned Helm bootstrap and persistent Prometheus deployment/API verification.
-Independent review passed implementation `a7a9f4f`; see
-[review evidence](evidence/stage1-review.md) and the
-[operations runbook](../runbooks/home-lab-platform.md).
-Stage 2 installer exited 3 before changes because sudo requires Nick's password.
-Exact command: `sudo /home/nick/Software/lab-tools/infra/k3s/install.sh`.
-No live node, pod, query, image-digest or restart success is asserted.
+Stage 1 k3s and Prometheus scripts remain intact. `platform/prometheus/` is a
+kept alternative, not deleted or deprecated, but is no longer the primary
+planned backend. Prometheus was never deployed; there is nothing to migrate.
 
-Lab-tools initially had local installer commit `07d3577` absent from remote;
-origin/main `aec82e4` contained newer bu-cloud/pplx work. Their histories were
-merged without replacing either. Main publication status and the subsequent
-Muse documentation merge are tracked in STATE.md. Local HTTPS Git lacks write
-credentials; the connected GitHub app's tree creation returned 403, so local
-landing is distinct from successful publication.
+The lab knowledge entries `data/home-lab-platform.md` and
+`data/k3s-node-registration.md`, including the linked recovery writeup, were
+read. Read-only live checks at **2026-12-02 02:08:23 UTC** confirmed:
+
+- k3s active; node nickstradlab Ready, v1.37.2+k3s1, embedded containerd
+  2.3.7-k3s1, InternalIP 100.70.66.48, no external IP.
+- API https://100.70.66.48:6443; dedicated kubeconfig
+  `/home/nick/.kube/lab-platform.yaml` owned by nick, mode 600.
+- CoreDNS and local-path provisioner each Running/Ready; gateway API CRD
+  installation Job completed. Only the four system/default namespaces exist.
+  No observability namespace, Collector, VictoriaMetrics or Prometheus workload.
+- `local-path` is the default StorageClass, **Delete** reclaim policy,
+  WaitForFirstConsumer, no volume expansion. The planned `lab-local-retain`
+  class does not yet exist: create a separate Retain class during a later
+  authorized install, without changing the default class or existing PVCs.
+- SSH/Tailscale active; 82 GiB root free, approximately 11 GiB RAM available.
+
+[Actual command output](evidence/otel-vm-live-inventory-2026-12-02.txt) is the
+baseline, not a generic Kubernetes assumption. Use `K3S_CONFIG_FILE=/dev/null`
+for non-root bundled kubectl to avoid warnings reading root-owned server config.
+The earlier node-registration race and sudo checkpoint are historical; do not
+rerun installation as part of this docs-only pass. Service restart/reboot and
+new metrics-path verification are not claimed by these read-only checks.
+
+Prior work including installer 07d3577, bu-cloud/pplx, Muse KB 3f1f8b4 and
+recovery documentation 361712f is preserved. Git authentication/publication was
+resolved by Nick/Twin; the current planning branch starts from published 361712f.
 
 Application inspection baselines:
 
@@ -38,15 +56,16 @@ through Nick's normal review/landing flow, not an automatic lab rollout.
 
 ## Recommended sequence and ownership
 
-1. Finish privileged k3s install, verify node/private bindings, deploy Prometheus,
-   prove a self-scrape API query and retained PVC, then perform the safe service
-   restart check. Preserve the sudo checkpoint if Nick has not authenticated.
+1. Keep the verified existing k3s baseline. In a later authorized implementation,
+   package the shared Collector and single-server VictoriaMetrics; prove OTLP
+   ingestion, remote-write delivery, query/persistence and private access.
+   Do not deploy either component during this plan update.
 2. Build the smallest reusable campaign/evidence path in lab-tools. Each project
    first supplies a pinned test-runner image and documented native command map.
    Run deterministic simulation and property smoke campaigns before live apps.
-3. Add bounded shared OTel collection and Alertmanager/notifications; test the
-   failure/evidence path independently of scraping. Extend the existing chart,
-   not a second Prometheus stack. This completes monitoring beyond self metrics.
+3. Complete bounded Collector infrastructure collection and vmalert plus
+   Alertmanager/notifications; test failure/evidence paths independently of
+   telemetry timing. Keep one shared VictoriaMetrics backend for all projects.
 4. Prepare runtime images and application packaging in each project. Resolve
    readiness and dependency-driver gaps before calling either app deployable.
    Deploy one project at a time on this host; validate ordinary use with traffic
@@ -143,7 +162,7 @@ world-readable host directory. Exact export path is implementation work.
 
 ## Conservative budget for this host
 
-Measured: 6 physical cores / 12 logical CPUs, about 12 GiB RAM, 83 GiB available
+Measured: 6 physical cores / 12 logical CPUs, about 12 GiB RAM, 82 GiB currently available
 on a 98 GiB root filesystem. The initial inventory is retained in
 [evidence](evidence/host-inventory-2026-12-01.txt). Logical CPUs are not twelve
 independent physical cores. These are admission ceilings, not throughput claims.
@@ -151,7 +170,7 @@ independent physical cores. These are admission ceilings, not throughput claims.
 | Class | CPU ceiling | Memory envelope | Initial policy |
 | --- | --- | --- | --- |
 | OS, SSH/Tailscale, k3s, system pods | reserve roughly 2 CPUs | 3 GiB | Protect administration; kubelet already reserves 1.5 CPU/1.5 GiB plus eviction headroom |
-| Shared observability | 2 CPUs | 2 GiB aggregate limits | Current Prometheus/reloader max 1600 MiB; later Collector 256 MiB + Alertmanager 128 MiB must fit or be measured/rebudgeted |
+| Shared observability | 2 CPUs | 2 GiB aggregate limits | VictoriaMetrics 1024 MiB + Collector 768 MiB + vmalert 128 MiB + Alertmanager 128 MiB = 2048 MiB; no simultaneous Prometheus allocation |
 | Selected app plus dependency/load/canary | 2 CPUs | 3 GiB aggregate limits | Run Object Store OR Gateway/Postgres first; detailed subdivisions in linked plans |
 | Background campaign | 2 CPUs | 2 GiB aggregate limits | One active shard, start at 1 CPU request; no simultaneous heavy build or benchmark |
 | Unassigned burst/recovery headroom | remainder | roughly 2 GiB | Keep free; do not treat this as another app allocation |
@@ -165,66 +184,201 @@ A test that cannot fit 2 GiB must be explicitly scheduled in a separate larger
 resource window with the application stopped safely; do not raise limits silently.
 Never run compilation/fuzzing with host-CPU autodetected worker counts.
 
-Provisional storage allocation against the 83 GiB initial free space:
-Prometheus 15 GiB envelope (10 GB retained blocks + overhead), Object Store
-three 4 GiB PVC requests, Postgres 8 GiB, two independent canary ledgers at
-1 GiB each, evidence 10 GiB, and image/build/log working space 8 GiB:
-55 GiB total, leaving about 28 GiB. Stop admission at 20 GiB
-free. Both app datasets remain counted even when one app is stopped. Local-path
-PVC sizes are requests, not enforced filesystem quotas. Measure actual paths,
-WAL and image caches; add tested filesystem quotas later if needed. Bound object
-count/payloads, SQL fixture rows, WAL churn and fuzz corpus in the producers.
-Never reclaim space by deleting app volumes or unique failed-run evidence.
+Planned observability subdivision (limits, measured acceptance still required):
+VictoriaMetrics 900m CPU/1024Mi, Collector 700m/768Mi, vmalert 200m/128Mi,
+Alertmanager 200m/128Mi = 2 CPU/2Gi. Initial requests respectively
+250m/512Mi, 200m/384Mi, 50m/64Mi, 50m/64Mi = 550m/1Gi.
+Collector memory limiter should start below its cgroup ceiling (e.g. 600Mi
+with 128Mi spike allowance); batch and queue sizes require load validation.
+VictoriaMetrics cache allowance (candidate `-memory.allowedBytes=768MiB`) is
+not a process RSS cap; the 1024Mi container limit and measured headroom matter.
+If this profile OOMs or drops telemetry at baseline rate, reduce cardinality/
+collection or stop background work and explicitly rebudget before expansion.
 
-## Shared telemetry, error surfacing and private access
+Storage allocation against the **82 GiB currently free**: observability 15 GiB
+(VictoriaMetrics 12 GiB, Collector future spool allowance 2 GiB, Alertmanager
+state 1 GiB), Object Store 12 GiB, Postgres 8 GiB, two independent canary ledgers
+2 GiB, results 10 GiB, image/build/log working space 8 GiB = **55 GiB**, leaving
+about **27 GiB**. Keep 20 GiB host free. Both app datasets count even when stopped.
+The existing Prometheus alternative has its own 15Gi request; running both
+backends simultaneously is outside this budget and requires a separate decision.
 
-Keep the existing Prometheus chart with 15-second scrape, 30-day/10-GB block
-retention and persistent retained storage. Initially only self-scrape is enabled.
-Add one OTel Collector Contrib per machine for hostmetrics/kubeletstats and
-k8sattributes, with only required host mounts and scoped read RBAC. Start at a
-10–15 second collection interval, memory limiter and batch processor. A singleton
-cluster-state receiver is optional when it adds missing data; do not multiply
-cluster-wide receivers per node. Pin collector images/chart/config and test the
-actual component names/version before deployment.
+## Collector and VictoriaMetrics implementation design (not deployed)
 
-Expose OTLP receivers and app scrape endpoints as ClusterIP only. Choose one
-path for each metric to avoid double counting direct scrape and OTLP export.
-Prefer direct Prometheus scrape where the native adapter is complete; send
-existing OTLP/HTTP to the shared Collector and scrape its bounded Prometheus
-exporter where appropriate. Preserve each project's existing CSV evidence path.
-Update NetworkPolicy deliberately for app-to-collector and collector/Prometheus
-scrape flows; initial observability policy permits only its own namespace.
-No hostNetwork exporter with a wildcard unauthenticated listener. No public
-Service/Ingress, tracing UI or remote shell API. UI access uses the documented
-localhost port-forward plus Tailscale SSH tunnel.
+Use maintained upstream Helm charts for Collector Contrib and single-server
+VictoriaMetrics, with operator dependencies disabled/absent; pin chart versions,
+image digests and rendered values during implementation. Upstream releases
+**Collector Contrib v0.166.0 and VictoriaMetrics v1.157.0** were inspected as
+configuration reference candidates on December 2, not installed or yet accepted
+as deployment pins. No Grafana, vmagent, VictoriaMetrics operator or cluster-mode
+vminsert/vmselect/vmstorage split is needed for this one-machine lab.
 
-Stable labels: project, service, instance/region, mode and bounded outcome.
-Seeds, run UUIDs, object keys, tenant-generated text and raw errors stay in
-artifacts. Use durable finalized result summaries to export campaign progress;
-short-lived Jobs must not depend on surviving a scrape interval. Preserve
-structured bounded logs as evidence; do not add a log platform in v1.
+Place a single Collector Contrib DaemonSet pod on nickstradlab in observability,
+with a ClusterIP Service `otel-collector` exposing OTLP gRPC 4317 and HTTP 4318
+(`/v1/metrics`, later signal paths as supported). This one pod serves both
+application ingestion and the current one-node infrastructure collection; do
+not accidentally collect host metrics once per replica. A future multi-node
+layout needs per-node agents and a deliberate gateway routing decision.
+Configure `otlp`, `hostmetrics`, `kubeletstats`, and `k8sattributes` explicitly,
+collecting every 10–15 seconds. Use the node's actual tailnet IP for authenticated
+kubelet HTTPS on 10250, service-account RBAC and validated CA/serving certificate;
+test certificate SANs and RBAC against this k3s rather than enabling insecure
+verification by default. Pod IP association or validated k8s.pod.uid resources
+must work through the Service; do not assume source IP survives every proxy.
 
-Add Alertmanager after Nick selects an iPhone-friendly destination and supplies
-credentials outside Git. Revise observability PVC quota deliberately if its
-notification state needs another PVC. Alert on unexpected invariant failures,
-missing telemetry, stale campaigns, OOM/restarts, disk/memory exhaustion and
-sustained unexpected errors. Keep expected 404/412, rejection, cancellation and
-fault-window context separate from correctness violations. Group/deduplicate
-seed failures by campaign/scenario and send completion digests separately from
-persistent service alerts. Test both firing and resolution, not just config load.
-A heartbeat outside this machine is separately needed to detect host/power loss.
+Hostmetrics uses only required read-only host filesystem mounts with correct
+root_path; no hostNetwork, host PID access or privileged pod unless a named
+receiver demonstrably requires it and a later review approves that scope.
+Scope Kubernetes RBAC to required pod/namespace/node metadata and nodes/stats.
+A singleton cluster-state receiver remains optional; avoid duplicate collection.
+Memory limiter, attribute filtering, batch processor and bounded export queues
+are first-class components. Drop unbounded attributes on resource AND datapoint
+levels before exporting; disable unrestricted `target_info`/scope metadata.
+Allow only bounded project/service/instance/region/mode/outcome labels. Stable
+instance means a configured peer/fleet identity, never a UUID. Seed, object key,
+run UUID, SQL/error text and credentials belong in evidence, not metric labels.
 
-Incident bundle = source/image + campaign/workload spec + expected/actual oracle
-result + seed/replay + timestamps + logs/events + resource observations + relevant
-Prometheus queries. Never include credentials, client TLS keys or tenant secrets.
+### Exact metrics export path
+
+Choose the Contrib **`prometheus_remote_write`** exporter, instance ID
+`prometheus_remote_write/vm`, to the single-server endpoint
+**`http://victoria-metrics.observability.svc:8428/api/v1/write`**.
+The older component spelling `prometheusremotewrite` is an alias in the inspected
+v0.166.0; use the version's documented canonical spelling. This is remote-write
+protocol, not a Prometheus server dependency. The VM ClusterIP Service and port
+are planned names; neither exists yet. Illustrative exporter fragment only:
+
+```yaml
+exporters:
+  prometheus_remote_write/vm:
+    http:
+      endpoint: http://victoria-metrics.observability.svc:8428/api/v1/write
+      tls:
+        insecure: true # private cluster transport; never a public listener
+    translation_strategy: UnderscoreEscapingWithoutSuffixes
+    target_info:
+      enabled: false
+    disable_scope_info: true
+    resource_constant_labels:
+      included: [service.name, service.namespace, service.instance.id, region]
+    remote_write_queue:
+      enabled: true
+      queue_size: 1000
+      num_consumers: 1
+    max_batch_request_parallelism: 1
+```
+
+The eventual metrics pipeline is receivers → memory limiter → k8sattributes →
+allowlist/filter transforms → batch → `prometheus_remote_write/vm`. Explicitly
+allow pod-interface listening on OTLP ports within the pod, never host ports.
+Use remote-write v1 with cumulative monotonic sums and cumulative explicit-bucket
+histograms; incompatible temporalities/types can be dropped by this exporter.
+Validate gauges, resets, timestamps, histogram buckets and naming end to end
+against CSV before accepting an SDK or exporter change. If SDK defaults produce
+deltas, select cumulative temporality or implement/test conversion; do not
+silently lose data. Do not copy `send_timestamps` or `metric_expiration` from the
+old pull-style Prometheus exporter into this different component.
+
+Start with bounded in-memory export queues; a Collector restart can lose queued
+metrics, and exhaustion/rejection must alert. This does not lose authoritative
+campaign results, which stay on their own PVC. The 2 GiB spool allowance is
+reserved for a later tested exporter `wal` configuration with a real disk bound
+or admission/stop mechanism; a PVC request, `buffer_size` or truncation interval
+is not a hard WAL byte limit. Do not blindly apply generic `sending_queue` or
+file_storage recipes to this exporter. Prove retry/backpressure/outage behavior
+and report dropped samples before claiming durable telemetry. SDK queues must
+also be bounded and failure must not block application correctness indefinitely.
+
+No vmagent initially: Collector already receives SDK data and collects node
+telemetry; adding vmagent would duplicate collection/queueing. No VM direct
+scrapes of applications and no app remote-write/VM endpoint configuration.
+If a legacy Prometheus-format source must be read, only a Collector Prometheus
+receiver may scrape it as a temporary compatibility input. VM's native OTLP
+endpoint (`/opentelemetry/v1/metrics`) could be a later Collector-only exporter
+alternative after compatibility evaluation, but is not the selected initial
+path. Fan-out to additional metrics/trace/log backends is configured behind the
+Collector without changing app destinations. Metrics-only VM is not a trace/log
+store; do not enable unsupported signal pipelines until their backends exist.
+
+### VictoriaMetrics retention, storage and query access
+
+Plan one replica with retained local PVC, `-storageDataPath=/storage` and
+`-retentionPeriod=30d`. **Do not translate Prometheus retentionSize=10GB into a
+fictional VictoriaMetrics byte-retention flag.** VM's time retention and monthly
+partition cleanup do not enforce a 12 GiB directory ceiling; retained data can
+extend past the nominal period until whole partitions expire. Keep roughly 20%
+working space within the proposed 12 GiB envelope: target data+index usage below
+9 GiB and budget the rest for merges/operational variation. Calibrate disk/day,
+series churn and sample rate through a representative week, accounting for the
+partition deletion boundary; shorten retention or reduce ingestion before
+projected usage exceeds the envelope, not after the disk fills.
+
+Candidate `-storage.minFreeDiskSpaceBytes=21474836480` protects a 20 GiB free
+space floor on the backing root filesystem by stopping writes when reached.
+It is neither automatic cleanup nor a per-PVC quota; other host writers can
+still consume that space. Alert/admission-stop before the floor (e.g. 25 GiB
+free or VM directory over 9 GiB), stop new campaigns and reduce optional
+workloads. Never delete app data as automatic recovery. Local-path PVC requests
+are not enforced quotas; a hard per-directory cap needs separately tested
+filesystem quotas or a dedicated bounded volume during later implementation.
+No quota/filesystem changes occur in this pass. Account for index/merge overhead,
+Collector queues, images, backups and both stopped app datasets.
+
+Use a new reviewed Retain local-path class rather than the current default
+Delete class. Plan an observability quota that admits VM, Collector and optional
+alerting components (up to three PVCs/15Gi requests), not the unchanged retained
+Prometheus alternative's one-PVC quota. Do not invoke its prerequisites/deploy
+script to bootstrap the new backend. Backups leave this host; one host/local
+volume remains one physical failure domain. There is no existing Prometheus
+PVC or metrics history to migrate.
+
+VM query API is `http://victoria-metrics.observability.svc:8428/api/v1/query`;
+use native `/vmui/` privately through localhost kubectl port-forward and Tailscale
+SSH. No ingress, NodePort, host port or public unauthenticated access. Network
+policies allow application namespaces to Collector 4317/4318, Collector to VM
+8428, required DNS/Kubernetes API/kubelet access, and authorized query/alert
+clients to VM. Applications receive no direct backend path. NetworkPolicy is
+L3/L4, so a query client allowed on VM8428 also needs trust or a later read-only
+proxy for HTTP-path restrictions; it is not write authorization. App service
+accounts do not receive Kubernetes port-forward/admin privileges.
+
+### Error surfacing and acceptance
+
+The Collector can scrape its own and VM's bounded operational metrics through
+its Prometheus receiver and remote-write them into the same backend. A successful
+scrape or exporter process alone is insufficient: send a bounded known OTLP test
+metric through each receiver and query the expected value/labels in VM, then
+exercise backend unavailability, export rejection and recovery. Check last sample
+age explicitly; push telemetry has no inherent app `up` series. Durable campaign
+completion records remain authoritative even when a job finishes between samples.
+
+Plan **vmalert** to query VM and evaluate alert rules, then send notifications
+to Alertmanager after Nick selects a destination and supplies secrets outside
+Git. Recording rules/writes from vmalert remain disabled initially, keeping
+Collector the sole metrics ingestion route. Test firing and resolution of
+freshness, OOM/restart, capacity and correctness alerts; group campaign failures
+and send completion digests separately. Expected 404/412/rejection/fault context
+must not suppress correctness failures. External heartbeat is still needed for
+total host/power loss. Telemetry of the pipeline cannot independently prove its
+own outage; preserve CLI/result evidence and external notification checks.
+
+Incident bundles retain source/image, campaign/workload spec, expected/actual
+result, seed/replay, timestamps, logs/events, resource observations and VM
+PromQL-compatible query results. Exclude credentials and unbounded metric labels.
+
+References checked for this plan:
+- [Collector v0.166.0 remote-write exporter and config](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.166.0/exporter/prometheusremotewriteexporter/README.md)
+- [VictoriaMetrics single-server storage, retention, remote write and query API](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/)
+- [VictoriaMetrics v1.157.0 storage flag definitions](https://github.com/VictoriaMetrics/VictoriaMetrics/blob/v1.157.0/app/vmstorage/main.go)
+- [Collector Kubernetes components and access](https://opentelemetry.io/docs/platforms/kubernetes/collector/components/)
 
 ## Acceptance gates and sequencing
 
 | Gate | Required evidence before advancing |
 | --- | --- |
-| Bootstrap / design Phase 1 | Actual node Ready, bound private listeners, retained storage, Prometheus Ready/self-query JSON, resolved image IDs, SSH/Tailscale still active, safe k3s service restart and repeated checks. Reboot recovery explicitly deferred pending Nick's authorization. |
+| Bootstrap / design Phase 1 | Actual node Ready, bound private listeners, storage-class semantics and SSH/Tailscale still active; collect service-restart/recovery proof only in a later authorized operational pass. Reboot recovery explicitly deferred pending Nick's authorization. |
 | Campaigns / Phase 2 | For each project: small seed sweep and property run, then a larger bounded sweep with exact native coverage; intentional failure in a disposable test fixture yields preserved replay; reproduce it; cancel owned work; show missing-shard/incomplete reporting and artifact survival after pod loss. Fuzz mode exports/replays a known failure corpus where supported. |
-| Observability / Phase 3 | Real host/pod CPU/memory/disk/restart/freshness signals, each app's bounded metrics, durable campaign summaries even for a job shorter than scrape interval, alert delivery/resolution and missing-telemetry test. Prometheus data survives restart and stays within measured disk budget. |
+| Observability / Phase 3 | Real host/pod CPU/memory/disk/restart/freshness signals, each app's bounded metrics, durable campaign summaries even for a job shorter than scrape interval, alert delivery/resolution and missing-telemetry test. Known SDK/OTLP metrics traverse Collector remote write and query correctly in VictoriaMetrics; data survives backend restart and measured growth fits retention/storage envelopes. Check rejection/queue loss, cumulative histograms/resets, labels and absence of direct app backend traffic. |
 | Deployment / Phase 4 | Each immutable runtime image starts non-root where supported, ordinary client operations work without generator/canary, health reflects readiness, graceful stop works, PVC data survives stop/redeploy, telemetry works. Independent canary catches a disposable injected wrong-result fixture. Initial finite workload records offered/achieved/errors/SHORTFALL as applicable. |
 | Longevity / Phase 5 | Actual seven-day baseline with workload cycles, bounded data/CPU/memory, independent correctness evidence, documented gaps/outages. Then controlled pod restart, scoped partition/resource contention and sequential release tests with recovery/incident evidence. No destructive disk test or administrative networking target. |
 

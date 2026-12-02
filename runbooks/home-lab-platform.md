@@ -5,7 +5,54 @@ physical failure domain. Read `STATE.md` for **actual** installation status:
 these commands describe intended operations and are not evidence of a live
 cluster. The inventory is in `docs/evidence/host-inventory-2026-12-01.txt`.
 
-## Packaging and pins
+## Current direction and live baseline (2026-12-02)
+
+Nick's ruling changes the planned path to **OTel SDK → shared OTel Collector →
+VictoriaMetrics**. Collector is the application ingestion/fan-out point, with
+OTLP gRPC/HTTP and remote write to VM; applications never target backends.
+See [the implementation design](../docs/home-lab-platform-plan.md#collector-and-victoriametrics-implementation-design-not-deployed)
+for exact endpoints, resource/retention reasoning and acceptance tests.
+`platform/prometheus/` is preserved unchanged as a kept alternative, not
+deprecated. All Prometheus-specific operations below apply only if that
+alternative is later selected; they are not the next primary rollout steps.
+
+Read-only checks at 02:08:23 UTC confirm k3s v1.37.2+k3s1 is active, node Ready
+at 100.70.66.48, embedded containerd 2.3.7-k3s1, CoreDNS/local-path Running,
+and nick's dedicated kubeconfig mode 600. Default `local-path` has Delete
+reclaim policy; the planned Retain class is not installed. No observability
+namespace or Collector/VM/Prometheus workload exists. The earlier sudo stop
+was resolved; see [recovery notes](../kb/writeups/k3s-node-registration.md).
+[Live evidence](../docs/evidence/otel-vm-live-inventory-2026-12-02.txt) supersedes
+old not-installed notes. This pass performs no installs, restart or mutations.
+
+Future authorized VM deployment must create its own reviewed namespace/quota/
+Retain-class configuration; do not run Prometheus prerequisites for it. Plan
+30d VM time retention, a 12Gi VM storage envelope plus 2Gi future Collector
+spool allowance and 1Gi alert state, within 15Gi total. PVC requests are not
+hard quotas, and VM has no Prometheus-style 10GB block-retention equivalent.
+VM free-space rejection protects the shared host floor, not a per-PVC byte cap.
+Measure index/merge growth, partition retention boundaries and queue drops.
+The common plan specifies the 2 CPU/2Gi aggregate component budget.
+
+Proposed private VM query UI after a later deployment (not available now):
+
+```sh
+K3S_CONFIG_FILE=/dev/null KUBECONFIG=/home/nick/.kube/lab-platform.yaml \
+  /usr/local/bin/k3s kubectl -n observability port-forward \
+  --address 127.0.0.1 service/victoria-metrics 8428:8428
+# From the laptop, in another terminal:
+ssh -N -L 8428:127.0.0.1:8428 nick@nickstradlab
+```
+
+Open `http://127.0.0.1:8428/vmui/`; query `/api/v1/query` through that same
+localhost tunnel. Collector writes to the private VM `/api/v1/write` endpoint.
+Future verification must send known OTLP metrics through Collector and query
+expected values/labels in VM, demonstrate persisted data after restart, test
+backpressure/rejection/freshness, and verify private networking. Readiness or
+an empty successful API response alone is not pipeline proof. No migration,
+Prometheus removal, service restart or deployment is part of this docs update.
+
+## Existing packaging and kept Prometheus alternative pins
 
 K3s `v1.37.2+k3s1` uses its embedded containerd, separate from Docker's
 containerd. Both the binary and upstream installer are SHA256 pinned in
@@ -28,7 +75,7 @@ Upstream references:
 - <https://github.com/prometheus-community/helm-charts/releases/tag/prometheus-31.0.1>
 - <https://prometheus.io/docs/prometheus/latest/storage/>
 
-## Preview and install
+## Existing bootstrap and kept Prometheus alternative: preview/install
 
 From the repository root, as nick:
 
@@ -69,6 +116,7 @@ is untouched. Refresh the dedicated copy by rerunning installation after k3s
 rotates its embedded client credentials. Use the bundled kubectl explicitly:
 
 ```sh
+export K3S_CONFIG_FILE=/dev/null
 export KUBECONFIG=/home/nick/.kube/lab-platform.yaml
 /usr/local/bin/k3s kubectl get nodes -o wide
 /usr/local/bin/k3s kubectl -n observability get pods,pvc
@@ -78,7 +126,7 @@ export KUBECONFIG=/home/nick/.kube/lab-platform.yaml
 
 K3s API and kubelet bind only the host's Tailscale IPv4 `100.70.66.48`; the
 kubeconfig explicitly targets that API address. Kubernetes service routing can
-reach the advertised API address from pods. Prometheus has ClusterIP services,
+reach the advertised API address from pods. The kept Prometheus manifests define ClusterIP services,
 no host port, ingress or NodePort. A namespace ingress policy limits pod-to-pod
 access to the observability namespace; local port forwarding remains available.
 Traefik, ServiceLB, metrics-server and Prometheus host-network exporters are
@@ -111,7 +159,7 @@ ssh -N -L 9090:127.0.0.1:9090 nick@nickstradlab
 Open `http://127.0.0.1:9090` locally. Both forwarders bind localhost. Do not use
 `--address 0.0.0.0`, publish ports, or commit kubeconfig/token material.
 
-## Capacity and persistence
+## Kept Prometheus alternative: capacity and persistence
 
 The host has 12 logical CPUs (6 physical), about 12 GiB RAM and 83 GiB free on
 its 98 GiB root filesystem. Kubelet reserves 1 CPU/1 GiB for system services
@@ -120,9 +168,9 @@ and 0.5 CPU/512 MiB for Kubernetes and evicts at 500 MiB available memory or
 not a guarantee against host exhaustion by non-Kubernetes processes.
 
 Prometheus requests 250m CPU/512 MiB and is limited to 1 CPU/1536 MiB; its
-reloader requests 10m/32 MiB and is limited to 100m/64 MiB. Namespace quotas
-bound aggregate requests, limits, PVC count and requested storage. Initial
-collection is **self-scrape only**, every 15 seconds, with 15-second rule
+reloader requests 10m/32 MiB and is limited to 100m/64 MiB. Its proposed namespace quotas
+bound aggregate requests, limits, PVC count and requested storage. Its initial
+collection would be **self-scrape only**, every 15 seconds, with 15-second rule
 intervals. OTel infrastructure collection, app scrape jobs, Alertmanager,
 notification delivery and campaign metrics are future work in the cross-repo
 plan. Do not mistake self-scrape verification for complete host observability.
@@ -139,7 +187,7 @@ quota and external notification are not delivered by this initial setup.
 PVC retention does not protect against physical disk failure; backups must
 leave this host. Do not place experiment evidence only in an app under test.
 
-## Verification and restart check
+## Existing verifiers and future restart check (not run in this pass)
 
 `infra/k3s/verify.sh` checks systemd active/enabled, the pinned version, API
 readiness, node Ready, storage class visibility, private listener bindings and
@@ -167,7 +215,7 @@ management briefly; do not perform it during unrelated campaigns. No reboot
 is authorized. Successful service restart does not prove reboot recovery;
 record reboot recovery as deferred until Nick authorizes a reboot.
 
-## Stop, recovery and rollback
+## Kept Prometheus alternative stop and general recovery
 
 Ordinary Prometheus stop keeps data:
 
@@ -196,21 +244,12 @@ PVC/PV deletion, namespace deletion, and destructive disk cleanup require an
 explicit separately approved recovery procedure with verified backups. Never
 remove Docker volumes or change administrative networking to repair k3s.
 
-## Actual mission execution record (2026-12-02 UTC)
+## Historical first installation attempt
 
-Independent static/render review passed; see `docs/evidence/stage1-review.md`.
-Actual non-root Helm bootstrap/render succeeded with `v3.22.1+gd6c1a0e`.
-The k3s invocation from the main checkout returned exit 3 before changes:
-
-```text
-$ /home/nick/Software/lab-tools/infra/k3s/install.sh
-SUDO REQUIRED; no changes made. Nick must run in his terminal:
-  sudo /home/nick/Software/lab-tools/infra/k3s/install.sh
-```
-
-No password prompt is being held by automation. Nick runs that command in a
-new pane of `lab-platform-orch`. Next run both verification scripts and deploy
-Prometheus as shown above, recording actual node/pod/PVC/query outputs and image
-IDs. The k3s service restart check is pending initial installation and successful
-verification; no reboot was performed. No live Prometheus access is available
-yet. The forwarding commands above become usable only after deployment passes.
+The earlier mission stopped at sudo with exit 3; its original evidence remains
+in `docs/evidence/stage2-attempt.txt`. Nick subsequently completed installation
+and recovered the initial node-registration race. Current live state is recorded
+above and in the December 2 inventory. Do not rerun bootstrap or deploy the kept
+Prometheus alternative merely because the historical transcript names them.
+Runtime proof for the future Collector/VM path and service-restart/reboot
+recovery are still separate work; none was performed in this docs-only pass.

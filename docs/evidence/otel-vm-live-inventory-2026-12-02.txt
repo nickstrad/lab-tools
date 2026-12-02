@@ -1,0 +1,54 @@
+Read-only observation; K3S_CONFIG_FILE=/dev/null; dedicated KUBECONFIG. No mutations.
+$ date -u +%FT%TZ
+2026-12-02T02:08:23Z
+[exit 0]
+
+$ systemctl is-active k3s ssh tailscaled
+active
+active
+active
+[exit 0]
+
+$ /usr/local/bin/k3s kubectl --request-timeout=20s get nodes -o wide
+NAME           STATUS   ROLES           AGE   VERSION        INTERNAL-IP    EXTERNAL-IP   OS-IMAGE             KERNEL-VERSION             CONTAINER-RUNTIME
+nickstradlab   Ready    control-plane   24m   v1.37.2+k3s1   100.70.66.48   <none>        Ubuntu 26.04.1 LTS   7.0.0-44-generic (amd64)   containerd://2.3.7-k3s1
+[exit 0]
+
+$ /usr/local/bin/k3s kubectl --request-timeout=20s get pods -A -o wide
+NAMESPACE     NAME                                      READY   STATUS      RESTARTS   AGE   IP          NODE           NOMINATED NODE   READINESS GATES
+kube-system   coredns-577d995dff-pjjpf                  1/1     Running     0          23m   10.42.0.4   nickstradlab   <none>           <none>
+kube-system   helm-install-gateway-api-crd-cgz2d        0/1     Completed   0          23m   10.42.0.2   nickstradlab   <none>           <none>
+kube-system   local-path-provisioner-56c6584955-t7nn9   1/1     Running     0          23m   10.42.0.3   nickstradlab   <none>           <none>
+[exit 0]
+
+$ /usr/local/bin/k3s kubectl --request-timeout=20s get storageclass
+NAME                   PROVISIONER             RECLAIMPOLICY   VOLUMEBINDINGMODE      ALLOWVOLUMEEXPANSION   AGE
+local-path (default)   rancher.io/local-path   Delete          WaitForFirstConsumer   false                  23m
+[exit 0]
+
+$ /usr/local/bin/k3s kubectl --request-timeout=20s get namespaces
+NAME              STATUS   AGE
+default           Active   24m
+kube-node-lease   Active   24m
+kube-public       Active   24m
+kube-system       Active   24m
+[exit 0]
+
+$ /usr/local/bin/k3s kubectl config view --minify -o jsonpath={.clusters[0].cluster.server}
+https://100.70.66.48:6443
+[exit 0]
+
+$ stat -c %U %a /home/nick/.kube/lab-platform.yaml
+nick 600
+[exit 0]
+
+$ free -h
+               total        used        free      shared  buff/cache   available
+Mem:            12Gi       1.7Gi       6.2Gi        69Mi       5.4Gi        11Gi
+Swap:          4.0Gi          0B       4.0Gi
+[exit 0]
+
+$ df -h /
+Filesystem                         Size  Used Avail Use% Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv   98G   12G   82G  13% /
+[exit 0]

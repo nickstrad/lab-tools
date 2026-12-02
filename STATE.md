@@ -30,3 +30,13 @@ install and real verification; Stage 3 repository inventory and detailed plan.
 No privileged installation attempted and no cluster state changed at this checkpoint.
 Sudo requires Nick's interactive password: never guess/store/bypass it. If blocked,
 record exact resume command here and proceed with Stage 3 per brief.
+
+## Checkpoint: Stage 1 implementation and review underway (2026-12-02 UTC)
+
+Scripts now exist in infra/ and platform/prometheus/. Selected pins verified
+against upstream: k3s v1.37.2+k3s1, Helm v3.22.1, Prometheus chart 31.0.1
+(app v3.16.0). Downloads use pinned SHA256 hashes. Prometheus uses a retained
+local PVC, 30-day/10GB TSDB retention, and private access. Shared OTel and
+notifications remain later plan work. Independent reviewer is checking final
+rendering and safety before landing. Actual inventory is in
+`docs/evidence/host-inventory-2026-12-01.txt`. No privileged changes yet.

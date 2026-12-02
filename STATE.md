@@ -1,5 +1,15 @@
 # Home Lab Platform — current state
 
+> **Portable shared_state and agent_work templates landed 2026-12-02 (Opus).**
+> Canonical pointers: https://github.com/nickstrad/lab-tools/tree/main/shared_state
+> and https://github.com/nickstrad/lab-tools/tree/main/agent_work (indexed in
+> README.md). Generalized from the live ~/AI/shared_state instance (protocol v2 on
+> sstate); sstate is the source of truth for mechanics (drift pass done; one marked
+> example copy). Briefs: shared-state-generalized and shared-state-sot-note
+> (2026-12-01). Astra reviewed 7e85b02/0311507 (bootstrap, path validation, query
+> copy, drift grep: pass); its last finding (kb Verify block) is fixed in 9142161;
+> Astra final PASS on the merged revision is pending in the sstate log.
+
 > **sstate landed 2026-12-02 (Opus).** `sstate/`: Go CLI that owns shared_state
 > coordination data in SQLite (WAL) with TTL chunk leases, append-only events,
 > read-only `query`, legacy import and tested `examples/`. Brief:

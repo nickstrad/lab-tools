@@ -116,3 +116,11 @@ The application plans do not authorize application code changes in this mission.
 
 Knowledge updated in repo kb/ and `/home/nick/AI/data/home-lab-platform.md`;
 local kb entry indexed and search/open verified. No credentials in Git.
+
+## Final review checkpoint
+
+Fresh cross-plan review PASS recorded in
+[docs/evidence/plan-review.md](docs/evidence/plan-review.md), commit 026f26a.
+Source-derived commands, readiness/fleet caveats, memory/CPU and 55 GiB storage
+budget reconciled. Both application checkouts remain clean. All merged histories
+(07d3577, aec82e4 and 3f1f8b4) are ancestors of the combined branch.

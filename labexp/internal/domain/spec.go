@@ -425,6 +425,7 @@ type ExperimentSpec struct {
 	Resources         ResourceSpec   `json:"resources"`
 	Continuous        ContinuousSpec `json:"continuous,omitempty"`
 	Scenario          *ScenarioSpec  `json:"scenario,omitempty"`
+	Interface         *InterfaceSpec `json:"interface,omitempty"`
 }
 
 // Clone returns a deep copy of s.
@@ -432,6 +433,7 @@ func (s ExperimentSpec) Clone() ExperimentSpec {
 	out := s
 	out.Command = s.Command.Clone()
 	out.Scenario = s.Scenario.Clone()
+	out.Interface = s.Interface.Clone()
 	return out
 }
 
@@ -523,6 +525,11 @@ func (s ExperimentSpec) Validate(kind ExperimentKind, backend Backend, seedMode 
 		}
 	default:
 		Assertf(false, "unhandled backend %q", backend)
+	}
+	if s.Interface != nil {
+		if err := s.Interface.Validate(backend, seedMode, s.Command); err != nil {
+			return err
+		}
 	}
 	return nil
 }

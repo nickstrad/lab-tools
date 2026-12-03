@@ -13,6 +13,7 @@ func FuzzParseManifest(f *testing.F) {
 	f.Add([]byte(`{"apiVersion":"labexp/v1","repo":{"slug":"demo"},"experiments":[{"slug":"e1","kind":"dst","backend":"local","seedMode":"loop","command":{"argv":["sim","--seed={{.Seed}}"],"parser":"exit-code"},"resources":{"estCpuMillis":500,"estMemoryMb":128,"maxMemoryMb":256,"timeoutSec":60}}]}`), config.FormatJSON)
 	f.Add([]byte(`{"apiVersion":"labexp/v1","unknown":1}`), "")
 	f.Add([]byte("apiVersion: labexp/v1\nrepo:\n  slug: r\nexperiments:\n  - slug: e\n    kind: dst\n    backend: local\n    seedMode: loop\n    command:\n      argv: ['{{.Seed | printf}}']\n      parser: exit-code\n    resources:\n      estCpuMillis: 100\n      estMemoryMb: 64\n      maxMemoryMb: 128\n      timeoutSec: 60\n"), "")
+	f.Add([]byte(interfaceManifestYAML), "")
 	f.Add([]byte{}, "")
 	f.Add([]byte("\xff\xfe\x00"), "yaml")
 

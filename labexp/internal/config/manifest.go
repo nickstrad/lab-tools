@@ -64,6 +64,7 @@ type ExperimentInput struct {
 	Resources         ResourceInput   `yaml:"resources" json:"resources"`
 	Continuous        ContinuousInput `yaml:"continuous,omitempty" json:"continuous,omitempty"`
 	Scenario          *ScenarioInput  `yaml:"scenario,omitempty" json:"scenario,omitempty"`
+	Interface         *InterfaceInput `yaml:"interface,omitempty" json:"interface,omitempty"`
 }
 
 // CommandInput configures command execution for local or k8s backends.
@@ -133,6 +134,55 @@ type ScenarioInput struct {
 	Faults     []ScenarioFaultInput     `yaml:"faults,omitempty" json:"faults,omitempty"`
 	Assertions []ScenarioAssertionInput `yaml:"assertions,omitempty" json:"assertions,omitempty"`
 	Teardown   string                   `yaml:"teardown,omitempty" json:"teardown,omitempty"`
+}
+
+// InterfaceInput declares the optional repo-interface contract an experiment's
+// command implements. It is validated and persisted only.
+type InterfaceInput struct {
+	Version      int              `yaml:"version" json:"version"`
+	Capabilities []string         `yaml:"capabilities" json:"capabilities"`
+	Assertions   *AssertionsInput `yaml:"assertions,omitempty" json:"assertions,omitempty"`
+	Knobs        []KnobInput      `yaml:"knobs,omitempty" json:"knobs,omitempty"`
+}
+
+// AssertionsInput configures how runtime assertions are switched on or off.
+type AssertionsInput struct {
+	Mode string              `yaml:"mode" json:"mode"`
+	Env  *AssertionEnvInput  `yaml:"env,omitempty" json:"env,omitempty"`
+	Tag  *AssertionTagInput  `yaml:"tag,omitempty" json:"tag,omitempty"`
+	Flag *AssertionFlagInput `yaml:"flag,omitempty" json:"flag,omitempty"`
+}
+
+// AssertionEnvInput switches assertions via environment variables.
+type AssertionEnvInput struct {
+	On  map[string]string `yaml:"on" json:"on"`
+	Off map[string]string `yaml:"off,omitempty" json:"off,omitempty"`
+}
+
+// AssertionTagInput switches assertions via Go build tag lists.
+type AssertionTagInput struct {
+	On  string `yaml:"on,omitempty" json:"on,omitempty"`
+	Off string `yaml:"off,omitempty" json:"off,omitempty"`
+}
+
+// AssertionFlagInput switches assertions via extra argv flags.
+type AssertionFlagInput struct {
+	On  []string `yaml:"on" json:"on"`
+	Off []string `yaml:"off,omitempty" json:"off,omitempty"`
+}
+
+// KnobInput declares one tunable config knob (values or range).
+type KnobInput struct {
+	Name   string          `yaml:"name" json:"name"`
+	Values []string        `yaml:"values,omitempty" json:"values,omitempty"`
+	Range  *KnobRangeInput `yaml:"range,omitempty" json:"range,omitempty"`
+}
+
+// KnobRangeInput declares a numeric knob range.
+type KnobRangeInput struct {
+	Min  float64 `yaml:"min" json:"min"`
+	Max  float64 `yaml:"max" json:"max"`
+	Step float64 `yaml:"step" json:"step"`
 }
 
 // LoadFile reads and validates a labexp/v1 manifest from path, enforcing
@@ -240,6 +290,42 @@ func (m *Manifest) normalize() {
 			}
 			if len(exp.Scenario.Assertions) == 0 {
 				exp.Scenario.Assertions = nil
+			}
+		}
+		if exp.Interface != nil {
+			exp.Interface.normalize()
+		}
+	}
+}
+
+// normalize maps empty collections to nil so YAML/JSON round-trips are stable.
+func (in *InterfaceInput) normalize() {
+	if len(in.Capabilities) == 0 {
+		in.Capabilities = nil
+	}
+	if len(in.Knobs) == 0 {
+		in.Knobs = nil
+	}
+	for i := range in.Knobs {
+		if len(in.Knobs[i].Values) == 0 {
+			in.Knobs[i].Values = nil
+		}
+	}
+	if a := in.Assertions; a != nil {
+		if a.Env != nil {
+			if len(a.Env.On) == 0 {
+				a.Env.On = nil
+			}
+			if len(a.Env.Off) == 0 {
+				a.Env.Off = nil
+			}
+		}
+		if a.Flag != nil {
+			if len(a.Flag.On) == 0 {
+				a.Flag.On = nil
+			}
+			if len(a.Flag.Off) == 0 {
+				a.Flag.Off = nil
 			}
 		}
 	}
@@ -464,7 +550,8 @@ func convertExperiment(in ExperimentInput, repoID int64, repoSlug domain.Slug) (
 			Priority:    in.Continuous.Priority,
 			TargetSeeds: in.Continuous.TargetSeeds,
 		},
-		Scenario: scen,
+		Scenario:  scen,
+		Interface: convertInterface(in.Interface),
 	}
 
 	if err := spec.Validate(kind, backend, seedMode); err != nil {
@@ -556,6 +643,43 @@ func convertScenario(in *ScenarioInput) *domain.ScenarioSpec {
 		Assertions: assertions,
 		Teardown:   in.Teardown,
 	}
+}
+
+func convertInterface(in *InterfaceInput) *domain.InterfaceSpec {
+	if in == nil {
+		return nil
+	}
+	out := &domain.InterfaceSpec{Version: in.Version}
+	if in.Capabilities != nil {
+		out.Capabilities = make([]domain.Capability, len(in.Capabilities))
+		for i, c := range in.Capabilities {
+			out.Capabilities[i] = domain.Capability(c)
+		}
+	}
+	if a := in.Assertions; a != nil {
+		as := &domain.AssertionsSpec{Mode: domain.AssertionMode(a.Mode)}
+		if a.Env != nil {
+			as.Env = &domain.AssertionEnvSpec{On: cloneStringMap(a.Env.On), Off: cloneStringMap(a.Env.Off)}
+		}
+		if a.Tag != nil {
+			as.Tag = &domain.AssertionTagSpec{On: a.Tag.On, Off: a.Tag.Off}
+		}
+		if a.Flag != nil {
+			as.Flag = &domain.AssertionFlagSpec{On: cloneStrings(a.Flag.On), Off: cloneStrings(a.Flag.Off)}
+		}
+		out.Assertions = as
+	}
+	if in.Knobs != nil {
+		out.Knobs = make([]domain.KnobSpec, len(in.Knobs))
+		for i, k := range in.Knobs {
+			ks := domain.KnobSpec{Name: k.Name, Values: cloneStrings(k.Values)}
+			if k.Range != nil {
+				ks.Range = &domain.KnobRange{Min: k.Range.Min, Max: k.Range.Max, Step: k.Range.Step}
+			}
+			out.Knobs[i] = ks
+		}
+	}
+	return out
 }
 
 func cloneStrings(src []string) []string {

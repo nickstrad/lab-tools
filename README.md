@@ -204,6 +204,10 @@ which records the per-tool module layout, layering and verification pattern.
 
 ## Home lab platform
 
+[Grafana with SQLite](kb/writeups/grafana-k3s.md) runs on nickstradlab. The
+[k3s deployment files](platform/grafana/) and [Tailscale helpers](infra/tailscale/)
+cover repeatable setup and phone access.
+
 Pinned single-server k3s/containerd bootstrap lives in `infra/`; the shared
 persistent Prometheus chart and values remain in `platform/prometheus/` as a kept
 alternative. The planned primary path is OpenTelemetry SDK → shared Collector →

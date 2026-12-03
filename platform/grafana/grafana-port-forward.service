@@ -1,0 +1,12 @@
+[Unit]
+Description=Loopback port forward for k3s Grafana
+
+[Service]
+Environment=KUBECONFIG=%h/.kube/lab-platform.yaml
+Environment=K3S_CONFIG_FILE=/dev/null
+ExecStart=/usr/local/bin/k3s kubectl -n grafana port-forward --address 127.0.0.1 service/grafana 13000:3000
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

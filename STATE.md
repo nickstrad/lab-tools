@@ -25,6 +25,10 @@ application edits or changes to `platform/prometheus/`.
 
 ## Current facts
 
+- 2026-12-03: Grafana 13.2.1 deployed in namespace `grafana` with a Bound
+  SQLite PVC and a persistent loopback service. Local health and login passed.
+  See the [Grafana entry](kb/data/grafana-k3s.md) for current phone access.
+
 - Prior platform work and Muse KB are published; Nick/Twin resolved Git auth.
   Starting main was 361712f, including k3s recovery documentation.
 - Live checks 02:08:23 UTC: k3s v1.37.2+k3s1 active; node nickstradlab Ready

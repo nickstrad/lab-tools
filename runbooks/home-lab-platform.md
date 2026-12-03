@@ -1,5 +1,9 @@
 # Home lab platform operations
 
+For the standalone Grafana instance and private phone access, see
+[Grafana on k3s](../kb/writeups/grafana-k3s.md) and
+[Tailscale Serve and Funnel](../kb/writeups/tailscale-serve-funnel.md).
+
 The configuration is specific to `nickstradlab` (Linux amd64), a single
 physical failure domain. Read `STATE.md` for **actual** installation status:
 these commands describe intended operations and are not evidence of a live

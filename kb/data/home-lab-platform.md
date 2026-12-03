@@ -2,10 +2,12 @@
 title: Home lab platform on nickstradlab
 summary: K3s is Ready; SDK to Collector to VictoriaMetrics is the planned observability path; Prometheus scripts remain an alternative.
 tags: [k3s, opentelemetry, victoriametrics, prometheus, lab]
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Home lab platform on nickstradlab
+
+[Grafana with SQLite](grafana-k3s.md) was deployed on 2026-12-03.
 
 Read-only check 2026-12-02 02:08:23 UTC: node nickstradlab Ready on k3s
 v1.37.2+k3s1 with containerd 2.3.7-k3s1, API 100.70.66.48:6443, nick's

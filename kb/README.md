@@ -26,6 +26,9 @@ fine; private keys, passwords and tokens never are.
 
 ## Entries
 
+- [Grafana on k3s with SQLite](data/grafana-k3s.md)
+- [Tailscale Serve and Funnel on Linux](data/tailscale-serve-funnel.md)
+
 - [Muse (Twin) SSH access to a new VM](data/muse-ssh-access.md) — how Muse
   gets SSH access to a new lab VM: its public key in `authorized_keys`,
   the Tailscale-proxy connection path, and the fingerprinted helper pattern.

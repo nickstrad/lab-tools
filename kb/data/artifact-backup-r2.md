@@ -11,6 +11,7 @@ On nickstradlab `lab-secrets` injects the R2 S3 key pair from Infisical
 `prod:/shared`. The smoke file uploaded to `lab-artifacts/artifacts/v1`
 and restored byte-for-byte. Prometheus recorded the smoke runs. The
 Artifact Backups dashboard is provisioned under **Lab** in Grafana.
-The timer awaits Infisical Universal Auth for unattended runs.
+The daily systemd user timer is enabled. A service run using Infisical
+Universal Auth succeeded.
 
 See the [Linux setup, metrics and restore procedure](../writeups/artifact-backup-r2.md).

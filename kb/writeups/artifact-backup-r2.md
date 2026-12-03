@@ -16,8 +16,9 @@ are `nickstrad/object-store` and `nickstrad/mini-gateway`. The destination
 is `labbackup:lab-artifacts/artifacts/v1`. Live verification on 2026-12-03
 uploaded a smoke file, skipped its duplicate, restored identical bytes and
 confirmed Prometheus received both run samples. GitHub discovery succeeded
-with zero published release assets. The timer is disabled until
-`lab-secrets` has an unattended machine identity.
+with zero published release assets. The systemd service passed with the
+Infisical machine identity. The daily user timer is enabled for 03:30 UTC
+with up to 15 minutes of jitter, and user lingering is enabled.
 
 ## Setup and schedule
 

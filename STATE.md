@@ -8,7 +8,9 @@ installed under `~/.local/bin` on nickstradlab. The R2 bucket is
 upload, repeat skip, and byte-for-byte restore passed. The Artifact Backups
 dashboard is provisioned, and Prometheus recorded the smoke runs.
 GitHub discovery succeeded for both configured repos, with zero published
-release assets. The timer awaits unattended Infisical machine authentication.
+release assets. Unattended Infisical machine authentication passed a systemd
+service run, and the daily timer is enabled for 03:30 UTC with up to 15 minutes
+of jitter.
 See the [Linux runbook](kb/writeups/artifact-backup-r2.md) for commands.
 
 > **Prometheus is the selected backend as of 2026-12-03.** The active path is

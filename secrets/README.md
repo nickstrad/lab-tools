@@ -144,9 +144,13 @@ Live checks done on 2026-12-03 on nickstradlab:
 - Repeated-`--path` merge order, using dummy values in `dev` that were
   deleted afterwards.
 
-Not yet exercised live: machine-identity login. `infisical login --help`
-does not list the `INFISICAL_UNIVERSAL_AUTH_*` variables, so confirm them
-with the first real identity.
+Machine-identity login was verified live on nickstradlab on 2026-12-03. The
+check was `auth=machine`, with `artifact-backup.service` running through
+`lab-secrets`. The CLI does read `INFISICAL_UNIVERSAL_AUTH_CLIENT_ID` and
+`_SECRET`, even though `infisical login --help` doesn't list them. While
+`~/.config/lab-secrets/client-*` exists, interactive `lab-secrets` calls also
+use the machine identity's read-only Viewer role. Use `infisical` directly or
+the dashboard to write.
 
 ## Limits (free plan)
 

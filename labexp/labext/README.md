@@ -5,7 +5,7 @@ queue. Those repositories know nothing about labexp or lab-tools. This folder
 is the bridge between the two sides, and the only place that knows both.
 
 - **Status:** proposed with the
-  [continuous operation plan](../docs/labexp-continuous-operation-plan.md),
+  [continuous operation plan](../../docs/labexp-continuous-operation-plan.md),
   2026-12-03. Nothing here is approved, and nothing here changed the live
   daemon.
 - **What works today:** the three wrapper manifests parse with a labexp built
@@ -19,7 +19,7 @@ is the bridge between the two sides, and the only place that knows both.
 | Side | Owner | What it is | Defined in |
 | --- | --- | --- | --- |
 | **Artifact** | the source repo, or a build system acting for it | A runnable bundle built from one commit. It names its own inputs: how it takes a seed and configuration, how assertions switch, what it writes, how it exits and stops. | [ARTIFACT-CONTRACT.md](ARTIFACT-CONTRACT.md) |
-| **Wrapper** | lab-tools (this folder) | Adapts one artifact to labexp's queue: registration, seed and configuration delivery, capture, replay. | [labexp/INTERFACE.md](../labexp/INTERFACE.md) |
+| **Wrapper** | lab-tools (this folder) | Adapts one artifact to labexp's queue: registration, seed and configuration delivery, capture, replay. | [labexp/INTERFACE.md](../INTERFACE.md) |
 
 The artifact contract names no runner. A repo's only job is to be buildable
 into an artifact of that shape. It is the builder's and the wrapper's job to
@@ -35,7 +35,7 @@ checkout, which is the `source` form of an artifact without the versioning.
 ## Layout
 
 ```text
-labext/
+labexp/labext/
 ├── README.md                 this file
 ├── ARTIFACT-CONTRACT.md      the generic artifact contract, v1
 ├── queue.yaml                which wrappers are in the queue, in cycle order
@@ -106,7 +106,7 @@ this folder.
 **Today** step 2 is done by hand, and only when Nick approves it:
 
 ```sh
-labexp exp apply labext/object-store/labexp.yaml
+labexp exp apply labexp/labext/object-store/labexp.yaml
 ```
 
 That needs a labexp built from this main. The binary installed at 17:15 on
@@ -124,11 +124,11 @@ anything about labexp.
 3. Add the item to `queue.yaml`.
 
 **A new repo:**
-1. Copy `template/` to `labext/<artifact>/`.
+1. Copy `template/` to `labexp/labext/<artifact>/`.
 2. Fill in `artifact.yaml` from the repo as it is. If the harness can't meet
    the [artifact contract](ARTIFACT-CONTRACT.md), for example it has no seed
    input, record the gap as an artifact-input requirement
-   ([INTERFACE.md §10](../labexp/INTERFACE.md#10-what-the-repos-must-do-artifact-input-requirements)).
+   ([INTERFACE.md §10](../INTERFACE.md#10-what-the-repos-must-do-artifact-input-requirements)).
    The fix is a change to the harness in its own terms, landed in that repo's
    own flow.
 3. Bind each entrypoint in `labexp.yaml`.
@@ -141,7 +141,11 @@ Keep the `STATUS` comment at the top of each file true.
 Nick raised two placements: a lab ext folder inside each repo, or a new lab
 ext folder. This folder is the second one.
 
-| | `labext/` in lab-tools (chosen) | a lab ext folder in each repo |
+**Current ruling on its path (Nick, 2026-12-03):** the folder lives inside
+the tool, at `labexp/labext/` in lab-tools, not as a top-level `labext/`
+folder. That is the placement "for now" and may be revisited later.
+
+| | `labexp/labext/` in lab-tools (chosen) | a lab ext folder in each repo |
 | --- | --- | --- |
 | Who knows labexp | lab-tools only | every repo carries labexp's format |
 | A labexp format change | one commit here | a commit in every repo |

@@ -9,9 +9,9 @@ in v1, v2 or the decoupling revision is approved.
 **Decoupling revision (Fable, at Nick's direction, 2026-12-03).** Repos no
 longer know about labexp or lab-tools:
 - A repo's only job is to be buildable into a runnable artifact that follows
-  the generic [artifact contract](labext/ARTIFACT-CONTRACT.md). The artifact
+  the generic [artifact contract](labexp/labext/ARTIFACT-CONTRACT.md). The artifact
   names its own inputs, and the contract names no runner.
-- lab-tools owns the wrappers, in the new [`labext/`](labext/README.md)
+- lab-tools owns the wrappers, in the new [`labexp/labext/`](labexp/labext/README.md)
   bridge folder: one folder per artifact, holding `artifact.yaml` (the
   artifact in its own terms) and `labexp.yaml` (the queue registration), plus
   `queue.yaml`.
@@ -23,7 +23,7 @@ longer know about labexp or lab-tools:
   planned as B11 (builder), B12 (store by commit) and B13 (the queue picks
   the artifact for a commit), and is not built.
 
-**What exists in `labext/`:**
+**What exists in `labexp/labext/`:**
 - Wrappers for the three registered items: object-store `dst-e1-put-get` and
   `erasure-roundtrip`, and mini-gateway `loadgen-conservation`.
 - The manifests moved there from `labexp/manifests/`. They parse with labexp

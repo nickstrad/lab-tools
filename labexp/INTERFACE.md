@@ -8,12 +8,12 @@ It is the labexp-facing half of a two-sided design:
 
 | Side | Who writes it | Contract |
 | --- | --- | --- |
-| **Artifact** | the source repo, or a build system acting for it | [`labext/ARTIFACT-CONTRACT.md`](../labext/ARTIFACT-CONTRACT.md). It names no runner. |
-| **Wrapper** | lab-tools, in [`labext/`](../labext/README.md) | this file |
+| **Artifact** | the source repo, or a build system acting for it | [`labexp/labext/ARTIFACT-CONTRACT.md`](labext/ARTIFACT-CONTRACT.md). It names no runner. |
+| **Wrapper** | lab-tools, in [`labexp/labext/`](labext/README.md) | this file |
 
 **Repositories don't follow this file, and don't need to know it exists.** A
 repo's only job is to be buildable into an artifact of the contract's shape.
-A wrapper in `labext/` is the only thing that knows both sides. labexp grows
+A wrapper in `labexp/labext/` is the only thing that knows both sides. labexp grows
 by **capabilities**, and a wrapper opts an item in by declaring them.
 
 - **Status:** interface version **1**, `apiVersion: labexp/v1`, 2026-12-03.
@@ -88,11 +88,11 @@ records it once B4 (assertions) and B6 (knobs) land.
 There is one YAML (or JSON) manifest per artifact. It is the wrapper's queue
 registration.
 
-- **Where it lives:** `lab-tools/labext/<artifact>/labexp.yaml`, next to the
-  `artifact.yaml` it binds to ([labext/README.md](../labext/README.md)).
+- **Where it lives:** `lab-tools/labexp/labext/<artifact>/labexp.yaml`, next to the
+  `artifact.yaml` it binds to ([labexp/labext/README.md](labext/README.md)).
 - **How it is registered today:** by hand, with `labexp exp apply <file>`.
 - **How it will be registered** (reserved, plan build item **B1**):
-  `labexp registry sync` reads `labext/queue.yaml` and applies the manifests
+  `labexp registry sync` reads `labexp/labext/queue.yaml` and applies the manifests
   it lists.
 - **Never in the source repo.** An earlier draft of this file reserved a
   `.labexp.yaml` at each repo's root. That is withdrawn: labexp doesn't read
@@ -154,7 +154,7 @@ It describes the artifact the wrapper points at.
 ## 4. Binding an artifact entrypoint
 
 What a harness must do is defined on the artifact side, in
-[`labext/ARTIFACT-CONTRACT.md`](../labext/ARTIFACT-CONTRACT.md) ("AC" below).
+[`labexp/labext/ARTIFACT-CONTRACT.md`](labext/ARTIFACT-CONTRACT.md) ("AC" below).
 This section says how a wrapper binds each part of it to labexp. Each item
 names the capability (§9) it backs.
 
@@ -382,7 +382,7 @@ interface:
   - Artifact side (AC §4): every declared combination is valid, and a
     configuration value never changes what a seed means.
   - Wrapper side: knob bounds stay inside the values the artifact declares.
-  - Nick approves the bounds when the wrapper lands in `labext/`.
+  - Nick approves the bounds when the wrapper lands in `labexp/labext/`.
 
 ## 7. Process model and safety
 
@@ -397,7 +397,7 @@ interface:
   drivers refuse it (V7).
 - **These variables are labexp's own plumbing.** They are present in the
   process environment, but no artifact may depend on them
-  ([AC §9](../labext/ARTIFACT-CONTRACT.md#9-what-an-artifact-must-not-do)).
+  ([AC §9](labext/ARTIFACT-CONTRACT.md#9-what-an-artifact-must-not-do)).
   A wrapper binds the same paths to the artifact's own names (§4.5, §4.6,
   §4.8).
 - Output is captured with bounded buffers, and truncation is recorded.
@@ -447,7 +447,7 @@ interface:
 | V8 | Reject YAML anchors and aliases (§3). | S |
 | V9 | Require `repo.localPath` when any item uses `backend: local`. Becomes "resolves to an artifact" with B13. | S |
 | V10 | `labext lint`: every experiment in a wrapper's `labexp.yaml` matches an entrypoint in its `artifact.yaml` (argv, seed mode, results format, assertions mode), and every name it binds is one the entrypoint declares. | S |
-| V11 | `labext lint`: every item in `labext/queue.yaml` exists in the manifest and the artifact definition it names, and no manifest item is unlisted. | S |
+| V11 | `labext lint`: every item in `labexp/labext/queue.yaml` exists in the manifest and the artifact definition it names, and no manifest item is unlisted. | S |
 | V12 | Descriptor check: a built bundle's `artifact.json` is valid against the artifact contract and agrees with `artifact.yaml` (with B11). | S |
 
 ## 9. Capability registry (interface v1)
@@ -477,7 +477,7 @@ interface:
 **Nothing for labexp.** Neither repo adds a labexp file, reads a labexp
 variable or prints a labexp-specific line. The earlier items **OS-1** and
 **MG-5** ("add `.labexp.yaml`") are withdrawn. Their replacement is on the
-lab-tools side: `labext/<repo>/`.
+lab-tools side: `labexp/labext/<repo>/`.
 
 What remains are changes that make a harness a better **artifact input**, in
 the harness's own terms. Each lands in that repo's own flow and must not
@@ -529,7 +529,7 @@ in lab-tools work.
     summaries, fuzz execs/sec classing.
   - `tools/lint-rules/race-packages.txt`.
 - **Artifact side:** the harness practices these sources show are now
-  stated in [`labext/ARTIFACT-CONTRACT.md`](../labext/ARTIFACT-CONTRACT.md).
+  stated in [`labexp/labext/ARTIFACT-CONTRACT.md`](labext/ARTIFACT-CONTRACT.md).
 - **labexp:**
   - `internal/config/manifest.go`, `internal/domain/{spec,values,capability}.go`
   - `internal/config/template.go`
@@ -547,11 +547,11 @@ in lab-tools work.
 - **v1, decoupling revision (2026-12-03):** repos no longer follow this
   file. No field, capability or validation rule changed, so the version
   stays 1 and labexp's code is untouched.
-  - The repo-facing rules moved to `labext/ARTIFACT-CONTRACT.md`, which names
+  - The repo-facing rules moved to `labexp/labext/ARTIFACT-CONTRACT.md`, which names
     no runner. This file is now the wrapper side.
-  - Manifests moved from `labexp/manifests/` to `labext/<artifact>/labexp.yaml`.
+  - Manifests moved from `labexp/manifests/` to `labexp/labext/<artifact>/labexp.yaml`.
   - The reserved in-repo `.labexp.yaml` location is withdrawn, with repo
-    items OS-1 and MG-5. Registration is `labext/queue.yaml` (B1).
+    items OS-1 and MG-5. Registration is `labexp/labext/queue.yaml` (B1).
   - `LABEXP_*` variables are labexp's plumbing. Artifacts take the same
     paths through inputs they name themselves (§4.5, §4.6, §4.8).
   - New validation items V10–V12. §10 is reframed as artifact-input

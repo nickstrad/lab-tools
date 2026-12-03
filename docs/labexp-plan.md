@@ -122,7 +122,7 @@ Both local and k3s backends sit behind one `Runner` interface, each used where i
 
 To add a new repo or experiment, drop a manifest in `~/.config/labexp/repos/<repo>.yaml` (or `.labexp.yaml` inside the repo) and run `labexp exp apply <file>`.
 
-> **Superseded 2026-12-03.** Neither location was built, and the in-repo `.labexp.yaml` is withdrawn. Repos carry no labexp file. Registrations are the wrappers in [`labext/`](../labext/README.md), and the starter manifests moved there from `labexp/manifests/`.
+> **Superseded 2026-12-03.** Neither location was built, and the in-repo `.labexp.yaml` is withdrawn. Repos carry no labexp file. Registrations are the wrappers in [`labexp/labext/`](../labexp/labext/README.md), and the starter manifests moved there from `labexp/manifests/`.
 
 ### Example Manifest (covering DST, Property, Fuzz, Soak, and *Release It!*)
 

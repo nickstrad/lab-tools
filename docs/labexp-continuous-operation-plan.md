@@ -6,15 +6,15 @@ v1 or v2 is approved yet, including the decoupling revision below.
 This is a plan only. It created no campaigns. It changed no units, no
 daemon flags, nothing in the live registry, and nothing in the object-store
 or mini-gateway repos. The decoupling revision moved the manifest files into
-`labext/` without changing what they register.
+`labexp/labext/` without changing what they register.
 
 **Decoupling revision (2026-12-03, Fable, at Nick's direction).** The repos
 no longer know about labexp or lab-tools:
 - A repo's only job is to be buildable into a **runnable artifact** that
-  follows a generic [artifact contract](../labext/ARTIFACT-CONTRACT.md).
+  follows a generic [artifact contract](../labexp/labext/ARTIFACT-CONTRACT.md).
 - lab-tools owns the **wrappers** that adapt each artifact to the queue, in
-  the [`labext/`](../labext/README.md) bridge folder.
-- The registry is filled from `labext/`, not from manifests inside repos.
+  the [`labexp/labext/`](../labexp/labext/README.md) bridge folder.
+- The registry is filled from `labexp/labext/`, not from manifests inside repos.
 - Artifacts will be built from the repos by a build step in lab-tools
   (B11–B13). That pipeline is planned here and not built.
 
@@ -42,11 +42,11 @@ quarantine design are unchanged.
 ## The machine in one paragraph
 
 A repo is built into a **runnable artifact** that follows the
-[artifact contract](../labext/ARTIFACT-CONTRACT.md). The repo knows nothing
+[artifact contract](../labexp/labext/ARTIFACT-CONTRACT.md). The repo knows nothing
 about labexp. For each artifact, lab-tools keeps a **wrapper** in
-[`labext/`](../labext/README.md) that registers its harnesses with labexp
+[`labexp/labext/`](../labexp/labext/README.md) that registers its harnesses with labexp
 through the [wrapper interface](../labexp/INTERFACE.md). labexp reads
-`labext/` and keeps a **registry** of enabled items. The daemon cycles that
+`labexp/labext/` and keeps a **registry** of enabled items. The daemon cycles that
 registry on its own, round-robin by default or shuffled per cycle on
 request, and loops forever.
 
@@ -74,13 +74,13 @@ bounds and assertions default.
 
 | # | Model element | What the code does today | Verdict |
 | --- | --- | --- | --- |
-| 1 | **Registry, not campaigns** | The registry is the `repos` and `experiments` tables in `~/.local/share/labexp/labexp.db`. You fill them by running `labexp exp apply <manifest>` per file, by hand. Nothing scans for manifests on disk. The `~/.config/labexp/repos/` and in-repo `.labexp.yaml` locations described in `docs/labexp-plan.md` §5 are **not implemented** (grep finds neither). A **campaign-free path already exists**, though. `RefillContinuous` targets "enabled experiments with `spec.continuous.enabled = true`" with no campaign (`internal/engine/refill.go:289-306`). Setting `continuous: {enabled: true}` in a manifest makes the daemon keep one chunk queued for that item forever. | **Confirmed, with a correction:** campaigns become optional. The registry is the wrapper manifests in `labext/`, synced into the store. Discovery is a build item (B1). It reads `labext/queue.yaml` and never a target repo. |
+| 1 | **Registry, not campaigns** | The registry is the `repos` and `experiments` tables in `~/.local/share/labexp/labexp.db`. You fill them by running `labexp exp apply <manifest>` per file, by hand. Nothing scans for manifests on disk. The `~/.config/labexp/repos/` and in-repo `.labexp.yaml` locations described in `docs/labexp-plan.md` §5 are **not implemented** (grep finds neither). A **campaign-free path already exists**, though. `RefillContinuous` targets "enabled experiments with `spec.continuous.enabled = true`" with no campaign (`internal/engine/refill.go:289-306`). Setting `continuous: {enabled: true}` in a manifest makes the daemon keep one chunk queued for that item forever. | **Confirmed, with a correction:** campaigns become optional. The registry is the wrapper manifests in `labexp/labext/`, synced into the store. Discovery is a build item (B1). It reads `labexp/labext/queue.yaml` and never a target repo. |
 | 2 | **Circular or randomized queue** | There is one shared queue (`queue_items`). Refill keeps **at most one** queued or leased item per experiment (`refill.go:89-102`). Each 2 s pass, the scheduler picks among queued items by effective priority, which is base priority plus item and repo **wait-age aging** (`DefaultAgingWeightPerMin = 1.0`, `engine.go:54`; `scheduler.go:116,217-258`). It then packs first-fit-decreasing into the CPU and memory budget. With equal priorities and a budget that holds only some items, the item that has waited longest wins. That is close to round-robin, but it is not a declared cycle. There is **no randomized order and no cycle counter**. Seedless and duration items loop back to back with no interval (`refill.go:175-196`). | **Mostly there.** B3 adds explicit cycles, a shuffle option and per-item pacing. |
 | 3 | **Crash or error is a normal path** | A failure never blocks other items: refill has already advanced the cursor (`refill.go:211-223`), there is no retry, and the queue continues. Statuses are `failed`, `incomplete` (timeout), `infra_error` and `canceled`. The circuit breaker trips after 3 consecutive `failed` runs with the **same** fingerprint. It then **disables that one experiment** and pauses its campaign (`refill.go:28-57,316-381`). Other experiments keep running, so the breaker already acts as per-item quarantine. **Gaps:** timeouts and infra errors never trip it. Quarantine reuses `enabled=false`, so it never ends unless someone runs `exp enable`. Re-applying a manifest **re-enables it silently**: `enabled` defaults to true (`manifest.go:477-480`) and the upsert overwrites it (`store/repos_experiments.go:257`). The seed cursor is kept (`MAX`, line 260). There is no quarantine state, no reason and no automatic probation. | **Confirmed. The quarantine semantics need building** (B5). |
 | 4 | **Assertions on where configurable** | The spec has **no assertions field**, and runs don't record one. In the repos:<ul><li>object-store and mini-gateway assertions are **always on**, with no off switch. Simulator invariants (`checkInvariants`, `internal/sim/sim.go:372`) and harness checks run unconditionally.</li><li>Only object-store's vendored `kb/` module has a switch: the `noassert` build tag.</li><li>labexp's own `domain.Assert` always panics.</li></ul>`GO-CODING-APPROACH.md:225-233` asks for assertions enabled in all unit, property, fuzz and DST runs. | **New** (B4): declare the mode, enforce "on", record it. |
 | 5 | **Everything saved for later analysis** | Every run, pass or fail, writes a `runs` row, `run_resources`, `run.finished` and profile events, and `<artifacts>/<repo>/<exp>/<id>/` containing `manifest.json` (spec, rendered argv, commit, toolchain, seeds), `result.json`, `stdout.log`, `stderr.log` and `artifacts/`. Replay inputs are snapshotted in `runs.replay_inputs`. | **Confirmed.** Completeness gaps are listed in §5. |
 | 6 | **Randomized config over time** | Template variables are only `{{.Seed}}`, `{{.SeedBase}}`, `{{.SeedCount}}`, `{{.Duration}}`, `{{.ArtifactDir}}` and `{{.WorkDir}}` (`internal/config/template.go:24-30`). There is **no knob declaration, sampling or recording**. | **New** (B6). |
-| 7 | **Repo convention written down** | Only `manifests/template.yaml` and the README paragraph existed. Neither repo mentions `labexp`, `LABEXP` or `lab-tools` anywhere in its tree (grep, 2026-12-03): their harnesses already take everything through their own variables and flags. | **Landed, then split in two (§3):** the repo-facing half is [`labext/ARTIFACT-CONTRACT.md`](../labext/ARTIFACT-CONTRACT.md), and the labexp-facing half is [`labexp/INTERFACE.md`](../labexp/INTERFACE.md). B9 adds lint tooling. |
+| 7 | **Repo convention written down** | Only `manifests/template.yaml` and the README paragraph existed. Neither repo mentions `labexp`, `LABEXP` or `lab-tools` anywhere in its tree (grep, 2026-12-03): their harnesses already take everything through their own variables and flags. | **Landed, then split in two (§3):** the repo-facing half is [`labexp/labext/ARTIFACT-CONTRACT.md`](../labexp/labext/ARTIFACT-CONTRACT.md), and the labexp-facing half is [`labexp/INTERFACE.md`](../labexp/INTERFACE.md). B9 adds lint tooling. |
 
 ---
 
@@ -108,7 +108,7 @@ These checks are from 2026-12-03, 19:50–20:30 UTC.
   what is pushed.
 - The live registry holds the 17:03 registration of the three items. It has
   no `interface:` block and no `go test -timeout` flag. The wrapper
-  manifests in `labext/` are newer and have not been applied.
+  manifests in `labexp/labext/` are newer and have not been applied.
 
 **Built and accepted once:** seeded local runs, the artifact bundle, replay,
 daemon queueing, budget packing, lease-expiry requeue, OTel and dashboards,
@@ -150,9 +150,9 @@ Nick reversed that dependency. There are now two contracts and a bridge.
 
 | Piece | Where | Who follows it | What it covers |
 | --- | --- | --- | --- |
-| **Artifact contract** | [`labext/ARTIFACT-CONTRACT.md`](../labext/ARTIFACT-CONTRACT.md) | the repo, or a build system acting for it | The bundle and its descriptor, entrypoints, seed and configuration inputs, the assertions switch, outputs, exit codes, stopping. It names no runner. |
+| **Artifact contract** | [`labexp/labext/ARTIFACT-CONTRACT.md`](../labexp/labext/ARTIFACT-CONTRACT.md) | the repo, or a build system acting for it | The bundle and its descriptor, entrypoints, seed and configuration inputs, the assertions switch, outputs, exit codes, stopping. It names no runner. |
 | **Wrapper interface** | [`labexp/INTERFACE.md`](../labexp/INTERFACE.md) | lab-tools only | The labexp manifest, how each part of the artifact contract binds to labexp, the capability registry, conformance levels L0–L2, validation. |
-| **The bridge** | [`labext/`](../labext/README.md) | lab-tools only | One folder per artifact: `artifact.yaml` (the artifact in its own terms) and `labexp.yaml` (the queue registration). `queue.yaml` lists what is in the queue. |
+| **The bridge** | [`labexp/labext/`](../labexp/labext/README.md) | lab-tools only | One folder per artifact: `artifact.yaml` (the artifact in its own terms) and `labexp.yaml` (the queue registration). `queue.yaml` lists what is in the queue. |
 
 ### 3.1 The generic form
 
@@ -172,12 +172,12 @@ What changes for the labexp-named things:
 
 | Was (interface v1 as first landed) | Now |
 | --- | --- |
-| `.labexp.yaml` in each repo (reserved, B1) | Withdrawn. The registration is `labext/<artifact>/labexp.yaml`. |
+| `.labexp.yaml` in each repo (reserved, B1) | Withdrawn. The registration is `labexp/labext/<artifact>/labexp.yaml`. |
 | The repo declares labexp capabilities | The wrapper declares them, from the entrypoint's entry in `artifact.yaml`. |
 | The harness writes `$LABEXP_SUMMARY_PATH` | The artifact takes a summary path through a variable it names. The wrapper sets it to `{{.ArtifactDir}}/summary.json`, where labexp reads it. This works with today's labexp. |
 | The harness writes under `$LABEXP_ARTIFACT_DIR` | The artifact takes a diagnostics directory through a variable it names (`DST_ARTIFACTS`, `RUN_DIR`), bound to `{{.ArtifactDir}}`. Both repos already do this. |
 | Scenario drivers watch `LABEXP_STOP_FILE` | The driver takes a stop-file path through a variable it names. The wrapper's driver command passes labexp's path to it. A `{{.StopFile}}` template variable removes that shim (B8). |
-| `labexp/manifests/<repo>.yaml` | `labext/<artifact>/labexp.yaml`. The format is unchanged. |
+| `labexp/manifests/<repo>.yaml` | `labexp/labext/<artifact>/labexp.yaml`. The format is unchanged. |
 
 labexp still sets its `LABEXP_*` variables in the process environment. No
 artifact may depend on them.
@@ -191,7 +191,7 @@ This pass does not build that pipeline. It needs three things, sized in §7:
 
 | Need | Build item | In short |
 | --- | --- | --- |
-| A builder | **B11** | Watches `origin/main`, builds one bundle per new commit from the recipe in `labext/<artifact>/artifact.yaml`, and writes the descriptor. |
+| A builder | **B11** | Watches `origin/main`, builds one bundle per new commit from the recipe in `labexp/labext/<artifact>/artifact.yaml`, and writes the descriptor. |
 | Artifact storage, versioned by commit | **B12** | An immutable bundle per `(artifact, commit)`, a pointer to the newest good one, and retention. |
 | The queue picks the artifact for a commit | **B13** | Each turn resolves the pointer once, runs inside that bundle and records its identity. Replay uses the recorded commit's bundle. |
 
@@ -200,12 +200,14 @@ That is the `source` form of an artifact, without the versioning.
 
 ### 3.3 Where the bridge lives
 
-The bridge is a top-level `labext/` folder in lab-tools, created in this
+The bridge is the `labexp/labext/` folder in lab-tools, inside the tool
+(Nick's ruling, 2026-12-03, "for now"; it was first created at the top
+level as `labext/` and moved). It was created in this
 revision with wrappers for the three registered items. Nick also raised a
-lab ext folder inside each repo. `labext/` in lab-tools was chosen because
+lab ext folder inside each repo. `labexp/labext/` in lab-tools was chosen because
 it is the only placement where a repo carries nothing of labexp's: a labexp
 format change is one commit in one place, and "update the queue" means
-editing one folder. [labext/README.md](../labext/README.md) has the full
+editing one folder. [labexp/labext/README.md](../labexp/labext/README.md) has the full
 comparison.
 
 If a repo-side folder ever exists, it may only package the artifact in the
@@ -214,12 +216,12 @@ labexp.
 
 ### 3.4 Adding a harness
 
-Adding a harness is a new entrypoint in `labext/<artifact>/artifact.yaml`,
-a matching experiment in `labext/<artifact>/labexp.yaml`, and a line in
-`labext/queue.yaml`. It touches neither labexp's core nor the repo.
+Adding a harness is a new entrypoint in `labexp/labext/<artifact>/artifact.yaml`,
+a matching experiment in `labexp/labext/<artifact>/labexp.yaml`, and a line in
+`labexp/labext/queue.yaml`. It touches neither labexp's core nor the repo.
 
-Template folder: [`labext/template/`](../labext/template/). Seed wrappers:
-`labext/{object-store,mini-gateway}/`.
+Template folder: [`labexp/labext/template/`](../labexp/labext/template/). Seed wrappers:
+`labexp/labext/{object-store,mini-gateway}/`.
 
 The only per-item field this plan adds beyond the wrapper interface is the
 queue-policy block `rotation: {enabled, weight, minIntervalSec, perCommit}`
@@ -414,7 +416,7 @@ item to Astra/Sol, which built labexp.
 
 | ID | Item | v1 ID | Size | Stage |
 | --- | --- | --- | --- | --- |
-| **B1** | **Registry sync from labext.** `labexp registry sync <dir>` reads `labext/queue.yaml` and applies the wrapper manifests it lists. Changed items are upserted and unlisted items disabled, never deleted. It never reads a target repo. It runs from a timer. Adds `labexp lint` and the labext checks (INTERFACE.md §8 V10, V11). | new | M | 1 |
+| **B1** | **Registry sync from labext.** `labexp registry sync <dir>` reads `labexp/labext/queue.yaml` and applies the wrapper manifests it lists. Changed items are upserted and unlisted items disabled, never deleted. It never reads a target repo. It runs from a timer. Adds `labexp lint` and the labext checks (INTERFACE.md §8 V10, V11). | new | M | 1 |
 | **B2** | **Fingerprint and seed capture.** Normalize seeds, `PIN:`/`REPLAY:` lines and `-seed=`/`-rapid.seed=`. Classify `panic`/`crash`/`exit`/`timeout` with top frames. Parse **every** failing seed into `failed_seeds`. Write `REPRO.md`. Add a `fingerprint_notes` table and CLI. | G1, G3 | M | 1 |
 | **B3** | **Explicit cycle scheduler.** A `rotation:` spec with cycle list, weight, round-robin or recorded-seed shuffle, `perCommit`/`minIntervalSec` for seedless items, a cycle counter and events. Reuses refill and the FFD packer. Campaigns become optional. | G9 | M | 1 |
 | **B4** | **Assertions enforcement.** The `interface.assertions` declaration (`always\|env\|tag\|flag\|none`) is already parsed, validated and recorded (INTERFACE.md §5). What remains: the daemon applies "on", records `runs.assertions_on`, and `lint` warns when an item has no declaration. | new | S | 1 |
@@ -422,9 +424,9 @@ item to Astra/Sol, which built labexp.
 | **B6** | **Config-knob sampling.** The `interface.knobs` declaration (values or ranges) is already validated and recorded (INTERFACE.md §6). What remains: `{{.Knob.x}}` templates, and per-run sampling from `H(item, cycle, seedBase)`. The sampled values go into `runs.config_json`, `manifest.json` and `replay_inputs`, and replay reuses them exactly. `--knob x=v` overrides for manual runs. | new | M | 2 |
 | **B7** | **Run identity.** Refuse a bundle whose digest doesn't match its descriptor, or a `source` bundle with local edits (`infra/artifact_mismatch`). Add `labexp version`, recorded per run. The worktrees, sync timer and `replay --at-commit` this item used to hold moved to B11–B13. | G2, G10 | S | 1 |
 | **B8** | **Operations.** A daily GC timer. The digest and status writer (`labexp report`). The cgroup-only OOM signal. SIGQUIT before kill on `timeoutSec`. Exclusive-window policy for k3s items. A `{{.StopFile}}` template variable and a stop file for local items, so wrappers bind an artifact's stop input without a shim. | G4, G5, G10 | M | 1 (GC, status) / 3 (windows, stop file) |
-| **B9** | **Interface tooling.** Both contracts, the `labext/template/` folder and the seed wrappers have landed. What remains: `labexp lint` with a conformance-level report (INTERFACE.md §8 V1–V9), and a copyable simtest-style seed helper example for repos that have no seeded harness yet. The example names no runner. | new | S | 2 |
+| **B9** | **Interface tooling.** Both contracts, the `labexp/labext/template/` folder and the seed wrappers have landed. What remains: `labexp lint` with a conformance-level report (INTERFACE.md §8 V1–V9), and a copyable simtest-style seed helper example for repos that have no seeded harness yet. The example names no runner. | new | S | 2 |
 | **B10** | **Close the stale labexp board** (c05/c06/c08/c09/c10) via `sstate`. | G12 | S | 0 (owner: Astra/Sol) |
-| **B11** | **Artifact builder.** A lab-tools tool (`labext build <artifact>`) and a timer. For each artifact in `labext/`, it polls the source's `origin/main`, fetches into a builder-owned clone, and on a new commit runs the recipe in `artifact.yaml`. Stage 1 builds `source`-form bundles (the tree at the commit, checked with `go build ./...` and `go vet ./...`). It writes `artifact.json` with commit, toolchain and tree digest, and checks pinned-seed files (V3, V12). A commit that fails to build is recorded and never queued. `binary` and `image` forms come in Stage 3 with the scenario items. | new (was part of B7) | M | 1 (source) / 3 (binary, image) |
+| **B11** | **Artifact builder.** A lab-tools tool (`labext build <artifact>`) and a timer. For each artifact in `labexp/labext/`, it polls the source's `origin/main`, fetches into a builder-owned clone, and on a new commit runs the recipe in `artifact.yaml`. Stage 1 builds `source`-form bundles (the tree at the commit, checked with `go build ./...` and `go vet ./...`). It writes `artifact.json` with commit, toolchain and tree digest, and checks pinned-seed files (V3, V12). A commit that fails to build is recorded and never queued. `binary` and `image` forms come in Stage 3 with the scenario items. | new (was part of B7) | M | 1 (source) / 3 (binary, image) |
 | **B12** | **Artifact store.** `~/.local/share/labext/artifacts/<artifact>/<commit>/`, read-only once written, plus an atomically updated pointer to the newest good commit. Retention: the newest N commits, and any commit named by the newest run of a failure fingerprint. Rebuildable from the commit, so losing a bundle loses no evidence. | new | S | 1 |
 | **B13** | **The queue picks the artifact for a commit.** At each turn labexp resolves the wrapper's artifact pointer once, runs inside that bundle and records name, commit and digest in the run. `rotation.perCommit` and quarantine probation key on the artifact's commit. `replay --at-commit` runs against the stored bundle for the recorded commit, rebuilding it if it was collected. The manifest gains an artifact reference in place of a fixed `repo.localPath`. | new (was part of B7) | M | 1 |
 
@@ -450,7 +452,7 @@ old B7 and add the store and the descriptor.
 
 Then:
 - Switch on the **existing three items** through `rotation` blocks in their
-  `labext/` wrappers, running in bundles built from each repo's
+  `labexp/labext/` wrappers, running in bundles built from each repo's
   `origin/main`:
   - `dst-e1-put-get`
   - `erasure-roundtrip`
@@ -467,7 +469,7 @@ Then:
    - quarantine of the repeating item, with the others still cycling,
    - probation after a commit.
 
-   The toy repo is wrapped through a throwaway `labext/` folder and built by
+   The toy repo is wrapped through a throwaway `labexp/labext/` folder and built by
    B11, with no labexp file inside it.
 2. A fresh agent reproduces two of those failures from the bundle alone.
 3. The live daemon then runs the three items for **72 h**. Over that time:
@@ -484,7 +486,7 @@ Then:
   example: object-store E2E tiers (`E2E_TIER_R` stays off, since it needs
   real processes), mini-gateway `DST_SEEDS`-driven scenarios, and
   `SWEEP_*`/`CHAOS_SEEDS` in `scripts/`. Agree the bounds with Nick (D3).
-- **New items** (each is a new entrypoint and wrapper entry in `labext/`,
+- **New items** (each is a new entrypoint and wrapper entry in `labexp/labext/`,
   following §3.4, with no repo change):
   - object-store native fuzz targets (`FuzzNodeOps`, `FuzzSimSchedule`, …):
     `duration`, 10 min, `exportPaths`
@@ -512,7 +514,7 @@ exactly.
 - The hostguard stops new dispatch on its own.
 - Quarantine stops a single bad item.
 - The **only human stop** is `systemctl --user stop labexp-daemon`, or
-  disabling one item in its `labext/` wrapper. Twin raises it when liveness fails
+  disabling one item in its `labexp/labext/` wrapper. Twin raises it when liveness fails
   (§6.3).
 
 ---
@@ -525,7 +527,7 @@ revision changed what decisions 1, 3 and 6 ask, and added decision 8.
 
 1. **Approve the model and Stage 1.** Default: **yes.**
    - Repos produce artifacts and know nothing about labexp. The registry is
-     the wrappers in `labext/`, and the rotation is self-driving.
+     the wrappers in `labexp/labext/`, and the rotation is self-driving.
    - Campaigns are optional.
    - The Stage 1 build list is B1–B5, B7, B11 (source form), B12, B13, and
      GC and status from B8: about 5–6 agent-days, up from 4–5.
@@ -535,7 +537,7 @@ revision changed what decisions 1, 3 and 6 ask, and added decision 8.
    Stage 2, knobs are limited to values each harness already supports and
    that its tests consider valid, with no fault rates above what the
    harness's own scenarios use. The bounds are stated in the wrapper change
-   in `labext/`, which is a lab-tools commit, not a PR in the repo.
+   in `labexp/labext/`, which is a lab-tools commit, not a PR in the repo.
 4. **Assertions default.** Default: **on for every item that can switch.**
    Assertions-off runs exist only as separate `bench` items.
 5. **Budget.** Default: **keep 2000m CPU / 2 GiB** through Stage 2. Raising
@@ -550,10 +552,10 @@ revision changed what decisions 1, 3 and 6 ask, and added decision 8.
    - Twin raises only **machine-down** events (stale heartbeat or status).
    - Optional AI triage runs only when you ask, or on a schedule you set.
 8. **Where the bridge lives, and who builds artifacts** (new). Default:
-   - The bridge is `labext/` in lab-tools. Repos carry no labexp file, now
+   - The bridge is `labexp/labext/` in lab-tools. Repos carry no labexp file, now
      or later.
    - For now lab-tools also builds the artifacts (B11), from the recipe in
-     each `labext/<artifact>/artifact.yaml`.
+     each `labexp/labext/<artifact>/artifact.yaml`.
    - A repo may later ship its own contract-shaped bundle. That would be a
      repo-side packaging folder that still doesn't name labexp, and it is
      your call per repo.

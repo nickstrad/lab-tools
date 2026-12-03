@@ -3,7 +3,7 @@
 #
 # STATUS: DEFINITION ONLY. Nothing reads this file yet. `labexp registry sync` (plan B1)
 # will apply each listed manifest and disable registered items that are no longer listed.
-# Until then, registration is by hand: `labexp exp apply labext/<wrapper>/labexp.yaml`.
+# Until then, registration is by hand: `labexp exp apply labexp/labext/<wrapper>/labexp.yaml`.
 #
 # Rules for the sync (B1) and for `labext lint` (V10, V11):
 #   - every `items` entry must be an experiment slug in that wrapper's labexp.yaml and an

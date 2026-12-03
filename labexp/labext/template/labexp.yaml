@@ -1,5 +1,5 @@
 # labexp wrapper template: the queue registration for one artifact. Copy this folder to
-# labext/<artifact>/, fill in artifact.yaml first, then bind each entrypoint here.
+# labexp/labext/<artifact>/, fill in artifact.yaml first, then bind each entrypoint here.
 # Every field is defined in labexp/INTERFACE.md; the "§" notes point at its sections.
 # The artifact's own names (env vars, flags) come from ./artifact.yaml and never the
 # other way round: the artifact must not read LABEXP_* names. Unknown fields are rejected.

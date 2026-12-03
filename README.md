@@ -6,7 +6,7 @@ Small shell and Go utilities for lab machines.
 
 [labexp](labexp/README.md) runs repository experiments locally or in k3s and records results, replay commands, and resource profiles in SQLite.
 
-[labext](labext/README.md) is the bridge between other repos and labexp. Repos are built into runnable artifacts that follow a generic [artifact contract](labext/ARTIFACT-CONTRACT.md), and the wrappers that register them with the labexp queue live in `labext/`.
+[labext](labexp/labext/README.md) is the bridge between other repos and labexp. Repos are built into runnable artifacts that follow a generic [artifact contract](labexp/labext/ARTIFACT-CONTRACT.md), and the wrappers that register them with the labexp queue live in `labexp/labext/`.
 
 ## Artifact backups
 

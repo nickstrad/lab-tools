@@ -1,4 +1,4 @@
-# Artifact definition template. Copy this folder to labext/<artifact>/ and fill it in.
+# Artifact definition template. Copy this folder to labexp/labext/<artifact>/ and fill it in.
 # Schema: ../ARTIFACT-CONTRACT.md section 2. Everything here is in the artifact's own
 # terms: its argv, its variable names, its output formats. Nothing here names labexp.
 #

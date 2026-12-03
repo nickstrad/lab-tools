@@ -41,8 +41,9 @@ func (m AssertionMode) Valid() bool {
 }
 
 var (
-	knobNameRe = regexp.MustCompile(`^[a-z][A-Za-z0-9_]{0,31}$`)
-	buildTagRe = regexp.MustCompile(`^[A-Za-z0-9_.]+$`)
+	knobNameRe        = regexp.MustCompile(`^[a-z][A-Za-z0-9_]{0,31}$`)
+	buildTagRe        = regexp.MustCompile(`^[A-Za-z0-9_.]+$`)
+	assertionEnvKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 // InterfaceSpec is the optional repo-interface contract an experiment
@@ -254,6 +255,9 @@ func (a AssertionsSpec) Validate() error {
 		if err := validateAssertionEnv("interface.assertions.env.off", a.Env.Off); err != nil {
 			return err
 		}
+		if len(a.Env.Off) > 0 && maps.Equal(a.Env.On, a.Env.Off) {
+			return invalid("interface.assertions.env.on and off must differ")
+		}
 	case AssertionModeTag:
 		if a.Tag == nil {
 			return invalid("interface.assertions mode tag requires a tag block")
@@ -266,6 +270,9 @@ func (a AssertionsSpec) Validate() error {
 		}
 		if err := validateBuildTags("interface.assertions.tag.off", a.Tag.Off); err != nil {
 			return err
+		}
+		if a.Tag.On == a.Tag.Off {
+			return invalid("interface.assertions.tag.on and off must differ")
 		}
 	case AssertionModeFlag:
 		if a.Flag == nil {
@@ -280,6 +287,9 @@ func (a AssertionsSpec) Validate() error {
 		if err := validateAssertionFlags("interface.assertions.flag.off", a.Flag.Off); err != nil {
 			return err
 		}
+		if slices.Equal(a.Flag.On, a.Flag.Off) {
+			return invalid("interface.assertions.flag.on and off must differ")
+		}
 	case AssertionModeAlways, AssertionModeNone:
 		// No sub-block allowed; enforced above.
 	default:
@@ -293,11 +303,8 @@ func validateAssertionEnv(field string, env map[string]string) error {
 		return invalid("%s has %d entries, max is %d", field, len(env), MaxEnvEntries)
 	}
 	for k, v := range env {
-		if k == "" || strings.ContainsAny(k, "=\x00\r\n") {
-			return invalid("%s key %q is invalid", field, k)
-		}
-		if _, err := CleanLine(field+" key", k, MaxLineLen); err != nil {
-			return err
+		if !assertionEnvKeyRe.MatchString(k) {
+			return invalid("%s key %q must match [A-Za-z_][A-Za-z0-9_]*", field, k)
 		}
 		if strings.HasPrefix(k, "LABEXP_") {
 			return invalid("%s key %q uses the reserved LABEXP_ prefix", field, k)
@@ -333,6 +340,9 @@ func validateAssertionFlags(field string, flags []string) error {
 		if clean == "" {
 			return invalid("%s entries must be non-empty", field)
 		}
+		if clean != f {
+			return invalid("%s entry %q has surrounding whitespace", field, f)
+		}
 	}
 	return nil
 }
@@ -354,6 +364,9 @@ func (k KnobSpec) Validate() error {
 		for _, v := range k.Values {
 			if v == "" || len(v) > MaxKnobValueLen {
 				return invalid("knob %q values must be 1..%d bytes", k.Name, MaxKnobValueLen)
+			}
+			if clean, err := CleanLine("knob value", v, MaxKnobValueLen); err == nil && clean != v {
+				return invalid("knob %q value %q has surrounding whitespace", k.Name, v)
 			}
 			if _, err := CleanLine("knob value", v, MaxKnobValueLen); err != nil {
 				return err
@@ -380,6 +393,12 @@ func (r KnobRange) Validate() error {
 	}
 	if r.Step <= 0 {
 		return invalid("knob range step must be > 0, got %g", r.Step)
+	}
+	if r.Step > r.Max-r.Min {
+		return invalid("knob range step (%g) must be <= max-min (%g)", r.Step, r.Max-r.Min)
+	}
+	if r.Min+r.Step <= r.Min {
+		return invalid("knob range step (%g) is below the float64 resolution at min (%g)", r.Step, r.Min)
 	}
 	steps := (r.Max - r.Min) / r.Step
 	if math.IsNaN(steps) || math.IsInf(steps, 0) || steps > MaxKnobRangeSteps {

@@ -49,6 +49,12 @@ repo opts in by declaring it.
     `internal/domain/capability.go` and the item's fields.
   - When labexp gains a capability, both this table and that registry gain a
     row in the same commit.
+- **Validation runs at apply and again at run and replay.** labexp
+  revalidates the stored spec before every execution. So if a rule is ever
+  tightened, already-registered items and old replay snapshots that break
+  the new rule fail at run time. Tightening a rule therefore follows the
+  version-2 path: announce it, re-apply the manifests, and only then enforce
+  it.
 - **Undeclared means plain.** An experiment without an `interface:` block is
   still valid. It is treated as the minimal level `run`, which is how all
   manifests before 2026-12-03 behave.
@@ -71,8 +77,9 @@ There is one YAML (or JSON) file per repository.
 - **Where it lives today:** `lab-tools/labexp/manifests/<repo>.yaml`.
 - **Where it will live** (reserved, plan build item **B1**): `.labexp.yaml`
   at the repo root, discovered by `labexp registry sync`.
-- **Strict parsing:** labexp rejects unknown fields, YAML aliases and
-  documents larger than 1 MiB.
+- **Strict parsing:** labexp rejects unknown fields and documents larger
+  than 1 MiB. YAML anchors and aliases are accepted. Don't rely on them: a
+  later check may reject them.
 
 ### 3.1 Repository block
 
@@ -80,7 +87,7 @@ There is one YAML (or JSON) file per repository.
 | --- | --- | --- |
 | `apiVersion` | yes | `labexp/v1` |
 | `repo.slug` | yes | Stable lowercase id. History hangs off it, so never rename it. |
-| `repo.localPath` | for `local` | Absolute path of the checkout labexp runs in. Use labexp's own detached checkout (`~/Software/<repo>-labexp`, plan B7), not a working checkout. |
+| `repo.localPath` | yes in practice for `local` (not enforced at apply; a local run without it fails) | Absolute path of the checkout labexp runs in. Use labexp's own detached checkout (`~/Software/<repo>-labexp`, plan B7), not a working checkout. |
 | `repo.defaultRef` | no | The branch that checkout tracks. Today it is recorded only; B7 enforces it. |
 | `repo.gitUrl` | no | Recorded for provenance. |
 
@@ -137,7 +144,7 @@ backs.
   | `{{.Seed}}` | the current seed (`loop` mode) |
   | `{{.SeedBase}}`, `{{.SeedCount}}` | the chunk's first seed and its size (`range` mode) |
   | `{{.Duration}}` | the time box (`duration` mode) |
-  | `{{.ArtifactDir}}` | where to write diagnostic files |
+  | `{{.ArtifactDir}}` | where to write diagnostic files (also exported as `LABEXP_ARTIFACT_DIR`) |
   | `{{.WorkDir}}` | the working directory |
 
 - **North-star wiring:** `internal/sim/simtest` in both repos.
@@ -371,8 +378,11 @@ interface:
 - `local` runs happen in `repo.localPath`, or in a temporary copy with
   `writableWorkspace`. They run under a systemd user scope with the memory
   cap, in their own process group. Cancellation kills the whole group.
-- labexp sets `LABEXP_SUMMARY_PATH` (and `LABEXP_STOP_FILE` for scenario
-  drivers). The `LABEXP_` prefix is reserved for labexp.
+- labexp sets `LABEXP_SUMMARY_PATH` and `LABEXP_ARTIFACT_DIR` (the same
+  path as `{{.ArtifactDir}}`) for `local` and `k8s` runs, and
+  `LABEXP_STOP_FILE` for timed scenario drivers. The `LABEXP_` prefix is
+  reserved for labexp. Today only `interface.assertions.env` and scenario
+  drivers refuse it (V7).
 - Output is captured with bounded buffers, and truncation is recorded.
 - Never put secrets in a manifest, argv or env. The manifest is copied into
   every run's bundle.
@@ -380,11 +390,12 @@ interface:
 ## 8. Validation: what is checked, and what is still missing
 
 **`labexp exp apply <manifest>` checks today:**
-- strict schema (unknown fields, aliases, size);
+- strict schema (unknown fields, size);
 - slug syntax;
 - enums (kind, backend, seed mode, parser);
-- argv is non-empty, has no shell, and its template variables are known and
-  well formed (for example a `range` item can't use `{{.Seed}}`);
+- argv is non-empty, and its template variables are known and well formed
+  (for example a `range` item can't use `{{.Seed}}`). labexp never wraps
+  argv in a shell, but an argv that itself starts `sh -c` is accepted;
 - env keys;
 - resource bounds, chunk-size ordering, priority range;
 - backend-specific requirements (image, scenario);
@@ -398,7 +409,12 @@ interface:
   `fuzz` ⇒ the `go-fuzz` parser; `corpus-export` ⇒ `writableWorkspace` and
   `exportPaths`; `summary-json` ⇒ the `custom-json` parser;
   `scenario`/`stop-file` ⇒ `k8s-scenario`; `soak` ⇒ `duration`/`none`;
-- the assertions and knob rules in §5 and §6.
+- the assertions and knob rules in §5 and §6, including:
+  - a range `step` must be at most `max-min` and above float64 resolution at
+    `min`;
+  - knob values and flags may not have surrounding whitespace;
+  - env keys must match `[A-Za-z_][A-Za-z0-9_]*`;
+  - an assertions switch whose `on` equals its `off` is refused.
 
 **Missing checks (build items):**
 
@@ -411,6 +427,8 @@ interface:
 | V5 | Knob references (`{{.Knob.x}}`) resolve to declared knobs (with B6). | S |
 | V6 | `assertions` switch effectiveness: run once with "on" and confirm the run records it (with B4). | M |
 | V7 | Refuse `LABEXP_*` keys in `command.env`. Today only scenario drivers' `LABEXP_STOP_FILE` is refused. | S |
+| V8 | Reject YAML anchors and aliases (§3). | S |
+| V9 | Require `repo.localPath` when any item uses `backend: local`. | S |
 
 ## 9. Capability registry (interface v1)
 

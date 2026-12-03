@@ -167,6 +167,24 @@ func TestInterfaceSpecValidate(t *testing.T) {
 		{name: "range overflow width", spec: withK(KnobSpec{Name: "a", Range: rng(-math.MaxFloat64, math.MaxFloat64, 1)})},
 		{name: "too many knobs", spec: withK(nKnobs(MaxKnobs + 1)...)},
 		{name: "max knobs", spec: withK(nKnobs(MaxKnobs)...), ok: true},
+		// Review follow-ups (Fable, 2026-12-03): unreachable ranges, float resolution,
+		// whitespace near-duplicates, strict env keys, switches that switch nothing.
+		{name: "range step == width", spec: withK(KnobSpec{Name: "a", Range: rng(0, 1, 1)}), ok: true},
+		{name: "range step > width", spec: withK(KnobSpec{Name: "a", Range: rng(0, 1, 5)})},
+		{name: "range step below resolution", spec: withK(KnobSpec{Name: "a", Range: rng(1e17, 100000000000000016, 1)})},
+		{name: "knob value surrounding space", spec: withK(KnobSpec{Name: "a", Values: []string{"1", " 1"}})},
+		{name: "knob value whitespace only", spec: withK(KnobSpec{Name: "a", Values: []string{"   "}})},
+		{name: "knob value newline", spec: withK(KnobSpec{Name: "a", Values: []string{"1\n2"}})},
+		{name: "knob value NUL", spec: withK(KnobSpec{Name: "a", Values: []string{"1\x002"}})},
+		{name: "assert flag surrounding space", spec: withA(&AssertionsSpec{Mode: AssertionModeFlag, Flag: &AssertionFlagSpec{On: []string{" -a "}}})},
+		{name: "assert flag bad off", spec: withA(&AssertionsSpec{Mode: AssertionModeFlag, Flag: &AssertionFlagSpec{On: []string{"-a"}, Off: []string{" "}}})},
+		{name: "assert flag on==off", spec: withA(&AssertionsSpec{Mode: AssertionModeFlag, Flag: &AssertionFlagSpec{On: []string{"-a"}, Off: []string{"-a"}}})},
+		{name: "assert flag too many", spec: withA(&AssertionsSpec{Mode: AssertionModeFlag, Flag: &AssertionFlagSpec{On: nValues(MaxArgvItems + 1)}})},
+		{name: "assert env key spaces", spec: withA(&AssertionsSpec{Mode: AssertionModeEnv, Env: &AssertionEnvSpec{On: map[string]string{" A B ": "1"}}})},
+		{name: "assert env key leading digit", spec: withA(&AssertionsSpec{Mode: AssertionModeEnv, Env: &AssertionEnvSpec{On: map[string]string{"1A": "1"}}})},
+		{name: "assert env on==off", spec: withA(&AssertionsSpec{Mode: AssertionModeEnv, Env: &AssertionEnvSpec{On: map[string]string{"A": "1"}, Off: map[string]string{"A": "1"}}})},
+		{name: "assert tag on==off", spec: withA(&AssertionsSpec{Mode: AssertionModeTag, Tag: &AssertionTagSpec{On: "x", Off: "x"}})},
+		{name: "assert tag bad off", spec: withA(&AssertionsSpec{Mode: AssertionModeTag, Tag: &AssertionTagSpec{On: "x", Off: "a b"}})},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -322,4 +340,41 @@ func FuzzInterfaceValidate(f *testing.F) {
 		}
 		_ = s.Clone()
 	})
+}
+
+// TestInterfaceSpecCloneIsDeep mutates every reference field of a clone and
+// checks the original is untouched (review follow-up: Env.Off, Flag, Tag).
+func TestInterfaceSpecCloneIsDeep(t *testing.T) {
+	orig := &InterfaceSpec{
+		Version:      1,
+		Capabilities: caps(CapRun, CapAssertions, CapConfigKnobs),
+		Assertions: &AssertionsSpec{
+			Mode: AssertionModeEnv,
+			Env:  &AssertionEnvSpec{On: map[string]string{"A": "1"}, Off: map[string]string{"A": "0"}},
+			Tag:  &AssertionTagSpec{On: "x", Off: "noassert"},
+			Flag: &AssertionFlagSpec{On: []string{"-a"}, Off: []string{"-b"}},
+		},
+		Knobs: []KnobSpec{{Name: "v", Values: []string{"1", "2"}}, {Name: "r", Range: &KnobRange{Min: 0, Max: 1, Step: 0.5}}},
+	}
+	before, err := json.Marshal(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := orig.Clone()
+	c.Capabilities[0] = "mutated"
+	c.Assertions.Mode = AssertionModeNone
+	c.Assertions.Env.On["A"] = "x"
+	c.Assertions.Env.Off["A"] = "x"
+	c.Assertions.Tag.On, c.Assertions.Tag.Off = "y", "y"
+	c.Assertions.Flag.On[0], c.Assertions.Flag.Off[0] = "-z", "-z"
+	c.Knobs[0].Values[0] = "9"
+	c.Knobs[1].Range.Step = 0.25
+	c.Knobs[0].Name = "w"
+	after, err := json.Marshal(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatalf("Clone aliases the original:\nbefore %s\nafter  %s", before, after)
+	}
 }

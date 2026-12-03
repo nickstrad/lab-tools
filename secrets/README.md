@@ -111,6 +111,11 @@ infisical secrets-manager secrets create --file "$XDG_RUNTIME_DIR/new.env" \
 `lab-secrets` sets `INFISICAL_DISABLE_TELEMETRY=1` unless the caller has
 already set that variable.
 
+## Other machines
+
+To set up vm-1, including the SSH problem that blocks remote setup, see
+[../runbooks/vm-1-infisical-setup.md](../runbooks/vm-1-infisical-setup.md).
+
 ## Inventory and reconciliation
 
 ```sh

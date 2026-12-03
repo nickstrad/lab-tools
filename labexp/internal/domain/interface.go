@@ -365,10 +365,11 @@ func (k KnobSpec) Validate() error {
 			if v == "" || len(v) > MaxKnobValueLen {
 				return invalid("knob %q values must be 1..%d bytes", k.Name, MaxKnobValueLen)
 			}
-			if clean, err := CleanLine("knob value", v, MaxKnobValueLen); err == nil && clean != v {
+			clean, err := CleanLine("knob value", v, MaxKnobValueLen)
+			if err == nil && clean != v {
 				return invalid("knob %q value %q has surrounding whitespace", k.Name, v)
 			}
-			if _, err := CleanLine("knob value", v, MaxKnobValueLen); err != nil {
+			if err != nil {
 				return err
 			}
 			if _, dup := seen[v]; dup {
@@ -394,7 +395,8 @@ func (r KnobRange) Validate() error {
 	if r.Step <= 0 {
 		return invalid("knob range step must be > 0, got %g", r.Step)
 	}
-	if r.Step > r.Max-r.Min {
+	// Relative tolerance: decimal widths such as 0.3-0.1 round below 0.2.
+	if r.Step > (r.Max-r.Min)*(1+1e-9) {
 		return invalid("knob range step (%g) must be <= max-min (%g)", r.Step, r.Max-r.Min)
 	}
 	if r.Min+r.Step <= r.Min {

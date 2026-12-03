@@ -171,6 +171,7 @@ func TestInterfaceSpecValidate(t *testing.T) {
 		// whitespace near-duplicates, strict env keys, switches that switch nothing.
 		{name: "range step == width", spec: withK(KnobSpec{Name: "a", Range: rng(0, 1, 1)}), ok: true},
 		{name: "range step > width", spec: withK(KnobSpec{Name: "a", Range: rng(0, 1, 5)})},
+		{name: "range step == decimal width", spec: withK(KnobSpec{Name: "a", Range: rng(0.1, 0.3, 0.2)}), ok: true},
 		{name: "range step below resolution", spec: withK(KnobSpec{Name: "a", Range: rng(1e17, 100000000000000016, 1)})},
 		{name: "knob value surrounding space", spec: withK(KnobSpec{Name: "a", Values: []string{"1", " 1"}})},
 		{name: "knob value whitespace only", spec: withK(KnobSpec{Name: "a", Values: []string{"   "}})},

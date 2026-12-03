@@ -28,7 +28,7 @@ fine; private keys, passwords and tokens never are.
 
 - [OTel Collector, Prometheus, and Grafana heartbeat](data/observability-prometheus.md)
 - [Host metrics through the OTel Collector](data/host-metrics-otel.md) — options
-  ranked by cost, the chosen `host_metrics` + hostNetwork setup, its exposure, and the better split design.
+  ranked by cost, the per-node host agent design, how it got there, and the network-namespace gotcha.
 
 - [Grafana on k3s with SQLite](data/grafana-k3s.md)
 - [Tailscale Serve and Funnel on Linux](data/tailscale-serve-funnel.md)

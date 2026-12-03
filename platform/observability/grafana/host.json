@@ -14,7 +14,7 @@
     "from": "now-6h",
     "to": "now"
   },
-  "description": "Host CPU, memory, load, disk, filesystem, swap and network from the OTel Collector host_metrics receiver (job=lab-host, 30s interval). The Collector runs with hostNetwork so network panels show host interfaces.",
+  "description": "Host CPU, memory, load, disk, filesystem, swap and network from the otel-host-agent DaemonSet (host_metrics receiver, hostNetwork, no listening ports) via the shared Collector. job=lab-host, 30s interval.",
   "templating": {
     "list": [
       {

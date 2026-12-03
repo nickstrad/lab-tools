@@ -33,13 +33,13 @@
   The Go heartbeat Deployment is scaled to zero after acceptance. Collector,
   Prometheus, and Grafana remain running. Use
   `platform/observability/heartbeat.sh start` to re-enable the 15-second test.
-- Host metrics landed 2026-12-03. The shared Collector's `host_metrics`
-  receiver reads the node through a read-only `/hostfs` hostPath every 30s
-  (`job="lab-host"`). Grafana dashboard **Lab / Lab Host Metrics**
-  (`lab-host-metrics`). The Collector runs with `hostNetwork` for host network
-  stats. Its listeners bind to the tailnet IP 100.70.66.48 (not the LAN), and
-  OTLP 4317/4318 is unauthenticated to tailnet peers. Check with
-  `platform/observability/verify-host.sh`.
+- Host metrics landed 2026-12-03 through the `observability/otel-host-agent`
+  DaemonSet (`host_metrics`, hostNetwork, read-only `/hostfs`, no listening
+  ports), which sends OTLP to the shared Collector. The Collector stays on the
+  pod network with its NetworkPolicy. Grafana dashboard
+  **Lab / Lab Host Metrics** (`lab-host-metrics`). Check with
+  `platform/observability/verify-host.sh`. Apply single parts with
+  `platform/observability/apply.sh`.
 - Only Grafana has a private tailnet HTTPS route. Collector and Prometheus use
   ClusterIP services. Check fresh samples with `platform/observability/verify.sh`.
 - The previous design below is historical. No VictoriaMetrics instance or

@@ -1,28 +1,28 @@
 ---
 title: Host metrics through the OpenTelemetry Collector
-summary: How to collect a Linux node's CPU, memory, load, disk, filesystem, swap and network metrics through an OTel Collector into Prometheus and Grafana. Covers the options, their cost, the network-namespace limitation and the hostNetwork trade-off.
-tags: [observability, otel, hostmetrics, prometheus, grafana, k3s, node-metrics]
+summary: Linux node CPU, memory, load, disk, filesystem, swap and network metrics come from a per-node otel-host-agent DaemonSet (host_metrics, hostNetwork, no listening ports) that forwards OTLP to the shared Collector → Prometheus → Grafana. Covers options, cost, the network-namespace gotcha and why the agent is split out.
+tags: [observability, otel, hostmetrics, host_metrics, hostNetwork, daemonset, prometheus, grafana, k3s, node-metrics]
 updated: 2026-12-03
 ---
 
-The lab collects host metrics with the `host_metrics` receiver in the
-existing shared Collector (`platform/observability/collector.yaml`), so no
-node_exporter or second agent runs. The Collector uses `hostNetwork` so
-network stats are the host's. A read-only hostPath of `/` is mounted at
-`/hostfs` with `root_path: /hostfs`, scraped every 30s. The series carry
-`job="lab-host"` and `instance="<node>"`. This is the cheapest option because
-it adds no process: about 100 series, and the Collector stays near 45 MB
-of cgroup memory.
+Host metrics come from `observability/otel-host-agent`
+(`platform/observability/host-agent.yaml`). It is a contrib-Collector
+DaemonSet with the `host_metrics` receiver, a read-only hostPath `/` →
+`/hostfs` (`root_path: /hostfs`) and `hostNetwork`, scraping every 30s. It
+**opens no ports** and sends OTLP gRPC to the shared `otel-collector`
+Service, which stays on the pod network behind its NetworkPolicy. Series
+carry `job="lab-host"` and `instance="<node>"`, about 100 per node. Each
+Collector uses about 40–45 MB.
 
-**Network.** Without `hostNetwork`, the network scraper reports the pod's
-`eth0`, because `/hostfs/proc/net` resolves through `self` to the reader's
-network namespace. The lab chose `hostNetwork` on the shared Collector. Its
-listeners bind to `${env:POD_IP}` (the node InternalIP), not `0.0.0.0`, so
-OTLP is unauthenticated to whoever can reach the node IP. NetworkPolicy no
-longer applies. The cleaner long-term shape is a dedicated host agent; see
-the writeup.
+`hostNetwork` is required for host network stats: otherwise
+`/hostfs/proc/net` resolves through `self` to the pod's network namespace.
+Putting `hostNetwork` on the *shared* Collector was tried and reverted on
+2026-12-03, because it exposed unauthenticated OTLP on the node IP and
+bypassed the NetworkPolicy.
 
-Dashboard: `platform/observability/grafana/host.json` (UID `lab-host-metrics`).
-Verify: `platform/observability/verify-host.sh`.
+- Dashboard: `platform/observability/grafana/host.json` (UID `lab-host-metrics`).
+- Apply one part: `platform/observability/apply.sh {collector|host-agent|grafana}`.
+- Verify metrics and exposure: `platform/observability/verify-host.sh`.
+- List loaded dashboards without credentials: `platform/grafana/provisioned-dashboards.sh`.
 
-[Options compared, resource ranking, metric names and gotchas](../writeups/host-metrics-otel.md).
+[Options compared, design history, metric names and gotchas](../writeups/host-metrics-otel.md).

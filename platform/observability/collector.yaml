@@ -6,50 +6,14 @@ data:
   collector.yaml: |
     extensions:
       health_check:
-        endpoint: ${env:POD_IP}:13133
+        endpoint: 0.0.0.0:13133
     receivers:
       otlp:
         protocols:
           grpc:
-            endpoint: ${env:POD_IP}:4317
+            endpoint: 0.0.0.0:4317
           http:
-            endpoint: ${env:POD_IP}:4318
-      # Host metrics for the node this pod runs on (single-node k3s). Reads the
-      # host's /proc, /sys and mounts through the read-only /hostfs hostPath.
-      # The pod uses hostNetwork so the network scraper sees host interfaces.
-      host_metrics:
-        root_path: /hostfs
-        collection_interval: 30s
-        scrapers:
-          cpu:
-            metrics:
-              system.cpu.logical.count:
-                enabled: true
-          memory:
-            metrics:
-              system.memory.utilization:
-                enabled: true
-          load:
-          paging:
-          system:
-          disk:
-            exclude:
-              devices: ["^(loop|ram|sr|dm-)\\d+$", "^nvme\\d+n\\d+p\\d+$", "^[sv]d[a-z]+\\d+$"]
-              match_type: regexp
-          filesystem:
-            include_fs_types:
-              fs_types: [ext4, xfs, btrfs, vfat]
-              match_type: strict
-            exclude_mount_points:
-              mount_points: ["^/(var/lib/kubelet|var/lib/rancher|run|snap|proc|sys|dev)(/.*)?$"]
-              match_type: regexp
-            metrics:
-              system.filesystem.utilization:
-                enabled: true
-          network:
-            exclude:
-              interfaces: ["^(lo|veth.*|flannel\\..*|docker0)$"]
-              match_type: regexp
+            endpoint: 0.0.0.0:4318
     processors:
       memory_limiter:
         check_interval: 1s
@@ -57,24 +21,6 @@ data:
         spike_limit_mib: 50
       batch:
         timeout: 1s
-      # Filesystem devices arrive as /hostfs/dev/...; strip the mount prefix.
-      transform/host:
-        metric_statements:
-          - context: datapoint
-            statements:
-              - replace_pattern(attributes["device"], "^/hostfs", "")
-      # Becomes job="lab-host", instance="<node>" in Prometheus.
-      resource/host:
-        attributes:
-          - key: service.name
-            value: lab-host
-            action: upsert
-          - key: service.instance.id
-            value: ${env:NODE_NAME}
-            action: upsert
-          - key: host.name
-            value: ${env:NODE_NAME}
-            action: upsert
     exporters:
       prometheus_remote_write:
         http:
@@ -88,10 +34,6 @@ data:
         metrics:
           receivers: [otlp]
           processors: [memory_limiter, batch]
-          exporters: [prometheus_remote_write]
-        metrics/host:
-          receivers: [host_metrics]
-          processors: [memory_limiter, resource/host, transform/host, batch]
           exporters: [prometheus_remote_write]
 ---
 apiVersion: v1
@@ -123,13 +65,6 @@ spec:
       labels:
         app: otel-collector
     spec:
-      # hostNetwork lets host_metrics read the host's network namespace.
-      # Listeners bind to the pod IP, which is the node InternalIP (the
-      # tailnet address on nickstradlab), not 0.0.0.0. NetworkPolicy does not
-      # apply to hostNetwork pods, so OTLP ingest is unauthenticated for any
-      # host that can reach that address.
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -140,15 +75,6 @@ spec:
         - name: collector
           image: otel/opentelemetry-collector-contrib:0.166.0
           args: ["--config=/etc/otelcol/collector.yaml"]
-          env:
-            - name: POD_IP
-              valueFrom:
-                fieldRef:
-                  fieldPath: status.podIP
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -168,14 +94,21 @@ spec:
             - name: config
               mountPath: /etc/otelcol
               readOnly: true
-            - name: hostfs
-              mountPath: /hostfs
-              readOnly: true
-              mountPropagation: HostToContainer
       volumes:
-        - name: hostfs
-          hostPath:
-            path: /
         - name: config
           configMap:
             name: otel-collector
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: otel-metrics-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: otel-collector
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 4317
+        - port: 4318

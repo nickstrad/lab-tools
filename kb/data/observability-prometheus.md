@@ -21,7 +21,7 @@ The single-pod Go Deployment `lab-probes/otel-heartbeat` sends
 `lab-otel-heartbeat`). From the checkout, use
 `platform/observability/verify.sh` to check fresh data from the Grafana pod.
 
-Host metrics (`job="lab-host"`) also flow through the Collector; see
+Host metrics (`job="lab-host"`) come from the `otel-host-agent` DaemonSet into the Collector; see
 [host metrics](host-metrics-otel.md).
 
 [Deployment, endpoints, dashboard, and probe control](../../platform/observability/README.md).

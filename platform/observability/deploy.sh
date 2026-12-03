@@ -14,10 +14,8 @@ grafana=(k3s kubectl -n grafana)
 "$base/../../infra/install-helm.sh"
 "$base/../prometheus/deploy.sh"
 
-"${obs[@]}" apply -f "$base/collector.yaml"
-collector_hash=$(sha256sum "$base/collector.yaml" | cut -d ' ' -f1)
-"${obs[@]}" set env deployment/otel-collector "LAB_COLLECTOR_CONFIG_SHA=$collector_hash"
-"${obs[@]}" rollout status deployment/otel-collector --timeout=240s
+"$base/apply.sh" collector
+"$base/apply.sh" host-agent
 
 "${kube[@]}" create namespace lab-probes --dry-run=client -o yaml | "${kube[@]}" apply -f -
 "${probe[@]}" create configmap otel-heartbeat-server-source \
@@ -29,10 +27,4 @@ sed "s/HEARTBEAT_SOURCE_HASH/$heartbeat_hash/" "$base/heartbeat/deployment.yaml"
 "${probe[@]}" delete cronjob otel-heartbeat --ignore-not-found --cascade=foreground --timeout=90s
 "${probe[@]}" delete configmap otel-heartbeat-source --ignore-not-found
 
-"${grafana[@]}" create configmap lab-observability \
-  --from-file="$base/grafana/datasource.yaml" --from-file="$base/grafana/provider.yaml" \
-  --from-file="$base/grafana/heartbeat.json" --from-file="$base/grafana/host.json" --dry-run=client -o yaml | "${grafana[@]}" apply -f -
-grafana_hash=$(cat "$base"/grafana/{datasource.yaml,provider.yaml,heartbeat.json,host.json} | sha256sum | cut -d ' ' -f1)
-"${grafana[@]}" patch deployment grafana --type=strategic \
-  --patch "$(sed "s/CONFIG_HASH/$grafana_hash/" "$base/grafana/deployment-patch.yaml")"
-"${grafana[@]}" rollout status deployment/grafana --timeout=240s
+"$base/apply.sh" grafana

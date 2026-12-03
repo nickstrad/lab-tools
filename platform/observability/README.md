@@ -12,14 +12,14 @@ platform/observability/deploy.sh
 platform/observability/verify.sh
 ```
 
-The deploy script installs the checksum-pinned Helm binary and chart, configures Prometheus, applies the Collector and single-pod probe, and provisions the Grafana data source and dashboard. The Prometheus and Collector Services stay ClusterIP. The Collector runs with `hostNetwork` for host network metrics, so its OTLP ports are also reachable, unauthenticated, from tailnet peers on the node address. See [Host metrics](#host-metrics). Add authentication or split out a host agent before treating the cluster or tailnet as multi-tenant. Grafana reaches Prometheus via its server-side data source proxy; browser clients use Grafana's existing private HTTPS route.
+The deploy script installs the checksum-pinned Helm binary and chart, configures Prometheus, applies the Collector, host agent and single-pod probe, and provisions the Grafana data source and dashboard. The Prometheus and Collector Services stay ClusterIP. The Collector OTLP ports accept in-cluster workloads only, and no OTel port listens on host addresses. Restrict allowed workload namespaces before treating the cluster as multi-tenant. Grafana reaches Prometheus via its server-side data source proxy; browser clients use Grafana's existing private HTTPS route.
 
 | Component | Location and wiring |
 | --- | --- |
 | Prometheus | `observability/lab-prometheus`, Service port 80; Collector writes to `http://lab-prometheus.observability.svc/api/v1/write`. |
 | Collector | `observability/otel-collector`, OTLP HTTP `http://otel-collector.observability.svc:4318` or OTLP gRPC `otel-collector.observability.svc:4317`. Only the metrics pipeline is configured. |
 | Heartbeat | `lab-probes/otel-heartbeat`, a single-pod Deployment emitting every 15 seconds by default. |
-| Host metrics | The Collector's `host_metrics` receiver reads the node's `/proc`, `/sys` and mounts through a read-only hostPath at `/hostfs` every 30 seconds. Series carry `job="lab-host"` and `instance="<node name>"`. |
+| Host metrics | `observability/otel-host-agent` DaemonSet. It reads the node through a read-only `/hostfs` hostPath and the host network namespace every 30 seconds, opens no ports, and sends OTLP to the Collector. Series carry `job="lab-host"` and `instance="<node name>"`. |
 | Grafana | Data source UID `lab-prometheus`. Dashboards **Lab / Lab OTLP Heartbeat** (UID `lab-otel-heartbeat`, `/d/lab-otel-heartbeat/lab-otlp-heartbeat`) and **Lab / Lab Host Metrics** (UID `lab-host-metrics`, `/d/lab-host-metrics/lab-host-metrics`) on the Grafana HTTPS host. |
 
 The Go server emits `lab.heartbeat=1` on startup and at each configured interval.
@@ -52,13 +52,31 @@ running `platform/observability/verify.sh` for fresh test data.
 
 ## Host metrics
 
-The shared Collector also collects host metrics, so no node_exporter or
-second agent runs. The `metrics/host` pipeline runs `host_metrics` →
-`memory_limiter` → `resource/host` → `transform/host` → `batch` → remote write.
-`resource/host` sets `service.name=lab-host` and `service.instance.id` from
-the downward-API `NODE_NAME`. Prometheus turns these into `job="lab-host"`
-and `instance="<node>"`. `transform/host` strips the `/hostfs` prefix from
+Host metrics come from a dedicated per-node agent, kept separate from the
+shared Collector:
+
+```
+otel-host-agent (DaemonSet, hostNetwork, /hostfs, no listening ports)
+  └─ OTLP gRPC ─▶ otel-collector Service (pod network, NetworkPolicy)
+                    └─ remote write ─▶ lab-prometheus ─▶ Grafana
+```
+
+[`host-agent.yaml`](host-agent.yaml) runs the contrib Collector as a
+DaemonSet. Its pipeline is `host_metrics` → `memory_limiter` → `resource/host`
+→ `transform/host` → `batch` → `otlp_grpc` to
+`otel-collector.observability.svc:4317`. `resource/host` sets
+`service.name=lab-host` and `service.instance.id` from the downward-API
+`NODE_NAME`, which Prometheus turns into `job="lab-host"` and
+`instance="<node>"`. `transform/host` strips the `/hostfs` prefix from
 filesystem device labels.
+
+The agent needs `hostNetwork`. Without it, `/hostfs/proc/net` resolves
+through `self` to the pod's network namespace and the network scraper
+reports the pod's `eth0`. It **binds no ports**: there are no receivers that
+listen, no health_check extension, and internal telemetry is set to
+`level: none`, so nothing opens on host addresses. It runs as UID 10001 with
+a read-only root filesystem, no capabilities, and the host `/` mounted
+read-only. It tolerates every taint, so it runs on every node.
 
 | Scraper | Prometheus metrics |
 | --- | --- |
@@ -69,46 +87,44 @@ filesystem device labels.
 | filesystem | `system_filesystem_{usage_bytes,utilization_ratio,inodes_usage}{device,mountpoint,type}` for ext4, xfs, btrfs and vfat. Kubelet, k3s, /run and /snap mounts are excluded. |
 | paging | `system_paging_{usage_bytes,operations_total,faults_total}` |
 | system | `system_uptime_seconds` |
-| network | `system_network_{io_bytes,packets,errors,dropped}_total{device,direction}`, `system_network_connections{protocol,state}` |
+| network | `system_network_{io_bytes,packets,errors,dropped}_total{device,direction}` and `system_network_connections{protocol,state}`. `lo`, `veth*`, `flannel.*` and `docker0` are excluded. |
 
-That is about 100 active series per host. The process scraper stays off
-because per-process series are the expensive part. Measured on nickstradlab
-on 2026-12-03 after the change, the Collector cgroup used about 45 MB and
-about 0.2% CPU. Process RSS reads about 210 MB, but most of that is the
-memory-mapped contrib binary, which is file-backed and reclaimable.
+That is about 100 series per node. The process scraper stays off. Measured
+on nickstradlab on 2026-12-03, the agent's cgroup used about 44 MB and the
+shared Collector about 41 MB, each at about 0.2% CPU.
 
-Host network metrics **are collected** because the Collector runs with
-`hostNetwork: true` (since 2026-12-03). Without it, `/hostfs/proc/net`
-resolves through `self` to the pod's network namespace, so the scraper would
-report the pod's `eth0`. Interfaces `lo`, `veth*`, `flannel.*` and
-`docker0` are excluded. `enp2s0`, `tailscale0` and `cni0` remain.
-`system_network_connections{protocol,state}` reflects the host.
-
-**Network exposure.** With `hostNetwork`, every listener binds to
-`${env:POD_IP}`, which is the node InternalIP, instead of `0.0.0.0`. On
-nickstradlab that is the tailnet address `100.70.66.48`, pinned by `node-ip`
-in [the k3s config](../../infra/k3s/config.yaml). OTLP gRPC 4317, OTLP HTTP
-4318 and health 13133 are therefore reachable, **unauthenticated**, from
-tailnet peers. They are not reachable from the LAN (`192.168.1.245`). The
-Collector's own telemetry listens on `127.0.0.1:8888`. Kubernetes
-NetworkPolicy does not apply to hostNetwork pods, so the old
-`otel-metrics-ingress` policy was removed. In-cluster clients still use the
-`otel-collector` Service, whose endpoint is now the node IP. Rollouts stay
-`Recreate`, because two pods cannot hold the same host ports.
-
-The pod still runs as non-root UID 10001 with all capabilities dropped. The
-host root is mounted read-only with `HostToContainer` propagation. On a
-multi-node cluster, the single Deployment covers only the node it is
-scheduled on. Move the `host_metrics` receiver to a DaemonSet that forwards
-OTLP to this Collector at that point.
+The shared Collector stays on the pod network with ClusterIP, `0.0.0.0`
+binds and the `otel-metrics-ingress` NetworkPolicy. A 2026-12-03
+intermediate step ran host metrics inside it with `hostNetwork`. That exposed
+unauthenticated OTLP on the node IP and bypassed the NetworkPolicy, and it
+was replaced by this split the same day.
 
 ```bash
+platform/observability/apply.sh host-agent   # apply or update the agent only
 platform/observability/verify-host.sh
 ```
 
-The verifier queries Prometheus from the Grafana pod. It fails unless the
-uptime, CPU, memory, filesystem, disk and network metric families for
-`job="lab-host"` are all fresh.
+The verifier checks four things. The DaemonSet is rolled out. Six core
+`job="lab-host"` metric families are fresh, queried from the Grafana pod.
+The shared Collector is not hostNetwork and its NetworkPolicy exists. When
+run on a node, no OTel port (4317, 4318, 13133, 8888, 55679, 1777) listens
+in the host network namespace.
+
+## Applying parts without the heartbeat
+
+`deploy.sh` does everything and starts the heartbeat. To change one part:
+
+```bash
+platform/observability/apply.sh collector    # shared Collector
+platform/observability/apply.sh host-agent   # host metrics DaemonSet
+platform/observability/apply.sh grafana      # data source and dashboards
+```
+
+`apply.sh grafana` builds the `lab-observability` ConfigMap from
+`grafana/datasource.yaml`, `grafana/provider.yaml` and the listed dashboard
+JSON files. Every dashboard must also be mounted in
+`grafana/deployment-patch.yaml`. To list what Grafana actually loaded
+without API credentials, run `platform/grafana/provisioned-dashboards.sh`.
 
 ## Instrument your own loads
 

@@ -1,0 +1,314 @@
+{
+  "uid": "lab-experiment-detail",
+  "title": "Lab / Experiment Detail & Soak",
+  "tags": [
+    "labexp"
+  ],
+  "schemaVersion": 39,
+  "refresh": "30s",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "repo",
+        "label": "Repo",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "lab-prometheus"
+        },
+        "query": {
+          "query": "label_values(labexp_experiment_last_run_timestamp_seconds, repo)",
+          "refId": "repo"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "experiment",
+        "label": "Experiment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "lab-prometheus"
+        },
+        "query": {
+          "query": "label_values(labexp_experiment_last_run_timestamp_seconds{repo=~\"${repo:regex}\"}, experiment)",
+          "refId": "experiment"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Run duration",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le, repo, experiment) (rate(labexp_run_duration_seconds_bucket{repo=~\"${repo:regex}\",experiment=~\"${experiment:regex}\"}[$__rate_interval])))",
+          "legendFormat": "P50 {{repo}} / {{experiment}}",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le, repo, experiment) (rate(labexp_run_duration_seconds_bucket{repo=~\"${repo:regex}\",experiment=~\"${experiment:regex}\"}[$__rate_interval])))",
+          "legendFormat": "P95 {{repo}} / {{experiment}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Latest peak RSS",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "labexp_run_peak_memory_bytes{repo=~\"${repo:regex}\",experiment=~\"${experiment:regex}\"}",
+          "legendFormat": "{{repo}} / {{experiment}} / {{kind}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Seed throughput",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (repo, experiment, outcome) (rate(labexp_seeds_executed_total{repo=~\"${repo:regex}\",experiment=~\"${experiment:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{repo}} / {{experiment}} / {{outcome}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Run outcomes per minute",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "60 * sum by (repo, experiment, outcome) (rate(labexp_runs_total{repo=~\"${repo:regex}\",experiment=~\"${experiment:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{repo}} / {{experiment}} / {{outcome}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Experiment CPU",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (repo, experiment) (rate(labexp_run_cpu_seconds_total{repo=~\"${repo:regex}\",experiment=~\"${experiment:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{repo}} / {{experiment}} (cores)",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Host CPU, memory, and root filesystem used",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - sum(rate(system_cpu_time_seconds_total{job=\"lab-host\",state=\"idle\"}[$__rate_interval])) / sum(rate(system_cpu_time_seconds_total{job=\"lab-host\"}[$__rate_interval]))",
+          "legendFormat": "CPU",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "max(system_memory_utilization_ratio{job=\"lab-host\",state=\"used\"})",
+          "legendFormat": "Memory",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "max(system_filesystem_utilization_ratio{job=\"lab-host\",mountpoint=\"/\"})",
+          "legendFormat": "Root filesystem",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "Seed cursor",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "labexp_experiment_seed_cursor{repo=~\"${repo:regex}\",experiment=~\"${experiment:regex}\"}",
+          "legendFormat": "{{repo}} / {{experiment}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Time since last completed run",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - labexp_experiment_last_run_timestamp_seconds{repo=~\"${repo:regex}\",experiment=~\"${experiment:regex}\"}",
+          "legendFormat": "{{repo}} / {{experiment}} / {{kind}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      }
+    }
+  ]
+}

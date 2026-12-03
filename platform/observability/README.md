@@ -126,6 +126,23 @@ JSON files. Every dashboard must also be mounted in
 `grafana/deployment-patch.yaml`. To list what Grafana actually loaded
 without API credentials, run `platform/grafana/provisioned-dashboards.sh`.
 
+## Lab experiment dashboards
+
+The Lab folder contains **Lab / Experiments Overview** and
+**Lab / Experiment Detail & Soak**. The overview tracks scheduler activity
+and experiment status. Use the Repo and Experiment filters on the detail
+dashboard to compare run latency, memory, and seed throughput with host
+utilization. Scheduler panels populate when the daemon exports metrics.
+
+To verify that a completed experiment reached Prometheus from Grafana's
+network, query the latest run timestamp for its repo and experiment:
+
+```bash
+K3S_CONFIG_FILE=/dev/null KUBECONFIG="$HOME/.kube/lab-platform.yaml" \
+  k3s kubectl -n grafana exec deployment/grafana -- wget -qO- \
+  'http://lab-prometheus.observability.svc/api/v1/query?query=labexp_experiment_last_run_timestamp_seconds'
+```
+
 ## Instrument your own loads
 
 Use the same in-cluster Collector endpoint for your application's OTLP exporter. For OTLP/HTTP set `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.observability.svc:4318` and `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`. Use a stable service name and bounded metric label values. Keep request IDs, pod UIDs, and per-run UUIDs out of metric labels. For short batch loads, flush the SDK before the process exits. Use cumulative counters and histograms with the current remote-write pipeline. Check the actual metric names and labels in Grafana Explore before adding dashboard queries.

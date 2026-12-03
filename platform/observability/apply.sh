@@ -28,7 +28,7 @@ host_agent() {
 }
 
 grafana_dashboards() {
-  local files=(datasource.yaml provider.yaml heartbeat.json host.json artifact-backup.json) args=() f
+  local files=(datasource.yaml provider.yaml heartbeat.json host.json artifact-backup.json lab-experiments-overview.json lab-experiment-detail.json) args=() f
   for f in "${files[@]}"; do args+=(--from-file="$base/grafana/$f"); done
   "${grafana[@]}" create configmap lab-observability "${args[@]}" --dry-run=client -o yaml |
     "${grafana[@]}" apply -f -

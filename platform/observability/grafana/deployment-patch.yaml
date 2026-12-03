@@ -34,3 +34,7 @@ spec:
                 path: dashboards/host.json
               - key: artifact-backup.json
                 path: dashboards/artifact-backup.json
+              - key: lab-experiments-overview.json
+                path: dashboards/lab-experiments-overview.json
+              - key: lab-experiment-detail.json
+                path: dashboards/lab-experiment-detail.json

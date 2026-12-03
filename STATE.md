@@ -1,5 +1,24 @@
 # Home Lab Platform — current state
 
+## labexp continuous operation plan, 2026-12-03 — awaiting Nick's approval
+
+The [continuous, hands-off operation plan](docs/labexp-continuous-operation-plan.md)
+is proposed (Opus, self-reviewed). It is a plan only. No campaigns were
+created, and manifests, units and target repos are unchanged. Live checks
+found the daemon healthy and the queue empty after 4 passing runs. The
+labexp adversarial suite passed under `-race`, and nothing alerts on
+failures. The labexp board (`~/AI/shared_state/labexp/BOARD.md`) is stale.
+
+A probe against a throwaway store showed three gaps:
+- One bug gets a different fingerprint at each seed.
+- Replay doesn't detect a dirty or moved checkout.
+- Only the first failing seed is kept.
+
+Stage 0 fixes these and adds a dedicated `origin/main` checkout, GC and
+cleanup timers, and a triage inbox that Twin relays. Then
+`object-store/dst-e1-put-get` goes continuous for 100k seeds. The plan ends
+with six decisions, D1–D6. Nothing starts until Nick replies.
+
 ## Experiment runner, 2026-12-03
 
 Two local object-store E1 sweeps covered requested seeds 43–46. Each also ran

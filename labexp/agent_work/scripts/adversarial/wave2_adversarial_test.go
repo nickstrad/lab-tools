@@ -975,7 +975,11 @@ func TestAdversarialW2TelemetryNastyFaults(t *testing.T) {
 
 		// RecordRun must reject high-cardinality/oversized/malformed fields.
 		badRecs := []telemetry.RunRecord{
-			func() telemetry.RunRecord { r := validTelemetryRunRecord(); r.Repo = strings.Repeat("x", telemetry.MaxAttrValueLen+1); return r }(),
+			func() telemetry.RunRecord {
+				r := validTelemetryRunRecord()
+				r.Repo = strings.Repeat("x", telemetry.MaxAttrValueLen+1)
+				return r
+			}(),
 			func() telemetry.RunRecord { r := validTelemetryRunRecord(); r.Experiment = "exp\nrun_id=999"; return r }(),
 			func() telemetry.RunRecord { r := validTelemetryRunRecord(); r.Status = domain.RunRunning; return r }(),
 			func() telemetry.RunRecord { r := validTelemetryRunRecord(); r.CPUSeconds = math.NaN(); return r }(),
@@ -1391,7 +1395,7 @@ func TestAdversarialW2LocalRunnerHostileChild(t *testing.T) {
 		req := makeLocalRequest(4, repoDir, artDir, domain.CommandSpec{
 			Argv: w2HelperArgv("plant-export-symlinks"),
 			Env: map[string]string{
-				w2HelperEnv:        "1",
+				w2HelperEnv:         "1",
 				"W2_OUTSIDE_SECRET": outsideSecret,
 				"W2_OUTSIDE_DIR":    outsideDir,
 			},

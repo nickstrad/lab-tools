@@ -159,8 +159,8 @@ func TestAdversarialW1SQLiteConcurrencyStorm(t *testing.T) {
 		unexpectedErr sync.Mutex
 		errs          []string
 
-		cursorMu      sync.Mutex
-		cursorRanges  []domain.SeedRange
+		cursorMu     sync.Mutex
+		cursorRanges []domain.SeedRange
 
 		leaseMu       sync.Mutex
 		contestedWins = make(map[int64][]string, numContested)

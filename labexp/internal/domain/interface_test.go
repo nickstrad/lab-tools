@@ -14,7 +14,13 @@ func TestCapabilityRegistry(t *testing.T) {
 	if len(caps) != 17 {
 		t.Fatalf("registry has %d capabilities, want 17", len(caps))
 	}
-	reserved := map[Capability]bool{CapAssertions: true, CapConfigKnobs: true, CapBench: true, CapDeterminismCheck: true, CapStopFile: true}
+	// Statuses must match labexp/INTERFACE.md section 9.
+	wantStatus := map[Capability]CapabilityStatus{
+		CapAssertions:       CapabilityDeclared,
+		CapConfigKnobs:      CapabilityDeclared,
+		CapBench:            CapabilityReserved,
+		CapDeterminismCheck: CapabilityReserved,
+	}
 	seen := map[Capability]bool{}
 	for _, c := range caps {
 		if c.Name == "" || seen[c.Name] {
@@ -28,8 +34,8 @@ func TestCapabilityRegistry(t *testing.T) {
 			t.Errorf("capability %q has invalid status %q", c.Name, c.Status)
 		}
 		want := CapabilitySupported
-		if reserved[c.Name] {
-			want = CapabilityReserved
+		if w, ok := wantStatus[c.Name]; ok {
+			want = w
 		}
 		if c.Status != want {
 			t.Errorf("capability %q status = %q, want %q", c.Name, c.Status, want)

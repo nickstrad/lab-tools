@@ -16,11 +16,17 @@ repo opts in by declaring it.
   the repo contract.
 - **Approval:** nothing here changes the live daemon. Running items in the
   rotation waits for Nick's approval of that plan.
+- **Compatibility:** the `interface` block needs a labexp built from
+  lab-tools main at or after this change. The binary installed in
+  `~/.local/bin` at 2026-12-03 17:15 rejects it ("field interface not
+  found"), so reinstall before applying these manifests. The running daemon
+  is unaffected until it is restarted.
 
 **Status labels in this document:**
 - **supported:** labexp does it today.
 - **declared:** labexp parses, validates and records the declaration, but
-  doesn't act on it yet.
+  doesn't act on it yet. This matches `CapabilityDeclared` in
+  `internal/domain/capability.go`.
 - **reserved:** specified here, with its build item named, but nothing
   enforces it yet.
 
@@ -423,7 +429,7 @@ interface:
 | `soak` | supported | A self-stopping long run (§4.8). | Duration-mode scheduling. `exclusive` for cluster soaks. | B8 (local stop file) |
 | `summary-json` | supported | `$LABEXP_SUMMARY_PATH` JSON (§4.6). | Counts, fingerprint, replay and metrics recorded. | — |
 | `scenario` | supported | Container images for SUT, load and canary drivers; a scenario block. | Private namespace, timed faults, PromQL and canary assertions, teardown. | images for both repos (c05/c06, Nick) |
-| `stop-file` | reserved for local | Watch `LABEXP_STOP_FILE` and flush (§4.8). | Cooperative shutdown. Live today for scenario drivers. | B8 |
+| `stop-file` | supported (`k8s-scenario` only) | Watch `LABEXP_STOP_FILE` and flush (§4.8). | Cooperative shutdown of timed scenario drivers, verified live. | B8 (local items) |
 | `bench` | reserved | An assertions-off item with metrics in the summary. | Metric history and regression thresholds. | plan Stage 3 |
 | `assertions` | declared | The §5 declaration. | Today: recorded in every run's `manifest.json`. B4: applied and recorded per run. | B4 |
 | `config-knobs` | declared | The §6 declaration over existing env vars or flags. | Today: validated and recorded. B6: sampled, recorded, replayed. | B6 |

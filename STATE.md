@@ -31,6 +31,21 @@ Code facts:
 
 The build list is B1–B10. The plan ends with seven decisions for Nick.
 
+**Repo interface v1 landed** with the plan, at Nick's direction (amendment
+brief, 2026-12-03). [`labexp/INTERFACE.md`](labexp/INTERFACE.md) is the
+canonical contract, extracted from object-store and mini-gateway. It has:
+- a versioned capability registry (supported, declared or reserved),
+- conformance levels L0–L2,
+- the repo-tweak items OS-* and MG-*.
+
+labexp now parses, validates and records an optional per-item `interface:`
+block. Runtime behaviour is unchanged. Fable reviewed it: PASS-WITH-NITS, all
+fixed.
+
+The template and both example manifests declare their interface. Apply them
+only with a labexp built from this main: the 17:15 binary in `~/.local/bin`
+rejects the block. The live daemon and its registry were not changed.
+
 ## Experiment runner, 2026-12-03
 
 Two local object-store E1 sweeps covered requested seeds 43–46. Each also ran

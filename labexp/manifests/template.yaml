@@ -1,20 +1,111 @@
-apiVersion: labexp/v1
+# labexp manifest template — copy to manifests/<repo>.yaml (later: <repo>/.labexp.yaml, plan B1)
+# and fill it in. Every field is defined in labexp/INTERFACE.md; the "§" notes point
+# at the section each field implements. Unknown fields are rejected (strict parsing).
+apiVersion: labexp/v1                         # §3: manifest format version
 repo:
-  slug: example-repo
-  localPath: /home/nick/Software/example-repo
-  defaultRef: main
+  slug: example-repo                          # §3.1: stable id; history hangs off it — never rename
+  localPath: /home/nick/Software/example-repo # §3.1: the checkout labexp runs in (use a dedicated
+                                              #   <repo>-labexp detached checkout once plan B7 lands)
+  defaultRef: main                            # §3.1: branch that checkout tracks (recorded; enforced by B7)
 experiments:
-  - slug: go-short
-    kind: script
-    backend: local
-    seedMode: none
+  # ---------------------------------------------------------------------------------
+  # L0 "runnable" (§2): one command + parser + exit codes. The smallest conforming item.
+  # ---------------------------------------------------------------------------------
+  - slug: go-short                            # §3.2: registry key is <repo>/<slug>
+    kind: script                              # §3.2: report label only
+    backend: local                            # §3.2: local | k8s | k8s-scenario
+    seedMode: none                            # §3.2/§4.1: none | loop | range | duration
     command:
-      argv: ["go", "test", "-short", "-count=1", "-p=1", "-json", "./..."]
+      # §4.7: give go test a -timeout below resources.timeoutSec so a hang dumps stacks.
+      argv: ["go", "test", "-short", "-count=1", "-p=1", "-timeout=4m", "-json", "./..."]
       env:
+        GOMAXPROCS: "1"
+      parser: go-test-json                    # §4.6: go-test-json | go-fuzz | custom-json | csv-assert | exit-code
+    resources:                                # §3.2: scheduler estimate + hard limits
+      estCpuMillis: 1000
+      estMemoryMb: 512
+      maxMemoryMb: 1536                       # enforced under the daemon's --systemd-cgroups
+      timeoutSec: 300
+    interface:                                # §1/§9: the contract this item meets
+      version: 1
+      capabilities: [run]
+
+  # ---------------------------------------------------------------------------------
+  # L2 "regression-grade" seeded DST item (§2), shaped like object-store E1 /
+  # mini-gateway scenarios using an internal/sim/simtest-style helper.
+  # ---------------------------------------------------------------------------------
+  - slug: dst-scenario
+    kind: dst
+    backend: local
+    seedMode: range                           # §4.1: one process per chunk of consecutive seeds
+    defaultChunkSize: 1                       # §3.2: labexp adapts chunk size toward targetDurationSec
+    minChunkSize: 1
+    maxChunkSize: 50
+    targetDurationSec: 240
+    command:
+      argv: ["go", "test", "./test/e2e", "-run=^TestScenario$", "-count=1", "-p=1", "-timeout=10m", "-json"]
+      env:
+        DST_SEED_BASE: "{{.SeedBase}}"        # §4.1: first seed of the chunk
+        DST_SEEDS: "{{.SeedCount}}"           # §4.1: seeds in the chunk (pinned seeds run first, §4.3)
+        DST_ARTIFACTS: "{{.ArtifactDir}}/eventlogs" # §4.5: failing seed's event log lands in the bundle
         GOMAXPROCS: "1"
       parser: go-test-json
     resources:
       estCpuMillis: 1000
       estMemoryMb: 512
       maxMemoryMb: 1536
-      timeoutSec: 300
+      timeoutSec: 900
+    interface:
+      version: 1
+      capabilities:
+        - run                                 # §9
+        - seeded-sweep                        # §4.1: needs seedMode range|loop
+        - replay-line                         # §4.2: prints "REPLAY: go test <pkg> -run '<re>' -seed=N -count=1"
+        - pinned-seeds                        # §4.3: <pkg>/testdata/seeds.txt + "PIN:" lines
+        - determinism-check                   # §4.4: each seed run twice, digests compared (reserved)
+        - artifacts-dir                       # §4.5: writes diagnostics under {{.ArtifactDir}}
+        - assertions                          # §5
+      assertions:
+        mode: always                          # §5: always | env | tag | flag | none
+        # env:  {on: {MY_ASSERT: "1"}, off: {MY_ASSERT: "0"}}
+        # tag:  {on: "", off: "noassert"}
+        # flag: {on: ["-assert"], off: []}
+      # config-knobs (§6) — declared and validated today, sampled by plan B6. Add
+      # "config-knobs" to capabilities when you uncomment. Do not reference {{.Knob.*}}
+      # in argv/env until B6 lands (template validation rejects unknown placeholders).
+      # knobs:
+      #   - name: regions
+      #     values: ["3", "5"]
+      #   - name: faultRate
+      #     range: {min: 0.0, max: 0.2, step: 0.05}
+
+  # ---------------------------------------------------------------------------------
+  # More shapes (uncomment and adapt):
+  #
+  # Go native fuzz target (§4.5, §9 fuzz + corpus-export): one target per item, time-boxed.
+  # - slug: fuzz-parser
+  #   kind: fuzz
+  #   backend: local
+  #   seedMode: duration
+  #   targetDurationSec: 600                  # time box per turn
+  #   command:
+  #     argv: ["go", "test", "./internal/parser", "-run=^$", "-fuzz=^FuzzParse$", "-fuzztime={{.Duration}}", "-fuzzminimizetime=5s", "-parallel=1"]
+  #     env: {GOMAXPROCS: "1"}
+  #     parser: go-fuzz
+  #     writableWorkspace: true               # fuzzing writes testdata/fuzz: run in a copy
+  #     exportPaths: ["internal/parser/testdata/fuzz"]
+  #   resources: {estCpuMillis: 1000, estMemoryMb: 768, maxMemoryMb: 1536, timeoutSec: 900}
+  #   interface: {version: 1, capabilities: [run, fuzz, corpus-export, artifacts-dir]}
+  #
+  # Shell harness reporting a JSON summary (§4.6 custom-json): the script writes
+  # $LABEXP_SUMMARY_PATH and exits 0 green / 1 failed / 2 setup error (§4.7).
+  # - slug: sweep-script
+  #   kind: dst
+  #   backend: local
+  #   seedMode: range
+  #   command:
+  #     argv: ["scripts/sweep.sh"]
+  #     env: {SWEEP_SEED_BASE: "{{.SeedBase}}", SWEEP_SEEDS: "{{.SeedCount}}", RUN_DIR: "{{.ArtifactDir}}"}
+  #     parser: custom-json
+  #   resources: {estCpuMillis: 1000, estMemoryMb: 512, maxMemoryMb: 1536, timeoutSec: 3600}
+  #   interface: {version: 1, capabilities: [run, seeded-sweep, replay-line, summary-json, artifacts-dir]}

@@ -25,6 +25,11 @@ labexp run --seed 42 object-store/erasure-roundtrip
 labexp runs list --json
 ```
 
+The contract a repository follows to have its tests and harnesses run is
+[INTERFACE.md](INTERFACE.md). It covers manifest fields, seeds and `REPLAY:`
+lines, assertions, config knobs and the capability registry. Start a new
+repo from the annotated `manifests/template.yaml`.
+
 Adjust the repository paths in the starter manifests before importing them if
 your checkouts live elsewhere. The object-store manifest contains a seeded
 erasure property test and an E1 deterministic seed sweep. The mini-gateway

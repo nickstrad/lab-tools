@@ -23,7 +23,7 @@ repos.
 ## The machine in one paragraph
 
 You list a repo's runnable tests and harnesses in a manifest that follows
-the [repo convention](#3-the-repo-convention-v1). labexp discovers every
+the [repo interface](../labexp/INTERFACE.md). labexp discovers every
 manifest and keeps a **registry** of enabled items. The daemon cycles that
 registry on its own, round-robin by default or shuffled per cycle on
 request, and loops forever.
@@ -58,7 +58,7 @@ bounds and assertions default.
 | 4 | **Assertions on where configurable** | The spec has **no assertions field**, and runs don't record one. In the repos:<ul><li>object-store and mini-gateway assertions are **always on**, with no off switch. Simulator invariants (`checkInvariants`, `internal/sim/sim.go:372`) and harness checks run unconditionally.</li><li>Only object-store's vendored `kb/` module has a switch: the `noassert` build tag.</li><li>labexp's own `domain.Assert` always panics.</li></ul>`GO-CODING-APPROACH.md:225-233` asks for assertions enabled in all unit, property, fuzz and DST runs. | **New** (B4): declare the mode, enforce "on", record it. |
 | 5 | **Everything saved for later analysis** | Every run, pass or fail, writes a `runs` row, `run_resources`, `run.finished` and profile events, and `<artifacts>/<repo>/<exp>/<id>/` containing `manifest.json` (spec, rendered argv, commit, toolchain, seeds), `result.json`, `stdout.log`, `stderr.log` and `artifacts/`. Replay inputs are snapshotted in `runs.replay_inputs`. | **Confirmed.** Completeness gaps are listed in §5. |
 | 6 | **Randomized config over time** | Template variables are only `{{.Seed}}`, `{{.SeedBase}}`, `{{.SeedCount}}`, `{{.Duration}}`, `{{.ArtifactDir}}` and `{{.WorkDir}}` (`internal/config/template.go:24-30`). There is **no knob declaration, sampling or recording**. | **New** (B6). |
-| 7 | **Repo convention written down** | Only `manifests/template.yaml` and the README paragraph exist. | **New:** §3 is the convention. B9 makes it stampable. |
+| 7 | **Repo convention written down** | Only `manifests/template.yaml` and the README paragraph exist. | **Landed:** [`labexp/INTERFACE.md`](../labexp/INTERFACE.md) (§3) is the canonical contract. B9 adds lint tooling. |
 
 ---
 
@@ -109,102 +109,30 @@ fingerprint**. A SIGKILL that labexp didn't send is labelled `oom_killed`
 
 ---
 
-## 3. The repo convention (v1)
+## 3. The repo interface (canonical: [`labexp/INTERFACE.md`](../labexp/INTERFACE.md))
 
-**Point any repo here.** If a repo follows these rules, its tests join the
-rotation and every run is saved in a form that can be analyzed later.
+The repo contract is defined in **one place**:
+[`labexp/INTERFACE.md`](../labexp/INTERFACE.md), interface v1. It was
+extracted from what object-store and mini-gateway already do. Point any new
+repo at it. It covers:
 
-### 3.1 Where the manifest lives
+- the manifest contract and what labexp guarantees in return;
+- the harness contract: seeds, `REPLAY:`/`PIN:` lines, determinism, pinned
+  seeds and shrink-and-pin, artifacts, parsers and `$LABEXP_SUMMARY_PATH`,
+  exit codes 0/1/2, timeouts and crash output, `LABEXP_STOP_FILE`;
+- assertions and config-knob declarations;
+- a **versioned capability registry**, with each capability marked
+  supported, declared or reserved;
+- conformance levels L0–L2;
+- validation;
+- the repo-tweak items (OS-*, MG-*) each repo can adopt later.
 
-- **Preferred:** `.labexp.yaml` at the repo root, versioned with the code it
-  tests (B1 implements discovery). Until B1 lands, use
-  `lab-tools/labexp/manifests/<repo>.yaml`.
-- **Shape:** `apiVersion: labexp/v1`, then `repo: {slug, localPath,
-  defaultRef}`, then `experiments:`. The registry key is
-  `<repo-slug>/<experiment-slug>`. Never rename a slug, because history
-  hangs off it.
-- **`localPath`:** labexp's dedicated checkout (§6.1), not your working
-  checkout.
+Copy-and-fill template: [`labexp/manifests/template.yaml`](../labexp/manifests/template.yaml).
+Worked examples: `labexp/manifests/{object-store,mini-gateway}.yaml`.
 
-### 3.2 One registered item
-
-```yaml
-  - slug: dst-e1-put-get              # stable id
-    kind: dst                         # dst|property|fuzz|race|soak|bench|script|release-it (a label for reports)
-    backend: local                    # local | k8s | k8s-scenario
-    seedMode: range                   # range | loop | duration | none   (see 3.3)
-    defaultChunkSize: 1
-    minChunkSize: 1
-    maxChunkSize: 50
-    targetDurationSec: 240        # adaptive chunk sizing aims at this
-    command:
-      argv: [go, test, ./test/e2e, "-run=^TestE1MultiRegionPutGetS$", -count=1, -p=1, -parallel=1, -timeout=10m, -json]
-      env: {E2E_FULL_SEEDS: "1", DST_SEED_BASE: "{{.SeedBase}}", DST_SEEDS: "{{.SeedCount}}",
-            DST_ARTIFACTS: "{{.ArtifactDir}}/eventlogs", GOMAXPROCS: "1"}
-      parser: go-test-json            # or custom-json, go-fuzz, csv-assert, exit-code
-    resources: {estCpuMillis: 1000, estMemoryMb: 512, maxMemoryMb: 1536, timeoutSec: 900}
-    rotation:                         # NEW (B3/B5): the item's queue policy
-      enabled: true                   # replaces continuous.enabled; joins the cycle
-      weight: 1                       # turns per cycle (default 1)
-      minIntervalSec: 0               # pacing; seedless deterministic items use "perCommit: true" instead
-    assertions:                       # NEW (B4)
-      mode: always                    # always | env | tag | flag | none
-      # env:  {on: {MY_ASSERT: "1"}, off: {MY_ASSERT: "0"}}
-      # tag:  {on: "", off: "noassert"}          -> labexp adds -tags
-      # flag: {on: ["-assert"], off: []}
-    knobs:                            # NEW (B6): sampled per run, recorded, replayed exactly
-      - {name: regions, values: [3, 5]}
-      - {name: faultRate, range: [0.0, 0.2], step: 0.05}
-      # used in argv/env as {{.Knob.regions}}
-```
-
-### 3.3 The harness side of the contract
-
-1. **Seed discipline.**
-   - Every source of randomness comes from the seed labexp passes, through
-     `{{.Seed}}` or the `{{.SeedBase}}`/`{{.SeedCount}}` pair.
-   - No ambient `time.Now()` or `rand` seeding in test logic.
-   - Pinned regression seeds live in `<pkg>/testdata/seeds.txt` and **always
-     run** before the swept range. Both repos' `internal/sim/simtest` already
-     does this.
-2. **Failure lines.** On failure, print one line per failing seed:
-   - `REPLAY: <exact command for that one seed>`
-   - `PIN: echo '<seed> <Test>' >> <pkg>/testdata/seeds.txt`
-
-   `simtest.Report` already does this. labexp parses both (B2).
-3. **Result output.** Use `go test -json` (`parser: go-test-json`). A
-   non-Go harness writes `$LABEXP_SUMMARY_PATH` as
-   `{passed, failed, skipped, metrics, replay_cmd}` (`custom-json`).
-4. **Crash visibility.** Put a `-timeout` in argv that is shorter than
-   `timeoutSec`, so Go dumps stacks before labexp kills the process. Never
-   swallow panics.
-5. **Assertions.** Assertions are on by default, and any off switch is
-   declared in `assertions:`. If a repo has an assertions-off performance
-   mode, it is a **separate registered item** with `mode: none` and
-   `kind: bench`, never a hand-flipped toggle.
-6. **Knobs.** Expose tunable parameters as flags or env vars. Declare their
-   legal values or ranges in `knobs:`, and keep every declared combination
-   valid. A knob value must never change the meaning of the seed.
-7. **Artifacts.**
-   - Write diagnostic files under `{{.ArtifactDir}}`, such as event logs,
-     shrunk cases and ledgers.
-   - Fuzz items use `writableWorkspace: true` and
-     `exportPaths: [<pkg>/testdata/fuzz]`, so crashers land in the bundle
-     and not in the checkout.
-   - Keep artifacts small on a pass. Write the big ones only on failure, as
-     `DST_ARTIFACTS` does.
-8. **Hermetic.** Items must not:
-   - need a shell, network, Docker or sudo unless declared (`backend: k8s*`
-     for cluster work),
-   - write outside the workspace and artifact dir,
-   - depend on another item having run.
-
-B9 makes this convention stampable from lab-tools, in the same way as the
-`shared_state/` and `agent_work/` templates: `labexp/convention/README.md`,
-a `.labexp.yaml` template, a minimal Go `simtest`-style seed helper, and a
-`labexp lint <manifest>` check.
-
----
+The only per-item field this plan adds beyond the interface is the
+queue-policy block `rotation: {enabled, weight, minIntervalSec, perCommit}`
+(B3). It joins INTERFACE.md when B3 lands.
 
 ## 4. Queue policy (what Nick approves once)
 
@@ -391,12 +319,12 @@ item to Astra/Sol, which built labexp.
 | **B1** | **Registry discovery.** `labexp registry sync` reads `labexp/manifests/*.yaml` and each registered repo's `.labexp.yaml` (at the labexp checkout's head). Changed items are upserted and removed items disabled, never deleted. It runs from the sync timer. Adds `labexp lint`. | new | M | 1 |
 | **B2** | **Fingerprint and seed capture.** Normalize seeds, `PIN:`/`REPLAY:` lines and `-seed=`/`-rapid.seed=`. Classify `panic`/`crash`/`exit`/`timeout` with top frames. Parse **every** failing seed into `failed_seeds`. Write `REPRO.md`. Add a `fingerprint_notes` table and CLI. | G1, G3 | M | 1 |
 | **B3** | **Explicit cycle scheduler.** A `rotation:` spec with cycle list, weight, round-robin or recorded-seed shuffle, `perCommit`/`minIntervalSec` for seedless items, a cycle counter and events. Reuses refill and the FFD packer. Campaigns become optional. | G9 | M | 1 |
-| **B4** | **Assertions.** An `assertions:` spec (`always\|env\|tag\|flag\|none`). The daemon applies "on". `runs.assertions_on` is recorded. `lint` warns when an item has no declaration. | new | S | 1 |
+| **B4** | **Assertions enforcement.** The `interface.assertions` declaration (`always\|env\|tag\|flag\|none`) is already parsed, validated and recorded (INTERFACE.md §5). What remains: the daemon applies "on", records `runs.assertions_on`, and `lint` warns when an item has no declaration. | new | S | 1 |
 | **B5** | **Quarantine.** A new state, separate from `enabled`. Infra and timeout streaks also trip it. Automatic probation on a new commit or after a cool-off. Re-apply can't clear it. Metric and events. Fixes the two-step resume. | G6, G7 | M | 1 |
-| **B6** | **Config knobs.** A `knobs:` spec (values, ranges and steps), `{{.Knob.x}}` templates, and per-run sampling from `H(item, cycle, seedBase)`. The sampled values go into `runs.config_json`, `manifest.json` and `replay_inputs`, and replay reuses them exactly. `--knob x=v` overrides for manual runs. | new | M | 2 |
+| **B6** | **Config-knob sampling.** The `interface.knobs` declaration (values or ranges) is already validated and recorded (INTERFACE.md §6). What remains: `{{.Knob.x}}` templates, and per-run sampling from `H(item, cycle, seedBase)`. The sampled values go into `runs.config_json`, `manifest.json` and `replay_inputs`, and replay reuses them exactly. `--knob x=v` overrides for manual runs. | new | M | 2 |
 | **B7** | **Checkout integrity.** Dedicated `<repo>-labexp` worktrees plus a sync timer. Record `git_dirty` and a porcelain digest; refuse dirty trees (`infra/dirty_checkout`). Add `replay --at-commit` (a temporary detached worktree). Add `labexp version`, recorded per run. | G2, G10 | M | 1 |
 | **B8** | **Operations.** A daily GC timer. The digest and status writer (`labexp report`). The cgroup-only OOM signal. SIGQUIT before kill on `timeoutSec`. Exclusive-window policy for k3s items. | G4, G5, G10 | M | 1 (GC, status) / 3 (windows) |
-| **B9** | **Stampable convention.** `labexp/convention/` (README = §3, `.labexp.yaml` template, a seed-helper example), indexed from the lab-tools README. | new | S | 2 |
+| **B9** | **Interface tooling.** INTERFACE.md, the annotated template and the two worked examples have landed. What remains: `labexp lint` with a conformance-level report (INTERFACE.md §8 V1–V7), and a copyable simtest-style seed helper example. | new | S | 2 |
 | **B10** | **Close the stale labexp board** (c05/c06/c08/c09/c10) via `sstate`. | G12 | S | 0 (owner: Astra/Sol) |
 
 `-target-seeds` measuring against the global cursor (v1 G8) no longer

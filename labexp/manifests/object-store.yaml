@@ -1,3 +1,6 @@
+# Worked example of the labexp repo interface (labexp/INTERFACE.md). Repo-side gaps are the
+# OS-* tweaks in INTERFACE.md section 10. Editing this file does not change the live daemon
+# until someone runs `labexp exp apply` on it.
 apiVersion: labexp/v1
 repo:
   slug: object-store
@@ -13,7 +16,7 @@ experiments:
     maxChunkSize: 50
     targetDurationSec: 240
     command:
-      argv: ["go", "test", "./test/e2e", "-run=^TestE1MultiRegionPutGetS$", "-count=1", "-p=1", "-parallel=1", "-json"]
+      argv: ["go", "test", "./test/e2e", "-run=^TestE1MultiRegionPutGetS$", "-count=1", "-p=1", "-parallel=1", "-timeout=10m", "-json"]
       env:
         E2E_FULL_SEEDS: "1"
         DST_SEED_BASE: "{{.SeedBase}}"
@@ -26,13 +29,18 @@ experiments:
       estMemoryMb: 512
       maxMemoryMb: 1536
       timeoutSec: 900
+    interface:                        # L2 (INTERFACE.md section 2): simtest seeds, REPLAY/PIN, run-twice digests
+      version: 1
+      capabilities: [run, seeded-sweep, replay-line, pinned-seeds, determinism-check, artifacts-dir, assertions]
+      assertions:
+        mode: always                  # sim invariants and harness checks have no off switch
   - slug: erasure-roundtrip
     kind: property
     backend: local
     seedMode: loop
     defaultChunkSize: 1
     command:
-      argv: ["go", "test", "./internal/erasure", "-run=^TestPropRoundTrip$", "-rapid.seed={{.Seed}}", "-count=1", "-p=1", "-json"]
+      argv: ["go", "test", "./internal/erasure", "-run=^TestPropRoundTrip$", "-rapid.seed={{.Seed}}", "-count=1", "-p=1", "-timeout=4m", "-json"]
       env:
         GOMAXPROCS: "1"
       parser: go-test-json
@@ -41,3 +49,8 @@ experiments:
       estMemoryMb: 384
       maxMemoryMb: 1024
       timeoutSec: 300
+    interface:                        # L1-: rapid prints its own replay, not a REPLAY: line (tweak OS-3)
+      version: 1
+      capabilities: [run, property, assertions]
+      assertions:
+        mode: always

@@ -26,6 +26,8 @@ fine; private keys, passwords and tokens never are.
 
 ## Entries
 
+- [GitHub artifact backups to R2 on nickstradlab](data/artifact-backup-r2.md)
+
 - [OTel Collector, Prometheus, and Grafana heartbeat](data/observability-prometheus.md)
 - [Host metrics through the OTel Collector](data/host-metrics-otel.md) — options
   ranked by cost, the per-node host agent design, how it got there, and the network-namespace gotcha.

@@ -1,0 +1,203 @@
+{
+  "uid": "lab-artifact-backup",
+  "title": "Artifact Backups",
+  "tags": [
+    "lab",
+    "backup"
+  ],
+  "schemaVersion": 39,
+  "timezone": "browser",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "refresh": "5m",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Last run finished",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * last_over_time(artifact_backup_run_timestamp_seconds[$__range])",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{backup_job}} / {{command}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsIso"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Last run failed (1 = failed)",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "last_over_time(artifact_backup_run_failed[$__range])",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{backup_job}} / {{command}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Last run duration",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "last_over_time(artifact_backup_run_duration_seconds[$__range])",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{backup_job}} / {{command}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Artifacts per run",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "description": "Peak count within each chart interval. Narrow the time window to separate nearby runs.",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max_over_time(artifact_backup_run_items{stage=~\"discovered|loaded|uploaded|skipped\"}[$__interval])",
+          "legendFormat": "{{backup_job}} / {{command}} / {{stage}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "points",
+            "pointSize": 7,
+            "showPoints": "always"
+          }
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Failures per run",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "description": "Store failures include R2 stat and upload failures. Loaded artifacts count completed downloads and verification even when upload fails.",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max_over_time(artifact_backup_run_items{stage=~\"github_failed|store_failed|local_failed\"}[$__interval])",
+          "legendFormat": "{{backup_job}} / {{command}} / {{stage}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "points",
+            "pointSize": 7,
+            "showPoints": "always"
+          }
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Run outcome over time",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "description": "1 = at least one failed run in the interval. 0 = all observed runs succeeded.",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max_over_time(artifact_backup_run_failed[$__interval])",
+          "legendFormat": "{{backup_job}} / {{command}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "points",
+            "pointSize": 7,
+            "showPoints": "always"
+          }
+        }
+      }
+    }
+  ]
+}

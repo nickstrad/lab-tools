@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up GitHub Release assets to the lab object store
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=%h/Software/lab-tools
+Environment=ARTIFACT_BACKUP_SECRET_SOURCE=environment
+ExecStart=%h/.local/bin/lab-secrets run -- %h/.local/bin/artifact-backup-env %h/.local/bin/artifact-backup sync
+TimeoutStartSec=3h

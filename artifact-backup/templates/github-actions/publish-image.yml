@@ -1,0 +1,47 @@
+name: Publish image and backup bundle
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Set these inputs for this repository.
+      DOCKERFILE: Dockerfile
+      BUILD_CONTEXT: .
+      PLATFORM: linux/amd64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, push and archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          build="sha-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          ref="$image:$build"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx build --platform "$PLATFORM" --load --file "$DOCKERFILE" --tag "$ref" "$BUILD_CONTEXT"
+          docker push "$ref"
+          digest_ref=$(docker image inspect "$ref" --format '{{ range .RepoDigests }}{{ println . }}{{ end }}' |
+            awk -v image="$image" 'index($0,image "@sha256:")==1 { print; exit }')
+          test -n "$digest_ref"
+          mkdir -p bundle
+          docker save "$ref" | gzip -1 > bundle/image.tar.gz
+          printf 'commit=%s\ntag=%s\nimage=%s\ndigest=%s\nplatform=%s\n' \
+            "$GITHUB_SHA" "$GITHUB_REF_NAME" "$ref" "$digest_ref" "$PLATFORM" > bundle/build.txt
+          # Copy versioned manifests, OpenAPI specs, or fixture inputs into bundle/ here.
+          (cd bundle && sha256sum image.tar.gz build.txt > SHA256SUMS)
+          archive="${GITHUB_REPOSITORY##*/}-$build.tar"
+          tar -C bundle -cf "$archive" .
+          if gh release view -- "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload -- "$GITHUB_REF_NAME" "$archive"
+          else
+            gh release create --verify-tag --generate-notes -- "$GITHUB_REF_NAME" "$archive"
+          fi

@@ -1,0 +1,38 @@
+name: Publish Go binary backup bundle
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GO_ENTRYPOINT: ./cmd/your-tool
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build and publish release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test ./...
+          tool=${GITHUB_REPOSITORY##*/}
+          build="sha-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir -p bundle
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "bundle/$tool" "$GO_ENTRYPOINT"
+          printf 'commit=%s\ntag=%s\nplatform=linux/amd64\n' "$GITHUB_SHA" "$GITHUB_REF_NAME" > bundle/build.txt
+          (cd bundle && sha256sum "$tool" build.txt > SHA256SUMS)
+          archive="$tool-linux-amd64-$build.tar.gz"
+          tar -C bundle -czf "$archive" .
+          if gh release view -- "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload -- "$GITHUB_REF_NAME" "$archive"
+          else
+            gh release create --verify-tag --generate-notes -- "$GITHUB_REF_NAME" "$archive"
+          fi

@@ -1,5 +1,16 @@
 # Home Lab Platform — current state
 
+## Artifact backups, 2026-12-03
+
+The [artifact-backup CLI](artifact-backup/README.md), loader and rclone are
+installed under `~/.local/bin` on nickstradlab. The R2 bucket is
+`lab-artifacts`, with backup prefix `artifacts/v1`. Infisical injection,
+upload, repeat skip, and byte-for-byte restore passed. The Artifact Backups
+dashboard is provisioned, and Prometheus recorded the smoke runs.
+GitHub discovery succeeded for both configured repos, with zero published
+release assets. The timer awaits unattended Infisical machine authentication.
+See the [Linux runbook](kb/writeups/artifact-backup-r2.md) for commands.
+
 > **Prometheus is the selected backend as of 2026-12-03.** The active path is
 > OpenTelemetry SDK → Collector → Prometheus remote write → Grafana. The
 > VictoriaMetrics design and checkpoints below record the superseded 2026-12-02

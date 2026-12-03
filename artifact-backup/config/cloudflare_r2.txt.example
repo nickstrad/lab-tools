@@ -1,0 +1,3 @@
+# Bash assignments for .secrets/cloudflare_r2.txt (mode 600).
+RCLONE_CONFIG_LABBACKUP_ACCESS_KEY_ID='your S3 Access Key ID'
+RCLONE_CONFIG_LABBACKUP_SECRET_ACCESS_KEY='your S3 Secret Access Key'

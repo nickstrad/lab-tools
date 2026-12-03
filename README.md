@@ -2,6 +2,13 @@
 
 Small shell and Go utilities for lab machines.
 
+## Artifact backups
+
+The [artifact-backup Go CLI](artifact-backup/README.md) polls configured
+GitHub Release assets and backs them up to R2 through rclone. It also backs
+up local harness bundles. See the [Linux setup and restore guide](kb/writeups/artifact-backup-r2.md)
+for the credential loader, systemd timer, and Grafana dashboard.
+
 ## Disk usage
 
 `disk-usage.sh` shows filesystem capacity for the requested directories and

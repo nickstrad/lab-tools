@@ -1,23 +1,35 @@
 # Home Lab Platform — current state
 
-## labexp continuous operation plan, 2026-12-03 — awaiting Nick's approval
+## labexp continuous operation plan v2 (self-driving queue), 2026-12-03 — awaiting Nick's approval
 
-The [continuous, hands-off operation plan](docs/labexp-continuous-operation-plan.md)
-is proposed (Opus, self-reviewed). It is a plan only. No campaigns were
-created, and manifests, units and target repos are unchanged. Live checks
-found the daemon healthy and the queue empty after 4 passing runs. The
-labexp adversarial suite passed under `-race`, and nothing alerts on
-failures. The labexp board (`~/AI/shared_state/labexp/BOARD.md`) is stale.
+[The plan](docs/labexp-continuous-operation-plan.md) was revised per Nick's
+queue-model brief. It replaces v1 (09e4a12), whose campaign and AI-triage
+design is retired. The plan is self-reviewed by Opus and is still a plan
+only. No campaigns, manifest, unit or target-repo changes were made, and
+nothing in v1 or v2 is approved.
 
-A probe against a throwaway store showed three gaps:
-- One bug gets a different fingerprint at each seed.
-- Replay doesn't detect a dirty or moved checkout.
-- Only the first failing seed is kept.
+**Model:**
+- Manifests that follow a written repo convention are the registry.
+- The daemon cycles enabled items round-robin, or shuffled from a recorded
+  seed, forever.
+- Each run records its seeds, sampled config knobs, assertions mode and a
+  clean commit.
+- Every outcome is saved as a bundle with a fingerprint, and the queue moves
+  on.
+- A repeatedly failing item is quarantined and automatically retried on a
+  new commit or after a cool-off, while the rest keep cycling.
+- Analysis, including optional AI triage, reads the saved records later.
 
-Stage 0 fixes these and adds a dedicated `origin/main` checkout, GC and
-cleanup timers, and a triage inbox that Twin relays. Then
-`object-store/dst-e1-put-get` goes continuous for 100k seeds. The plan ends
-with six decisions, D1–D6. Nothing starts until Nick replies.
+Code facts:
+- Self-refill without a campaign already exists (`continuous.enabled`).
+  Aging-fair packing approximates round-robin.
+- Knobs, an assertions field, manifest discovery, a quarantine state and
+  dirty-checkout detection don't exist yet.
+- A throwaway-store probe found that SIGSEGV, `os.Exit` and the go test
+  timeout share one fingerprint, and that one bug gets a different
+  fingerprint at each seed.
+
+The build list is B1–B10. The plan ends with seven decisions for Nick.
 
 ## Experiment runner, 2026-12-03
 

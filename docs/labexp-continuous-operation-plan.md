@@ -1,501 +1,504 @@
-# labexp continuous, hands-off operation plan
+# labexp continuous operation plan, v2: a self-driving queue
 
-Status: **proposed, awaiting Nick's approval** (2026-12-03). This is a plan.
-This pass created no campaigns and changed no manifests, units, or the
-object-store or mini-gateway repos.
-Brief: `~/briefs/labexp-continuous-hands-off-brief-2026-12-03.md`. Author: the Opus
-orchestrator. Review: Opus self-review against the brief and against the
-evidence below. It is a docs-only plan for Nick, so the brief allows a
-self-review. Fable reviews any code that comes out of it.
+**Status: proposed, awaiting Nick's approval** (2026-12-03). Nothing in
+v1 or v2 is approved yet.
 
-**In one paragraph:** labexp can already run a seeded experiment around the
-clock. It refills chunks, sizes them to the measured runtime, stops on a
-repeated failure and records enough to replay most seeded failures. It has
-never run unattended for more than the few seconds of its acceptance
-campaigns. Nobody is told when something breaks, and the same bug at two
-seeds looks like two different bugs. Stage 0 is about two days of
-small-to-medium work: a dedicated clean checkout, seed-stable fingerprints,
-checkout capture, disk cleanup and a triage inbox that Twin relays. After
-that, `object-store/dst-e1-put-get` goes continuous for about 100k seeds a
-day. A new failure then reaches Nick as a reproduced, pinned-seed branch
-waiting for approval, not as a raw alert.
+This is a plan only. It created no campaigns. It changed no manifests, no
+units, no daemon flags, and nothing in the object-store or mini-gateway
+repos.
+
+- **Briefs:**
+  - `~/briefs/labexp-continuous-hands-off-brief-2026-12-03.md` (v1)
+  - `~/briefs/labexp-queue-model-revision-brief-2026-12-03.md` (v2,
+    which changes the design center)
+- **Author:** Opus orchestrator.
+- **Review:** Opus self-review against both briefs and against the code and
+  live evidence cited here. This is a docs-only plan, which the brief
+  permits. Fable reviews any code built from it.
+- **Superseded:** v1 (`09e4a12`) was built around campaigns that an AI seat
+  creates and triages. v2 replaces that design center. v1's audit
+  evidence, capture gaps, checkout hygiene, budget and GC sections carry
+  over in revised form below.
+
+## The machine in one paragraph
+
+You list a repo's runnable tests and harnesses in a manifest that follows
+the [repo convention](#3-the-repo-convention-v1). labexp discovers every
+manifest and keeps a **registry** of enabled items. The daemon cycles that
+registry on its own, round-robin by default or shuffled per cycle on
+request, and loops forever.
+
+Every run gets:
+- the next seeds from that item's cursor,
+- a recorded sample of the item's declared config knobs,
+- assertions on wherever the item supports them.
+
+Every outcome is saved the same way: a store row, an artifact bundle, and
+the resolved config. That holds for a pass, a test failure, a panic, a
+SIGSEGV, a timeout or an OOM kill.
+
+Failures are fingerprinted and deduplicated. Then the queue **moves on**.
+An item that fails the same way repeatedly goes into **quarantine**. It
+stops using budget while everything else keeps cycling, and it gets
+another try on the next commit or after a cool-off.
+
+No AI and no human is in the loop. Analysis happens later, offline, from
+the saved records. Nick approves the **policy** once: order, budget, knob
+bounds and assertions default.
 
 ---
 
-## 1. Readiness audit
+## 1. Twin's reading of the model, checked against the code
 
-### Evidence gathered for this plan (2026-12-03, 19:50–20:00 UTC)
+| # | Model element | What the code does today | Verdict |
+| --- | --- | --- | --- |
+| 1 | **Registry, not campaigns** | The registry is the `repos` and `experiments` tables in `~/.local/share/labexp/labexp.db`. You fill them by running `labexp exp apply <manifest>` per file, by hand. Nothing scans for manifests on disk. The `~/.config/labexp/repos/` and in-repo `.labexp.yaml` locations described in `docs/labexp-plan.md` §5 are **not implemented** (grep finds neither). A **campaign-free path already exists**, though. `RefillContinuous` targets "enabled experiments with `spec.continuous.enabled = true`" with no campaign (`internal/engine/refill.go:289-306`). Setting `continuous: {enabled: true}` in a manifest makes the daemon keep one chunk queued for that item forever. | **Confirmed, with a correction:** campaigns become optional. The registry is the manifests, synced into the store. Discovery is a build item (B1). |
+| 2 | **Circular or randomized queue** | There is one shared queue (`queue_items`). Refill keeps **at most one** queued or leased item per experiment (`refill.go:89-102`). Each 2 s pass, the scheduler picks among queued items by effective priority, which is base priority plus item and repo **wait-age aging** (`DefaultAgingWeightPerMin = 1.0`, `engine.go:54`; `scheduler.go:116,217-258`). It then packs first-fit-decreasing into the CPU and memory budget. With equal priorities and a budget that holds only some items, the item that has waited longest wins. That is close to round-robin, but it is not a declared cycle. There is **no randomized order and no cycle counter**. Seedless and duration items loop back to back with no interval (`refill.go:175-196`). | **Mostly there.** B3 adds explicit cycles, a shuffle option and per-item pacing. |
+| 3 | **Crash or error is a normal path** | A failure never blocks other items: refill has already advanced the cursor (`refill.go:211-223`), there is no retry, and the queue continues. Statuses are `failed`, `incomplete` (timeout), `infra_error` and `canceled`. The circuit breaker trips after 3 consecutive `failed` runs with the **same** fingerprint. It then **disables that one experiment** and pauses its campaign (`refill.go:28-57,316-381`). Other experiments keep running, so the breaker already acts as per-item quarantine. **Gaps:** timeouts and infra errors never trip it. Quarantine reuses `enabled=false`, so it never ends unless someone runs `exp enable`. Re-applying a manifest **re-enables it silently**: `enabled` defaults to true (`manifest.go:477-480`) and the upsert overwrites it (`store/repos_experiments.go:257`). The seed cursor is kept (`MAX`, line 260). There is no quarantine state, no reason and no automatic probation. | **Confirmed. The quarantine semantics need building** (B5). |
+| 4 | **Assertions on where configurable** | The spec has **no assertions field**, and runs don't record one. In the repos:<ul><li>object-store and mini-gateway assertions are **always on**, with no off switch. Simulator invariants (`checkInvariants`, `internal/sim/sim.go:372`) and harness checks run unconditionally.</li><li>Only object-store's vendored `kb/` module has a switch: the `noassert` build tag.</li><li>labexp's own `domain.Assert` always panics.</li></ul>`GO-CODING-APPROACH.md:225-233` asks for assertions enabled in all unit, property, fuzz and DST runs. | **New** (B4): declare the mode, enforce "on", record it. |
+| 5 | **Everything saved for later analysis** | Every run, pass or fail, writes a `runs` row, `run_resources`, `run.finished` and profile events, and `<artifacts>/<repo>/<exp>/<id>/` containing `manifest.json` (spec, rendered argv, commit, toolchain, seeds), `result.json`, `stdout.log`, `stderr.log` and `artifacts/`. Replay inputs are snapshotted in `runs.replay_inputs`. | **Confirmed.** Completeness gaps are listed in §5. |
+| 6 | **Randomized config over time** | Template variables are only `{{.Seed}}`, `{{.SeedBase}}`, `{{.SeedCount}}`, `{{.Duration}}`, `{{.ArtifactDir}}` and `{{.WorkDir}}` (`internal/config/template.go:24-30`). There is **no knob declaration, sampling or recording**. | **New** (B6). |
+| 7 | **Repo convention written down** | Only `manifests/template.yaml` and the README paragraph exist. | **New:** §3 is the convention. B9 makes it stampable. |
 
-| Check | Command | Result |
-| --- | --- | --- |
-| Repo current | `git pull --ff-only` in `~/Software/lab-tools` | up to date, `main` = `origin/main` = `2cbafd9` |
-| Daemon alive | `systemctl --user is-active labexp-daemon otel-collector-port-forward`; `curl 127.0.0.1:8090/healthz` | both `active` and `enabled`, up since 17:15:25 UTC, `NRestarts=0`, `{"status":"ok"}`. `Linger=yes`, so it survives logout and reboot. |
-| Daemon flags | `systemctl --user show labexp-daemon -p ExecStart` | `daemon --systemd-cgroups --budget-cpu 2000m --budget-mem 2Gi --otlp-url …4318 --http-addr 127.0.0.1:8090` |
-| Registered work | `labexp exp list --json` | 3 experiments, all `enabled`, priority 50, `continuous: {}`, `seed_target 0`. `dst-e1-put-get` `seed_cursor=3`, the other two at 1. |
-| History | `labexp campaign list --json`; `labexp runs list --json` | 2 campaigns (`acceptance-e1` seed_count 1–2, `acceptance-v5` once), both `completed`. 4 runs, all `passed`. |
-| Capacity | `labexp queue plan --json` | queue empty, 2000m / 2048 MiB all free |
-| Metrics | Grafana-pod query to `lab-prometheus` | all 13 `labexp_*` series exist. `labexp_runs_total{experiment="loadgen-conservation",outcome="passed"}=1`. `time()-timestamp(labexp_daemon_heartbeat)` = 7 s. |
-| Alerting | `kubectl get prometheusrules -A`; look for Alertmanager | none. The cluster has no alert rules or Alertmanager, so **nothing pages anyone**. |
-| Host | `uptime`, `free -m`, `df -h /`, node allocation | load 0.3, 9.7 GiB RAM available of 12.9, 72 GiB disk free. k3s limits 2200m / 2730 Mi of 12 CPU. |
-| labexp itself | `go test -tags=adversarial -race -count=1 ./agent_work/scripts/adversarial/...` | `ok` in 8.0 s (wave 1 and wave 2). `agent_work/scripts/README.md` still says "in progress". |
-| Captured context | read `~/.local/share/labexp/artifacts/object-store/dst-e1-put-get/2/*` | `manifest.json` (commit `f83b368`, `go1.26.8`, argv, full spec, seed range), `result.json`, logs, **empty `artifacts/`**. Host load and free memory recorded as 0 in this early run, but filled in later runs. |
-| Failure path | throwaway store `~/.local/share/labexp-probe-opus-20261203/` running a toy repo whose seeds ≡ 3 (mod 7) fail | details in §4. Replay was deterministic. Fingerprints differ per seed. A dirty tree went undetected. |
-| Coordination board | `~/AI/shared_state/labexp/BOARD.md` | **stale.** c05 and c08 still `in-progress` with leases expired since 17:39. c06, c09 and c10 still `todo`, although Sol's notes record them done. |
+---
 
-### Built and accepted once, versus proven unattended
+## 2. Readiness evidence (carried over from v1, still current)
 
-| Capability | Status |
+These checks are from 2026-12-03, 19:50–20:30 UTC.
+
+| Check | Result |
 | --- | --- |
-| Seeded local runs (`range`/`loop`), artifact dir, `result.json`, replay | **Accepted once.** E1 seeds 43–46 and pinned seeds passed. The seed-47 fault replayed to the same fingerprint (STATE.md). Re-proved today in the throwaway store. |
-| Daemon-run queue, FFD bin packing, budget, lease expiry → requeue | **Accepted once** (2 tiny campaigns, about 4 s of daemon work in total) |
-| Continuous refill, adaptive chunk size, seed cursor | **Built and unit/property-tested. Never run live.** No continuous campaign has ever existed. |
-| Failure circuit breaker | **Built and unit-tested. Never tripped live.** |
-| GC and R2 backup of failures | **Built. Never run on the live store.** The daemon never runs it. |
-| OTel → Prometheus → Grafana dashboards | **Live.** 8 overview and 9 detail panels provisioned. |
-| k8s Job backend and `k8s-scenario` (Release It!) | **Accepted once with canary workloads.** No real SUT images exist: c05 and c06 are blocked on Docker and sudo. |
-| Running unattended for days | **Unproven.** No restart, disk-growth, breaker or notification behaviour has been seen over hours. |
+| lab-tools | `main` = `origin/main`. The plan v1 landed as `09e4a12`. |
+| Daemon | `labexp-daemon` and `otel-collector-port-forward` are active and enabled. Running since 17:15 UTC with 0 restarts. `Linger=yes`. `/healthz` returns ok. Flags: `--systemd-cgroups --budget-cpu 2000m --budget-mem 2Gi --otlp-url … --http-addr 127.0.0.1:8090`. |
+| Registry | 3 experiments, all enabled: `object-store/dst-e1-put-get` (dst, range, cursor 3), `object-store/erasure-roundtrip` (property, loop), `mini-gateway/loadgen-conservation` (script, none). All have `continuous: {}`, so none self-refills today. |
+| History | 2 completed acceptance campaigns and 4 runs, all passed. The queue is empty, with the full 2000m and 2 GiB free. |
+| Metrics | All 13 `labexp_*` series are in Prometheus. The daemon heartbeat is 7 s old. **No alert rules and no Alertmanager.** |
+| Host | 12 CPU and 12.9 GiB RAM. Load 0.3, 9.7 GiB available, 72 GiB disk free. k3s limits are 2.2 CPU and 2.7 GiB. |
+| labexp itself | `go test -tags=adversarial -race ./agent_work/scripts/adversarial/...` passes in 8.0 s. |
+| Run E1 throughput | About 0.55 s per seed plus about 0.5 s per run (2 seeds in 1.57 s, 3 seeds in 2.12 s). A 50-seed chunk takes about 30 s. |
+| Board | `~/AI/shared_state/labexp/BOARD.md` is stale. c05 and c08 show in-progress on expired leases, and c06, c09 and c10 show todo, although they shipped. This was noted in sstate event 56. |
+
+**Built and accepted once:** seeded local runs, the artifact bundle, replay,
+daemon queueing, budget packing, lease-expiry requeue, OTel and dashboards,
+and the k8s Job and scenario runners (canaries only).
+
+**Built but never run live:** refill, adaptive chunk sizing, the breaker and
+GC.
+
+**Never proven:** unattended running over days.
+
+### Failure-path probes (throwaway store `~/.local/share/labexp-probe-opus-20261203/`, toy repo; not the live DB)
+
+| Probe | Status, exit | Fingerprint | Bundle |
+| --- | --- | --- | --- |
+| Seeds 8..12, seed 10 violates an invariant | `failed` 1 | `3fdfeb90…` | `replay_cmd` = the harness `REPLAY:` line |
+| `replay --seed 10` on run 1 | `failed` | `3fdfeb90…` (**reproduced**) | attempt 2 |
+| Seeds 15..19, same bug at seed 17 | `failed` | `d1007e71…` (**differs per seed**) | — |
+| `replay` after an uncommitted edit | `failed` | same | **same commit recorded, no dirty warning** |
+| nil-map write panic | `failed` 1 | `4441e897…` | full stack in `stdout.log` |
+| `kill(self, SIGSEGV)` | `failed` 1 | `1463b607…` | full `SIGSEGV` register dump and stacks in `stdout.log` (20 KB) |
+| `os.Exit(3)` mid-test | `failed` 1 | `1463b607…` | `FAIL probe` only |
+| hang, `go test -timeout=5s` | `failed` 1 | `1463b607…` | `panic: test timed out` plus stacks |
+
+The panic, SIGSEGV and hang were each captured. The bundle has the stack
+in every case. But **SIGSEGV, `os.Exit` and the test timeout share one
+fingerprint**: three different crash classes look like one bug. A
+labexp-level timeout (no `-timeout` in argv) is `incomplete` with **no
+fingerprint**. A SIGKILL that labexp didn't send is labelled `oom_killed`
+(`local.go:716`).
 
 ---
 
-## 2. What's needed to start
+## 3. The repo convention (v1)
 
-Sizes: **S** is under half a day, **M** is 1–2 days, **L** is more than 2 days.
-Owners: **Opus/Sonnet** (the Opus orchestrator and its subagents), **Astra/Sol**,
-**Nick**, **Twin**. Items marked ★ block Stage 1. The rest join later stages.
+**Point any repo here.** If a repo follows these rules, its tests join the
+rotation and every run is saved in a form that can be analyzed later.
 
-### 2.1 labexp gaps (all in `lab-tools/labexp`, reviewed per repo rules)
+### 3.1 Where the manifest lives
 
-| # | Gap (verified in code) | Fix | Size | Owner |
+- **Preferred:** `.labexp.yaml` at the repo root, versioned with the code it
+  tests (B1 implements discovery). Until B1 lands, use
+  `lab-tools/labexp/manifests/<repo>.yaml`.
+- **Shape:** `apiVersion: labexp/v1`, then `repo: {slug, localPath,
+  defaultRef}`, then `experiments:`. The registry key is
+  `<repo-slug>/<experiment-slug>`. Never rename a slug, because history
+  hangs off it.
+- **`localPath`:** labexp's dedicated checkout (§6.1), not your working
+  checkout.
+
+### 3.2 One registered item
+
+```yaml
+  - slug: dst-e1-put-get              # stable id
+    kind: dst                         # dst|property|fuzz|race|soak|bench|script|release-it (a label for reports)
+    backend: local                    # local | k8s | k8s-scenario
+    seedMode: range                   # range | loop | duration | none   (see 3.3)
+    defaultChunkSize: 1
+    minChunkSize: 1
+    maxChunkSize: 50
+    targetDurationSec: 240        # adaptive chunk sizing aims at this
+    command:
+      argv: [go, test, ./test/e2e, "-run=^TestE1MultiRegionPutGetS$", -count=1, -p=1, -parallel=1, -timeout=10m, -json]
+      env: {E2E_FULL_SEEDS: "1", DST_SEED_BASE: "{{.SeedBase}}", DST_SEEDS: "{{.SeedCount}}",
+            DST_ARTIFACTS: "{{.ArtifactDir}}/eventlogs", GOMAXPROCS: "1"}
+      parser: go-test-json            # or custom-json, go-fuzz, csv-assert, exit-code
+    resources: {estCpuMillis: 1000, estMemoryMb: 512, maxMemoryMb: 1536, timeoutSec: 900}
+    rotation:                         # NEW (B3/B5): the item's queue policy
+      enabled: true                   # replaces continuous.enabled; joins the cycle
+      weight: 1                       # turns per cycle (default 1)
+      minIntervalSec: 0               # pacing; seedless deterministic items use "perCommit: true" instead
+    assertions:                       # NEW (B4)
+      mode: always                    # always | env | tag | flag | none
+      # env:  {on: {MY_ASSERT: "1"}, off: {MY_ASSERT: "0"}}
+      # tag:  {on: "", off: "noassert"}          -> labexp adds -tags
+      # flag: {on: ["-assert"], off: []}
+    knobs:                            # NEW (B6): sampled per run, recorded, replayed exactly
+      - {name: regions, values: [3, 5]}
+      - {name: faultRate, range: [0.0, 0.2], step: 0.05}
+      # used in argv/env as {{.Knob.regions}}
+```
+
+### 3.3 The harness side of the contract
+
+1. **Seed discipline.**
+   - Every source of randomness comes from the seed labexp passes, through
+     `{{.Seed}}` or the `{{.SeedBase}}`/`{{.SeedCount}}` pair.
+   - No ambient `time.Now()` or `rand` seeding in test logic.
+   - Pinned regression seeds live in `<pkg>/testdata/seeds.txt` and **always
+     run** before the swept range. Both repos' `internal/sim/simtest` already
+     does this.
+2. **Failure lines.** On failure, print one line per failing seed:
+   - `REPLAY: <exact command for that one seed>`
+   - `PIN: echo '<seed> <Test>' >> <pkg>/testdata/seeds.txt`
+
+   `simtest.Report` already does this. labexp parses both (B2).
+3. **Result output.** Use `go test -json` (`parser: go-test-json`). A
+   non-Go harness writes `$LABEXP_SUMMARY_PATH` as
+   `{passed, failed, skipped, metrics, replay_cmd}` (`custom-json`).
+4. **Crash visibility.** Put a `-timeout` in argv that is shorter than
+   `timeoutSec`, so Go dumps stacks before labexp kills the process. Never
+   swallow panics.
+5. **Assertions.** Assertions are on by default, and any off switch is
+   declared in `assertions:`. If a repo has an assertions-off performance
+   mode, it is a **separate registered item** with `mode: none` and
+   `kind: bench`, never a hand-flipped toggle.
+6. **Knobs.** Expose tunable parameters as flags or env vars. Declare their
+   legal values or ranges in `knobs:`, and keep every declared combination
+   valid. A knob value must never change the meaning of the seed.
+7. **Artifacts.**
+   - Write diagnostic files under `{{.ArtifactDir}}`, such as event logs,
+     shrunk cases and ledgers.
+   - Fuzz items use `writableWorkspace: true` and
+     `exportPaths: [<pkg>/testdata/fuzz]`, so crashers land in the bundle
+     and not in the checkout.
+   - Keep artifacts small on a pass. Write the big ones only on failure, as
+     `DST_ARTIFACTS` does.
+8. **Hermetic.** Items must not:
+   - need a shell, network, Docker or sudo unless declared (`backend: k8s*`
+     for cluster work),
+   - write outside the workspace and artifact dir,
+   - depend on another item having run.
+
+B9 makes this convention stampable from lab-tools, in the same way as the
+`shared_state/` and `agent_work/` templates: `labexp/convention/README.md`,
+a `.labexp.yaml` template, a minimal Go `simtest`-style seed helper, and a
+`labexp lint <manifest>` check.
+
+---
+
+## 4. Queue policy (what Nick approves once)
+
+- **Membership:** every registered item with `rotation.enabled: true` that is
+  not quarantined.
+- **Order: round-robin by cycle (default).**
+  - A cycle is one turn for every member, or `weight` turns.
+  - The daemon fills the queue from the cycle list in a fixed order
+    (repo, item). It respects the budget, the hostguard and `exclusive`.
+  - When every member has had its turn, the cycle number increments and
+    the loop starts again, forever.
+- **Shuffled order (optional):** each cycle's order is a permutation drawn
+  from a recorded PRNG seed, `cycle_seed = H(policy_seed, cycle)`.
+  "Randomized" is still reproducible: the cycle seed and order are stored
+  as an event.
+- **What a turn runs:**
+
+  | Seed mode | One turn |
+  | --- | --- |
+  | `range` / `loop` | the next chunk from the item's seed cursor (adaptive size, as today) |
+  | `duration` | one time box (`targetDurationSec`) |
+  | `none` | one run, **only when the commit changed since its last pass**, or when `minIntervalSec` has elapsed (B3). A deterministic seedless test on unchanged code teaches nothing. |
+
+- **Concurrency:**
+  - Up to `MaxConcurrentRuns` (4) at once, inside the daemon budget
+    (2000m CPU / 2 GiB).
+  - The hostguard refuses new work at load > 8, available memory < 2.5 GiB,
+    or free disk < 20 GB. Running work is never killed.
+  - `exclusive` items, such as k3s soaks, wait for the queue to drain and
+    run alone, in an allowed window (B8).
+- **No AI, no campaigns.** Campaigns remain for one-off human or agent
+  asks, such as "run seeds 5000–6000 now". They are never needed for the
+  rotation.
+
+---
+
+## 5. A run: capture everything, fingerprint, move on
+
+### 5.1 Every outcome follows the same path
+
+1. The daemon pops the next turn.
+2. Before running, it records the **run context**:
+   - item, cycle, cycle position
+   - seeds
+   - sampled knob values with their sampler seed (B6)
+   - assertions mode and whether they are on (B4)
+   - commit plus a **dirty flag** and porcelain digest (B7)
+   - toolchain, labexp version (B7) and host load
+3. It runs the item, bounded by `timeoutSec`, the cgroup memory cap and the
+   go `-timeout`.
+4. It classifies the outcome (§5.2), computes a fingerprint (B2), writes the
+   bundle atomically, and updates the per-item cursor, profile and
+   quarantine counters.
+5. It **moves on to the next turn.** Nothing waits for analysis. A failing
+   chunk is not retried, because its seeds are already recorded for
+   replay.
+
+### 5.2 Failure classes and what is captured
+
+| Class | Today | After the build items |
+| --- | --- | --- |
+| Assertion or test failure | `failed`, parser fingerprint (varies per seed) | `failed/test`. The fingerprint is seed-normalized. `failed_seeds[]` holds every `REPLAY:`/`PIN:` line. |
+| Panic in a test | `failed`, distinct fingerprint, stack in `stdout.log` | `failed/panic`. The fingerprint is the panic message plus the top in-repo frames. |
+| Runtime crash (SIGSEGV, `fatal error:`, concurrent map write) | `failed`, **same fingerprint as `os.Exit` and timeout**, stack captured | `failed/crash`. The fingerprint is the signal or fatal message plus the top frames. |
+| Test binary exits early (`os.Exit`, no terminal event) | `failed`, same collided fingerprint | `failed/exit`. The fingerprint is the exit code plus the last running test. |
+| Go test timeout (`-timeout`) | `failed`, same collided fingerprint | `failed/timeout`. The fingerprint is the test name plus the top stuck frames. |
+| labexp timeout (`timeoutSec`) | `incomplete`, **no fingerprint** | `incomplete/timeout`. The fingerprint is the last running test. SIGQUIT is sent before SIGKILL to get a stack dump. |
+| OOM kill | `failed`, `oom_killed` (any foreign SIGKILL counts) | `failed/oom`, from the cgroup `memory.events` counter only, with the RSS curve attached. |
+| Build failure, missing checkout, parser error | `failed` (build) or `infra_error` | `infra/<reason>`, kept separate from product failures. |
+| Dirty or moved checkout | not detected | `infra/dirty_checkout`. The run is refused (B7). |
+
+### 5.3 The failure bundle (self-contained once the build items land)
+
+- Today, `<artifacts>/<repo>/<item>/<run-id>/` holds: `manifest.json`,
+  `result.json`, `stdout.log`, `stderr.log` and `artifacts/` (DST event
+  logs on failure, exported fuzz crashers).
+- **Added:** a `context.json` with the full run context from §5.1, and a
+  `REPRO.md` (B2/B7) containing:
+  - the exact `labexp replay --at-commit <run>` command and the raw harness
+    `REPLAY:` lines,
+  - the failing seeds, knob values and assertions mode,
+  - the first 40 failure lines.
+- With these, **a failure can be reproduced deterministically from the
+  bundle alone**:
+  - for seeded harnesses (proved above with seed 10 → same fingerprint),
+  - once B7 pins the commit and B6 records the knobs.
+- Seedless or time-random tests can't meet that bar. They are flagged
+  `reproducible: false` until their harness takes a seed. For example,
+  mini-gateway's `…UnderRandomEvents` needs this audit.
+
+### 5.4 Quarantine (reconciling the circuit breaker with "never stall")
+
+- **Trigger:**
+  - the last K=3 terminal runs of **one item** share a fingerprint, or
+  - the last K=3 are all `infra/*` or `incomplete`.
+- **Effect:**
+  - The item enters `quarantined` with reason, fingerprint and since-run.
+    This is a new state, separate from `enabled`, so re-applying a manifest
+    can't silently clear it.
+  - It leaves the cycle. **Every other item keeps cycling.** The queue
+    never stops as a whole.
+- **Probation (automatic, no human):**
+  - Retry one turn when the item's commit changes (someone may have fixed
+    it), or after a cool-off. The default is 6 h, doubling up to 48 h.
+  - A pass returns the item to the rotation. The same fingerprint
+    re-quarantines it.
+- **Records:** every transition is an event and a metric,
+  `labexp_item_quarantined{repo,experiment}`.
+
+---
+
+## 6. Saved records and analysis later (consumers, not part of the loop)
+
+### 6.1 Prerequisites that keep records trustworthy
+
+- **Dedicated checkouts (B7).** labexp runs in place today
+  (`workspace.go:21-33`), in the same `~/Software/<repo>` checkouts Nick
+  and the agents use.
+  - Give each repo a labexp-owned, detached worktree at `origin/main`:
+    `git -C ~/Software/<repo> worktree add --detach ~/Software/<repo>-labexp origin/main`.
+  - A sync timer moves it to the new `origin/main` between turns.
+  - Every record then names a pushed commit.
+  - mini-gateway's local `main` is **12 commits ahead of `origin/main`**
+    and unpushed. Until it is pushed, its items test the older pushed code.
+- **GC (B8).** Retention is built but manual: passed runs 14 d, failed runs
+  90 d, a 10 GiB cap, the newest run per fingerprint always kept, and rows,
+  `result.json` and `manifest.json` never deleted. Add a daily
+  `labexp gc --max-gb 10` timer, optionally with `--backup-failures` to R2.
+
+### 6.2 How to analyze (read-only, any time, by anyone)
+
+- **CLI:** `labexp runs show|logs`, `labexp replay [--seed N] [--at-commit]`.
+- **SQL:** `labexp query` with saved queries. Stage 1 saves the probe-tested
+  `failures-by-fingerprint.sql` (group by item and fingerprint: count,
+  first and last run, commits). New queries cover:
+  - "new fingerprints since T",
+  - "failures by knob value",
+  - "assertions-on coverage per item".
+- **Dashboards:** Grafana *Lab / Experiments Overview* and *Detail & Soak*.
+  Panels added for cycles per day, quarantined items and new fingerprints.
+
+### 6.3 Optional downstream consumers
+
+These are separate from the machine, and the machine never waits on them.
+
+- **Digest (machine, no AI):** a daily timer writes
+  `~/AI/labexp-ops/DIGEST.md`:
+  - cycles completed, seeds swept, runs by outcome,
+  - **new** fingerprints, with links to `REPRO.md`,
+  - quarantine changes, disk use.
+
+  Plus `STATUS.md` on every pass.
+- **Liveness (the one thing that must reach someone):** the standing rule is
+  that monitoring must act or name who acts. That applies to **the machine
+  being down**, not to individual failures.
+  - Twin checks `STATUS.md` age and `labexp_daemon_heartbeat` freshness.
+  - If either is stale, Twin tells Nick with
+    `systemctl --user status labexp-daemon` output.
+  - Nick restarts the daemon, or delegates the restart.
+- **AI triage (optional, async):** an agent reads new-fingerprint records
+  when asked or on a schedule Nick sets. It replays from the bundle,
+  minimizes the failure and prepares a local branch that adds the `PIN:`
+  line to `testdata/seeds.txt` (or commits a fuzz corpus file).
+  - Pinned seeds run in **every** chunk afterwards, so a landed pin is a
+    permanent regression test in both the repo suite and the rotation.
+  - Nothing is ever landed in a target repo without Nick.
+- **Dedup ledger:** `known-failures` comes from the store with SQL: identity
+  is item plus normalized fingerprint. Consumers mark state (`fixed-in
+  <sha>`, `wontfix`) in a small `fingerprint_notes` table through a CLI
+  (B2). A fixed fingerprint that reappears on a later commit shows up as
+  **regression** in the digest.
+
+---
+
+## 7. Build list
+
+**Sizes:** S is under half a day, M is 1–2 days, L is more than 2 days.
+
+**Default owner:** Opus/Sonnet, with Fable reviewing. Nick may reassign any
+item to Astra/Sol, which built labexp.
+
+| ID | Item | v1 ID | Size | Stage |
 | --- | --- | --- | --- | --- |
-| G1 ★ | **Fingerprints include the seed.** `parser/fingerprint.go:41-87` doesn't normalize numbers. Both repos' `simtest.Report` prints `seed=N`, `PIN:` and `REPLAY:` lines, so one bug gives one fingerprint per seed. In the probe, seeds 10 and 17 hit the same assertion and got `3fdfeb90…` and `d1007e71…`. Effects: the breaker (3 identical in a row) never trips on a seed-dependent bug, GC keeps every copy, and dedup is impossible. | Normalize `seed[=: ]N`, `-seed=N`, `-rapid.seed=N`, `DST_SEED*=N`, and drop `PIN:`/`REPLAY:` lines before hashing. Keep the raw lines in `replay_cmd`. Property test: the same failure at any two seeds gives the same fingerprint. | S | Opus/Sonnet |
-| G2 ★ | **Replay doesn't detect a dirty or moved checkout.** `local.go:167,803-822` records only `rev-parse HEAD`. `defaultRef` is stored but never used (`manifest.go:365-374`). The probe replayed against an edited tree and recorded the same commit. | Record `git_dirty` plus a `git status --porcelain` digest in `manifest.json` and the runs table. Daemon runs on a dirty tree become `infra_error` / `dirty_checkout`. `replay` warns on a commit mismatch, and a new `replay --at-commit` runs in a temporary detached worktree of the recorded commit. | S (record and refuse) + M (`--at-commit`) | Opus/Sonnet |
-| G3 ★ | **No failing-seed list per run.** The runs row stores the whole chunk range. The failing seed exists only in the harness's `REPLAY:`/`PIN:` lines, and `replay_cmd` keeps just the first. | Parse every `PIN:`/`REPLAY:` and `seed=` subtest failure into `result.json` `failed_seeds[]` and a `run_failed_seeds` table. | S | Opus/Sonnet |
-| G4 ★ | **Nothing surfaces failures** (§3): no hooks, no alert rules, no breaker metric. | `labexp report` (or an `agent_work/scripts/labexp-digest.sh` that uses `labexp query`) plus a user timer. Details in §3. | M | Opus/Sonnet; Twin side: Twin |
-| G5 ★ | **The daemon never runs GC** (`gc.go`; retention 14d passed / 90d failed / 10 GiB is built but manual). | `labexp-gc.timer` (daily, `labexp gc --max-gb 10`). Add `--backup-failures` once Nick decides (D5). | S | Opus/Sonnet |
-| G6 | **The breaker ignores timeouts and infra errors.** `refill.go:44` stops counting at any non-`failed` run. A broken toolchain, a missing checkout or a hang burns seeds forever. | Also trip after K consecutive `infra_error` or `incomplete` runs of any fingerprint, with reason `infra`. Emit `labexp_circuit_breaker_trips_total{experiment}`. | S | Opus/Sonnet |
-| G7 | **Resume is two steps.** A trip disables the experiment and pauses the campaign, but `campaign resume` doesn't re-enable it (`engine.go:1643-1652`, `refill.go:239`). | `campaign resume` re-enables the experiment and writes an event. Until then, the runbook says to run both `labexp exp enable` and `labexp campaign resume`. | S | Opus/Sonnet |
-| G8 | **`-target-seeds` is absolute.** It is compared with the experiment's global cursor (`refill.go:136`), not counted from campaign start. | Document it now: the commands below pass an absolute target. Later, add `-more-seeds N`. | S | Opus/Sonnet |
-| G9 | **Continuous seedless and duration experiments loop back to back** with no cadence (`refill.go:175-196`). A deterministic, seedless test such as `loadgen-conservation` would rerun forever on the same commit. | Stage 3: a `labexp-cadence.timer` that runs `labexp campaign create <exp>` (goal `once`) nightly or when the commit changes. Later, a manifest `cadence:` field (M). | S (timer) | Opus/Sonnet |
-| G10 | **Any SIGKILL labexp didn't send is labelled `oom_killed`** (`local.go:716`), and there is no `--version`. The installed binary (17:15) can't be proved to match `main`. | Use the cgroup OOM counter only. Add `labexp version` (commit via `-ldflags`) and record it per run. | S | Opus/Sonnet |
-| G11 | Hostguard limits (load > 8, < 2560 MB free, < 20 GB disk) and K=3 are hard-wired. | Fine for Stage 1. Make them flags only if they misfire. | — | — |
-| G12 | The labexp sstate board is stale (see §1). | Close c05/c06/c08/c09/c10 through `sstate`, matching the shipped code. | S | Astra/Sol (chunk owners) |
+| **B1** | **Registry discovery.** `labexp registry sync` reads `labexp/manifests/*.yaml` and each registered repo's `.labexp.yaml` (at the labexp checkout's head). Changed items are upserted and removed items disabled, never deleted. It runs from the sync timer. Adds `labexp lint`. | new | M | 1 |
+| **B2** | **Fingerprint and seed capture.** Normalize seeds, `PIN:`/`REPLAY:` lines and `-seed=`/`-rapid.seed=`. Classify `panic`/`crash`/`exit`/`timeout` with top frames. Parse **every** failing seed into `failed_seeds`. Write `REPRO.md`. Add a `fingerprint_notes` table and CLI. | G1, G3 | M | 1 |
+| **B3** | **Explicit cycle scheduler.** A `rotation:` spec with cycle list, weight, round-robin or recorded-seed shuffle, `perCommit`/`minIntervalSec` for seedless items, a cycle counter and events. Reuses refill and the FFD packer. Campaigns become optional. | G9 | M | 1 |
+| **B4** | **Assertions.** An `assertions:` spec (`always\|env\|tag\|flag\|none`). The daemon applies "on". `runs.assertions_on` is recorded. `lint` warns when an item has no declaration. | new | S | 1 |
+| **B5** | **Quarantine.** A new state, separate from `enabled`. Infra and timeout streaks also trip it. Automatic probation on a new commit or after a cool-off. Re-apply can't clear it. Metric and events. Fixes the two-step resume. | G6, G7 | M | 1 |
+| **B6** | **Config knobs.** A `knobs:` spec (values, ranges and steps), `{{.Knob.x}}` templates, and per-run sampling from `H(item, cycle, seedBase)`. The sampled values go into `runs.config_json`, `manifest.json` and `replay_inputs`, and replay reuses them exactly. `--knob x=v` overrides for manual runs. | new | M | 2 |
+| **B7** | **Checkout integrity.** Dedicated `<repo>-labexp` worktrees plus a sync timer. Record `git_dirty` and a porcelain digest; refuse dirty trees (`infra/dirty_checkout`). Add `replay --at-commit` (a temporary detached worktree). Add `labexp version`, recorded per run. | G2, G10 | M | 1 |
+| **B8** | **Operations.** A daily GC timer. The digest and status writer (`labexp report`). The cgroup-only OOM signal. SIGQUIT before kill on `timeoutSec`. Exclusive-window policy for k3s items. | G4, G5, G10 | M | 1 (GC, status) / 3 (windows) |
+| **B9** | **Stampable convention.** `labexp/convention/` (README = §3, `.labexp.yaml` template, a seed-helper example), indexed from the lab-tools README. | new | S | 2 |
+| **B10** | **Close the stale labexp board** (c05/c06/c08/c09/c10) via `sstate`. | G12 | S | 0 (owner: Astra/Sol) |
 
-### 2.2 Checkout hygiene ★
-
-Today labexp runs **in place** in `~/Software/object-store` and
-`~/Software/mini-gateway` (`workspace.go:21-33`). These are Nick's and the
-agents' main checkouts, so a branch switch or an uncommitted edit silently
-changes what an unattended run tests. Agent chunk work happens in separate
-worktrees (`object-store-c05-…`, `-c09-…`, `mini-gateway-c06-…`, `-c10-…`),
-so the main checkouts are clean today. Even so, nothing guarantees that.
-
-**Proposal:** one dedicated checkout per repo that labexp owns and nobody
-edits. It is a detached worktree at the pushed `origin/main`:
-
-```sh
-git -C ~/Software/object-store fetch origin
-git -C ~/Software/object-store worktree add --detach ~/Software/object-store-labexp origin/main
-# then set repo.localPath: /home/nick/Software/object-store-labexp in labexp/manifests/object-store.yaml,
-# land it, and: labexp exp apply manifests/object-store.yaml   (check seed_cursor is preserved)
-```
-
-- **Refreshing:** `labexp-sync.timer` runs every 30 min. It runs `git fetch`,
-  then `git checkout --detach origin/main` only when the repo has no queued or
-  leased item (`labexp queue list --json`). It records the new head as an event
-  or note.
-- **What gets tested:** pushed code only. Each failure therefore names a
-  commit anyone can check out.
-- **mini-gateway:** local `main` is **12 commits ahead of `origin/main`**
-  (unpushed "project complete — chunk 16"). Its experiments test stale code
-  until Nick pushes or lands those commits (D2).
-- **Workspaces:** fuzz and any experiment that writes into the tree use
-  `writableWorkspace: true` plus `exportPaths`, so crashers land in the run's
-  `artifacts/` instead of the tree. The tree copy is 24 MB (object-store) or
-  46 MB (mini-gateway).
-- **Dirty trees:** with G2, a dirty dedicated checkout fails closed as
-  `dirty_checkout`, and G6 trips the breaker. Nobody is supposed to edit it,
-  so this means something is wrong.
-
-### 2.3 Experiments and their continuous settings
-
-| Experiment | Today | Continuous setting | Throughput (measured) | Stage |
-| --- | --- | --- | --- | --- |
-| `object-store/dst-e1-put-get` | registered | campaign `-continuous`, no `-chunk` (adaptive; `targetDurationSec 240` clamps to `maxChunkSize 50`) | ≈0.55 s/seed + ≈0.5 s per run. Runs 1 and 2: 2 seeds in 1.57 s, 3 seeds in 2.12 s. A 50-seed chunk takes ≈30 s, so ≈140k seeds/day on 1 core. Every chunk also reruns the 2 pinned seeds in `test/e2e/testdata/seeds.txt`. | 1 |
-| `object-store/erasure-roundtrip` (rapid) | registered | campaign `-continuous`, adaptive. `loop` mode starts one `go test` per seed. | not yet measured | 2 |
-| object-store native fuzz (`FuzzGF256`, `FuzzNodeOps`, `FuzzSimSchedule`, `FuzzClusterNemesis`; about 50 targets) | none | new `kind: fuzz`, `seedMode: duration`, `-fuzztime={{.Duration}}`, `parser: go-fuzz`, `writableWorkspace: true`, `exportPaths: [<pkg>/testdata/fuzz]`. 1 CPU, priority 30, rotating targets. 10-min chunks come from `targetDurationSec: 600`, because `campaign create` rejects `-soak` together with `-continuous`. | — | 2 |
-| mini-gateway DST scenarios (`scripts/sweep.sh`: `TestScenario*` with `DST_SEED_BASE`/`DST_SEEDS`) | none | `kind: dst`, `range`, the same pattern as E1 | — | 3 (after D2) |
-| mini-gateway `scripts/race-long.sh` (`RACE_COUNT`), `scripts/soak.sh` (`SOAK_MINUTES=30`), `scripts/fuzz.sh` | none | `kind: race`/`soak`/`fuzz`, `seedMode: none`/`duration`, `parser: exit-code` (or `custom-json` once the scripts write `$LABEXP_SUMMARY_PATH`). Nightly via the G9 cadence timer, not continuous. | — | 3 |
-| `mini-gateway/loadgen-conservation` | registered | seedless and deterministic. Nightly or on a new commit only (G9). Never `-continuous`. | 0.4–0.8 s | 3 |
-| Benchmarks (`BenchmarkChaos100`, storage and erasure; mini-gateway `obs`) | none | `kind: bench`, nightly, `custom-json` with ns/op as metrics. Needs a small wrapper that writes `summary.json` and a regression threshold. | — | 4 |
-| k3s scenario soak (`k8s-scenario`, Release It!) | runner proven with canaries | needs SUT images (c05 and c06: Docker, sudo and a registry are Nick's), a scenario manifest and `exclusive: true` in an overnight window | — | 4 |
-| labexp's own adversarial suite | `make test-adversarial`, passes | `kind: script` manifest for lab-tools (`go test -tags=adversarial -race ./agent_work/scripts/adversarial/...`), nightly. This guards the runner that guards everything else. | 8 s | 2 |
-
-### 2.4 Budget against the host's other tenants
-
-- **Host capacity:** 12 CPUs and 12.9 GiB RAM. Already committed: k3s limits
-  2.2 CPU / 2.7 GiB, plus the orchestrators' Go builds and tests, which spike.
-- **The daemon budget stays 2000m / 2 GiB** through Stage 2 (D3).
-  Hostguard independently refuses new dispatch above load 8, below 2.5 GiB
-  free or below 20 GB disk. `--systemd-cgroups` is set, so `maxMemoryMb` is
-  enforced.
-- **Stage 1 use:** E1 at `GOMAXPROCS=1` and `estCpuMillis 1000`, which is
-  half the budget. Stage 2 adds rapid and fuzz and fills it. A budget
-  increase is always Nick's call (§3).
-
-### 2.5 Disk and artifacts
-
-- **Disk:** 72 GiB free today. Passing runs write about 10 KB (logs only),
-  and a failing DST run adds its event log.
-- **Retention (G5):** the 10 GiB cap and the 14d/90d policy keep artifacts
-  bounded. GC never deletes the newest run for each failure fingerprint, and
-  it keeps rows, `result.json` and `manifest.json` forever. G1 matters here
-  too: without it, each per-seed fingerprint counts as unique.
-- **SQLite:** about 3k rows/day in `runs` + `run_resources` + `events` is
-  fine for months. Revisit it at Stage 4.
-
-### 2.6 Commands to start Stage 1 (after ★ items and D1)
-
-```sh
-cd ~/Software/lab-tools/labexp
-labexp exp apply manifests/object-store.yaml          # localPath -> object-store-labexp (landed change)
-labexp exp list --json | python3 -c 'import json,sys;[print(e["slug"],e["seed_cursor"]) for e in json.load(sys.stdin)]'
-labexp campaign create -continuous -target-seeds 100000 -slug e1-continuous-s1 object-store/dst-e1-put-get
-labexp campaign list --json; labexp queue list --json  # first chunk enqueued within one 2 s poll
-```
-
-`-target-seeds 100000` is absolute (G8). The cursor is at 3, so this covers
-about 100k new seeds, roughly 17 h at the measured rate. When the target is
-reached, the campaign completes on its own.
+`-target-seeds` measuring against the global cursor (v1 G8) no longer
+matters, because the rotation has no targets. It remains a campaign-only
+quirk to document.
 
 ---
 
-## 3. The hands-off loop
+## 8. Rollout: what to build, in what order, so the machine runs itself
 
-### What runs, and how often
+Each stage ends with the machine running **without AI in the loop**. Nick
+approves the policy once, at the start.
 
-| What | Cadence | Mechanism |
-| --- | --- | --- |
-| Continuous seeded campaigns (E1, then rapid) | always on | daemon refill: one chunk per experiment at a time |
-| Fuzz rotation | always on, at lower priority | continuous duration campaign, 10-min chunks |
-| Nightly suites (race-long, soak, loadgen-conservation, the labexp adversarial suite, benches) | 02:00 UTC, or on a new commit | `labexp-cadence.timer` → `labexp campaign create … ` (goal `once`) |
-| Checkout sync | 30 min | `labexp-sync.timer` (§2.2) |
-| GC | daily, 04:00 UTC (after the 03:30 artifact-backup) | `labexp-gc.timer` |
-| Triage scan | 15 min | `labexp-report.timer` (G4) |
+### Stage 1: build the core machine (≈4–5 agent-days: B1, B2, B3, B4, B5, B7, GC and status from B8)
 
-### What happens on failure (no human involved)
+Then:
+- Switch on the **existing three items** through manifest `rotation`
+  blocks, in the dedicated object-store checkout:
+  - `dst-e1-put-get`
+  - `erasure-roundtrip`
+  - `loadgen-conservation`, `perCommit` only, against pushed mini-gateway
+- Keep the budget at 2000m / 2 GiB.
 
-1. **The run fails.** Refill has already moved the cursor on, so the
-   campaign keeps sweeping new seeds. Nothing retries a failing chunk
-   automatically.
-2. **The triage scan** (every 15 min) groups failed, `infra_error` and
-   `incomplete` runs by (experiment, normalized fingerprint) since its last
-   pass. It looks each fingerprint up in `known-failures.tsv`.
-   - **New fingerprint:** it writes
-     `~/AI/labexp-ops/inbox/<date>-<exp>-<fp8>.md` (§4 lists what goes in it).
-     It sets `owner: opus-triage, state: new`.
-   - **Known and open:** it increments the count in the ledger and writes no
-     new file.
-   - **Known and fixed in `<sha>`, recurring on a commit that contains
-     `<sha>`:** it writes a **regression** inbox file, which is
-     high-priority.
-3. **Auto-triage (Opus seat, no Nick).** The first replay is a
-   pre-approved, read-only action.
-   - Replay twice, using `labexp replay --seed N <run>` and the full-chunk
-     `labexp replay <run>`, at the recorded commit (G2 `--at-commit`).
-   - Classify the failure: product bug, test bug, infra, or flaky (not
-     deterministic).
-   - For a product or test bug, prepare a **local** branch
-     `opus/bug-<fp8>` in a worktree of the target repo with the pinned seed
-     or corpus file (§5) and, if it's obvious, a fix. Run the repo's gate on
-     it.
-   - Fill in the inbox file with the triage result and set
-     `state: needs-nick` or `state: closed-infra`.
-4. **Breaker trip** (3 identical failures in a row; with G6, also 3 infra
-   failures). The experiment is disabled and its campaign paused. The scan
-   turns this into a breaker inbox item. Auto-triage runs as above. Resuming
-   is Nick's decision, or automatic if triage closed it as infra and the
-   cause is fixed (D4).
+**Done when:**
+1. A planted toy repo, registered in a throwaway store, cycles round-robin
+   through a pass item, a panic, a SIGSEGV, an `os.Exit`, a timeout, an
+   OOM and a seeded failure at two seeds. That produces:
+   - one fingerprint per class,
+   - one fingerprint across both seeds,
+   - a complete bundle and `REPRO.md` for each,
+   - quarantine of the repeating item, with the others still cycling,
+   - probation after a commit.
+2. A fresh agent reproduces two of those failures from the bundle alone.
+3. The live daemon then runs the three items for **72 h**. Over that time:
+   - no human or AI actions,
+   - cycles advance continuously,
+   - the heartbeat and `STATUS.md` stay fresh,
+   - the disk grows by less than 1 GiB,
+   - every failure that occurs has a bundle.
 
-### What reaches Nick, and how
+### Stage 2: widen what runs (≈2–3 days: B6, B9)
 
-**Twin is the only channel to Nick.** Twin already polls files for brief
-results, and it polls `~/AI/labexp-ops/` the same way. The scan writes
-`~/AI/labexp-ops/STATUS.md` (a heartbeat plus a one-screen summary) on every
-pass.
+- **Knobs.** Declare knobs where the harnesses already accept them. For
+  example: object-store E2E tiers (`E2E_TIER_R` stays off, since it needs
+  real processes), mini-gateway `DST_SEEDS`-driven scenarios, and
+  `SWEEP_*`/`CHAOS_SEEDS` in `scripts/`. Agree the bounds with Nick (D3).
+- **New items** (each is a manifest only, following §3):
+  - object-store native fuzz targets (`FuzzNodeOps`, `FuzzSimSchedule`, …):
+    `duration`, 10 min, `exportPaths`
+  - the mini-gateway DST scenario sweep (`TestScenario*`)
+  - mini-gateway `race-long.sh` and `soak.sh` (`perCommit`, nightly cadence
+    via `minIntervalSec: 86400`)
+  - labexp's own adversarial suite
+- Publish the convention as stampable (B9).
 
-| Trigger | Twin tells Nick | Who acts |
-| --- | --- | --- |
-| Inbox item reaches `needs-nick` | within one Twin poll: "new bug in `<exp>` @ `<sha>`, reproduced N/N, branch `opus/bug-xxxx` ready (pin + fix?) — approve landing?" | Nick approves → the repo owner's flow lands it |
-| Regression of a fixed fingerprint | immediately, same format | Nick |
-| Breaker tripped and triage can't explain it | immediately | Nick decides: resume, pause or reassign |
-| `STATUS.md` older than 45 min, or `labexp_daemon_heartbeat` older than 5 min | immediately: "labexp monitoring is down" | Twin first runs `systemctl --user status labexp-daemon labexp-report.timer` and passes on the output. A restart needs Nick, or the Opus seat if Nick pre-approves it (D4). |
-| Everything green | **one line per day** in Twin's normal update: seeds swept, runs, new and known fingerprints, disk | nobody. Proof of life only. |
+**Done when:** the new items cycle for 72 h unattended, knob values vary
+across runs and are recorded, and replay reproduces a knob-specific run
+exactly.
 
-Each inbox item names its next actor (`owner:`), so every report has someone
-responsible for acting on it. An item still in `needs-nick` after 72 h is
-re-raised once in the daily line. Twin never repeats a known open
-fingerprint.
+### Stage 3: heavier items (as prerequisites clear)
 
-### What never happens without Nick
+- Benchmarks as separate assertions-off items (`kind: bench`,
+  `assertions.mode: none`), with thresholds recorded as metrics.
+- The k3s Release-It soak as an `exclusive` item in a night window. This
+  needs SUT images, which are blocked on Nick's Docker, sudo and registry
+  steps (chunks c05 and c06).
+- Mutation testing of labexp's engine and parser.
 
-- Pushing, merging or landing anything in object-store, mini-gateway or any
-  target repo. Triage branches stay local, as c05/c06/c09/c10 do today.
-- Raising the daemon budget, changing hostguard limits or the unit's flags.
-- Onboarding a new repo, or adding new experiment kinds or backends to the
-  rotation, beyond the stages Nick approved.
-- Anything that needs sudo (for example Docker for the Stage 4 images),
-  including the exact command.
-- Resuming a breaker-tripped experiment whose cause is a product bug.
-- Deleting failure artifacts beyond the approved GC policy, or uploading
-  them off-host (R2) before D5.
-- Running live k3s fault scenarios (Release It!) outside an approved window.
+### Stop conditions (all stages, automatic)
+
+- The hostguard stops new dispatch on its own.
+- Quarantine stops a single bad item.
+- The **only human stop** is `systemctl --user stop labexp-daemon`, or
+  disabling one item in its manifest. Twin raises it when liveness fails
+  (§6.3).
 
 ---
 
-## 4. Bug context and reproducibility
+## 9. Decisions for Nick
 
-### What is captured today, by failure class
+None of v1's D1–D6 were approved. These replace them, each with a
+recommended default.
 
-All of this is per run. Evidence: run 2 in the live store, and runs 1–4 in
-the probe store.
-
-| Context | Where | Captured? |
-| --- | --- | --- |
-| Resolved spec, rendered argv, seed range, kind, backend | `manifest.json` | **yes**. Env templates are stored unrendered, but they can be derived from the recorded seeds. |
-| Git commit | `manifest.json`, `runs.git_commit` | **yes**, from HEAD only |
-| Dirty tree or uncommitted diff | — | **no** (G2) |
-| Toolchain | `manifest.json`, `runs.toolchain` (`go version go1.26.8 linux/amd64`) | **yes**. `GOFLAGS` and `GOTOOLCHAIN` are not recorded. |
-| labexp version | — | **no** (G10) |
-| stdout, stderr | `stdout.log`, `stderr.log` (bounded, with a truncation flag) | **yes** |
-| Status, exit code, signal, seed counts | `result.json`, `runs` | **yes** |
-| Failing seed(s) | first `REPLAY:` line only, in `replay_cmd` | **partly** (G3) |
-| Failure fingerprint | `runs.failure_fingerprint`, `run.finished` event | **yes, but varies per seed** (G1) |
-| Resource profile | `run_resources`: wall, CPU user and sys, peak RSS, disk written, `oom_killed`, host load and free memory at start | **yes**. Load and free memory were 0 in the earliest runs and filled in the probe (0.29, 9783 MB). |
-| DST event log of the failing seed | `$DST_ARTIFACTS/<Test>-seed<N>.eventlog.txt` under the run dir (`simtest/determinism.go`) | **yes for DST**, written on failure only. That is why passing runs have an empty `artifacts/`. |
-| Fuzz crasher input | the tree's `testdata/fuzz/...`, path recorded in the fingerprint | **only with `exportPaths`**. Otherwise it is left in the checkout, or lost with `writableWorkspace`. |
-| Rapid shrunk counterexample | rapid's fail file and log | in stdout. Its file is copied only with `exportPaths`. |
-
-**By class:**
-- **Test failure:** `failed`, with a parser fingerprint.
-- **Fuzz crash:** `failed`, with a go-fuzz fingerprint that includes the
-  corpus path.
-- **Timeout:** `incomplete` with **no fingerprint**, and the breaker ignores
-  it (G6).
-- **OOM:** `failed`, fingerprint `oom_killed`. Any external SIGKILL is also
-  labelled `oom_killed` (G10).
-- **Harness or infra:** `infra_error` (`exec_start_error`, `runner_error`,
-  `template_error`, `parser_error`, `queue_lease_expired`).
-- **`go build` failure:** labelled `failed` like a test failure.
-
-### The replay path, as it works today
-
-```sh
-labexp runs show --json <run>        # commit, seeds, fingerprint, replay_cmd, artifact_dir
-labexp runs logs <run>               # stdout/stderr
-labexp replay --seed <N> <run>       # one seed, stop on first failure, attempt+1
-labexp replay <run>                  # the whole original chunk (catches cross-seed state)
-labexp query --json "SELECT e.slug, r.failure_fingerprint, count(*) n, min(r.id), max(r.id), max(r.finished_at), group_concat(DISTINCT r.git_commit)
-  FROM runs r JOIN experiments e ON e.id=r.experiment_id
-  WHERE r.status IN ('failed','infra_error','incomplete') GROUP BY 1,2 ORDER BY 6 DESC"
-# then outside labexp, the harness's own line:  REPLAY: go test <pkg> -run '^…$' -seed=N -count=1
-```
-
-This query ran on the probe store. Stage 0 saves it as
-`labexp/agent_work/queries/failures-by-fingerprint.sql`.
-
-### Can a failure notification alone be reproduced deterministically?
-
-The probe was a toy repo whose seeds ≡ 3 (mod 7) fail, run in a throwaway
-store. Results:
-- `run --seeds 8..12` failed on seed 10 with fingerprint `3fdfeb90…`. Its
-  `replay_cmd` was the harness's `REPLAY:` line.
-- `replay --seed 10 1` → attempt 2 `failed` with the **same fingerprint**.
-- `run --seeds 15..19` failed on seed 17 with a **different fingerprint**
-  `d1007e71…`, although it is the same bug.
-- After an uncommitted edit, `replay 1` recorded the **same commit** and
-  gave no warning.
-
-The acceptance seed-47 replay (STATE.md) showed the same as the first two.
-
-**Answer today: yes, but only when the seed is known, the harness is
-seed-deterministic, and the checkout still sits at the recorded commit with
-no edits.** It is **no** in these cases:
-
-| Case | Why not | Fix |
-| --- | --- | --- |
-| Checkout moved or edited since the run | replay uses the current tree with no check | G2: dedicated checkout, dirty refusal, `replay --at-commit` |
-| More than one failing seed in a chunk | only the first `REPLAY:` is kept | G3 |
-| Fuzz crash | the crasher isn't exported | `writableWorkspace` + `exportPaths` in every fuzz manifest |
-| Failure only within the chunk (cross-seed state) | a single-seed replay passes | auto-triage always replays both ways (§3). A chunk-only failure is itself a harness-isolation bug. |
-| Seedless or time-random test (`loadgen-conservation` "UnderRandomEvents") | no seed to pin | audit at Stage 3: the harness must take and print a seed, or it stays out of the rotation |
-| Timeout or hang | no fingerprint, no stack | G6, plus `-timeout` below `timeoutSec` in argv so Go prints the goroutine dump |
-
-After Stage 0, **each inbox item contains** the fields below. With them,
-Nick or any agent can reproduce the failure with no other context:
-- experiment, run id, campaign
-- commit plus `git_dirty=false`
-- toolchain and labexp version
-- the failing seeds
-- `labexp replay --at-commit --seed N <run>` and the harness's raw
-  `REPLAY:`/`PIN:` lines
-- paths to the artifact dir and event log or crasher
-- the first 40 lines of failure output
-- the fingerprint and occurrence count
-- the resource profile and host load
-
----
-
-## 5. From bug to permanent test
-
-Both repos already have the mechanism. `internal/sim/simtest/seeds.go`
-**always runs pinned seeds** from each package's `testdata/seeds.txt` before
-the swept range. On failure, `simtest.Report` prints
-`PIN: echo '<seed> <Test>' >> testdata/seeds.txt`. **Pinning a seed in the
-repo therefore puts it in every continuous E1 chunk and every normal
-`go test` run for free.** No labexp manifest change is needed.
-
-Today E1's file holds 2 seeds, `166963932986536` and `1`.
-
-### The workflow (auto-triage does steps 1–4, Nick does step 5)
-
-1. **Reproduce:**
-   - Replay with `--seed N` and with the full chunk, at the recorded
-     commit, twice.
-   - If the failure doesn't repeat, label it `flaky`. Then hunt for the
-     nondeterminism; the harness's determinism check, `simtest` digests,
-     helps here. Flakiness is itself a bug against the determinism contract.
-2. **Minimize:**
-   - **rapid:** shrinks on its own; take the minimal case and `-rapid.seed`.
-   - **go fuzz:** `-fuzzminimizetime` is set in the manifest.
-   - **object-store DST:** use the schedule shrinker (`E2E_SHRINK_DEMO`,
-     `pinned_schedules_test.go`).
-   - **mini-gateway:** same pattern, via `scripts/sweep.sh` seeds.
-3. **Keep it as a test, on branch `opus/bug-<fp8>`** in a target-repo
-   worktree:
-
-   | Source | Saved where | Runs again in |
-   | --- | --- | --- |
-   | DST seed | append the `PIN:` line to `<pkg>/testdata/seeds.txt` with a note `# <fp8> <date> <one-line cause>` | every E1 chunk, plus `go test` |
-   | Fuzz crasher | commit the exported file to `<pkg>/testdata/fuzz/<Target>/<hash>` | the seed corpus runs on every `go test` |
-   | rapid | an explicit example test, `TestProp…/regression_<fp8>`, or rapid's fail file in testdata | `go test` and the rapid experiment |
-   | Bug in labexp itself | a `waveN_adversarial_test.go` case in `labexp/agent_work/scripts/adversarial/`. Promote it per `docs/adversarial-testing.md` (deterministic, < 200 ms, guards an invariant). | the nightly adversarial experiment |
-
-   Add the fix if it's clear. Run the repo gate (`make gate` or `ci` in
-   mini-gateway, `go test ./...` plus `-race` in object-store). Mark the
-   inbox item `needs-nick`.
-4. **Fold in nearby edge cases (still agent-only):**
-   - Run a bounded neighbourhood sweep: foreground
-     `labexp run --seeds N-500..N+500` at the fix commit.
-   - Re-sweep with chunk sizes 1 and `maxChunkSize` to find boundary and
-     cross-seed effects.
-   - For E1, also run the same seed under `-race`. Pinned seeds and one
-     unpinned seed run under race (`race_on_test.go`).
-   - Any new fingerprint becomes its own inbox item.
-   - If the bug class suggests a new attack, add it to the repo's adversarial
-     list, as `docs/adversarial-testing.md` §3 describes for labexp.
-5. **Nick approves landing.** The repo's own flow lands the branch. The
-   ledger entry becomes `fixed-in <sha>`. From then on, if the fingerprint
-   reappears on a descendant of `<sha>`, the scan raises a **regression**
-   item (§3).
-
-### Dedup, so Nick sees each bug once
-
-- **Identity:** (experiment, normalized fingerprint). This needs G1. Without
-  it, the probe showed one bug producing one identity per seed.
-- **Ledger:** `~/AI/labexp-ops/known-failures.tsv` holds `fp, experiment,
-  first_run, last_run, count, state (new|triaging|needs-nick|fixed-in
-  <sha>|wontfix|infra), owner, inbox file`. Only the scan and the triage
-  agent write it.
-- **One inbox file per identity, ever.** Repeats only update `count` and
-  `last_run`. Twin reports state *changes*, not occurrences.
-- **Near-duplicates** (same test, different assertion) are triaged as
-  separate items. The triage agent may mark one `dup-of <fp8>`, which
-  silences it.
-
----
-
-## 6. First-week rollout
-
-**Stage 0 (days 1–2, no continuous runs yet):**
-- Opus/Sonnet build the ★ items: G1, G2 (record and refuse, plus
-  `--at-commit`), G3, G4, G5, plus G6, G7 and G10. These are small labexp
-  changes with tests and a Fable review. They land in lab-tools.
-- Opus/Sonnet create the dedicated `object-store-labexp` checkout and the
-  sync timer, and save the fingerprint query.
-- Twin starts polling `~/AI/labexp-ops/`.
-- Astra/Sol close the stale labexp board (G12).
-- Stage 0 is done when a planted failure produces exactly one inbox item
-  with the §4 fields, and that item is replayed at its commit by a fresh
-  agent with no other context. The planted failure runs in the throwaway
-  store against a toy repo, never in the target repos.
-
-**Stage 1 (days 2–4): `object-store/dst-e1-put-get` continuous**, alone.
-- **Why this one first:** it is seed-deterministic, pinning is built in, it
-  writes event logs on failure, it is already proven twice, and it is the
-  cheapest (1 core).
-- **Settings:** `-target-seeds 100000`, adaptive chunks (≤ 50), budget
-  unchanged (2000m / 2 GiB).
-- **Success after 24 h:**
-  - ≥ 100k seeds, and the campaign reaches `completed` on its own.
-  - The daemon is `active` with 0 restarts. Twin's staleness checks never
-    fired.
-  - No unexplained `infra_error`.
-  - GC ran. The disk delta is under 1 GiB.
-  - Either no failures, or every failure is an inbox item that was triaged
-    to `needs-nick` or closed.
-  - The digest line arrived daily.
-- **Stop conditions (pause and tell Nick):**
-  - The breaker trips for a reason triage can't explain.
-  - 3 or more infra errors in an hour.
-  - Hostguard throttles for more than 1 h.
-  - Free disk drops below 30 GiB.
-  - Host load stays above 6 for 30 min while other tenants are active.
-  - Nick says stop. To stop: `labexp campaign pause e1-continuous-s1`.
-
-**Stage 2 (days 4–6):**
-- Add `object-store/erasure-roundtrip` continuous.
-- Add one object-store fuzz rotation: start with `FuzzNodeOps` and
-  `FuzzSimSchedule`, 10-min chunks, priority 30, with `exportPaths`.
-- Add the nightly labexp adversarial-suite experiment.
-- Re-run E1 to `-target-seeds` = cursor + 100k per day, or leave it open
-  (`-target-seeds 0`) once D3 allows.
-- Same success criteria, plus fuzz crashers land in `artifacts/`.
-
-**Stage 3 (week 2):**
-- mini-gateway (after D2): the DST scenario sweep goes continuous.
-- `race-long`, `soak` and `loadgen-conservation` run nightly through the
-  cadence timer (G9).
-- Audit the seedless test for seed control first.
-
-**Stage 4 (later):**
-- Benchmarks with regression thresholds.
-- k3s Release It! soak in an approved overnight window. This needs c05 and
-  c06 images, which need Docker, sudo and a registry from Nick.
-- Mutation testing on labexp's engine and parser (`docs/adversarial-testing.md` §5).
-
-### Decisions for Nick
-
-Each comes with a recommended default.
-
-1. **D1: Approve Stage 0 and Stage 1 as written.** Default: yes. Stage 0
-   labexp code is built by Opus/Sonnet and reviewed by Fable.
-2. **D2: What labexp tests.** Default: **only pushed `origin/main`, in a
-   dedicated detached checkout per repo.** mini-gateway's 12 unpushed local
-   commits join the rotation once you push or land them.
-3. **D3: Budget.** Default: keep **2000m / 2 GiB** through Stage 2.
-   Reconsider (for example 4000m / 4 GiB) only after a clean Stage 2 week.
-   Seed campaigns run with bounded targets until then.
-4. **D4: What the Opus seat may do without asking.** Default:
-   - Replay, triage, write inbox items and prepare **local** fix or pin
-     branches: yes.
-   - Restart a dead daemon, or resume a breaker that triage closed as
-     infra: yes, with a note.
-   - Land in target repos, or resume after a product-bug trip: never.
-5. **D5: Off-host failure backups.** Default: enable
-   `labexp gc --backup-failures` to the existing R2 `lab-artifacts` bucket.
-   Artifacts are test logs and event logs, with no secrets.
-6. **D6: Notification channel.** Default: **Twin only.** Immediate messages
-   for `needs-nick`, regressions, unexplained breaker trips and monitoring
-   outages, plus one green line per day. No Grafana alerting or Alertmanager
-   for now; that is a separate platform chunk if you want phone pushes
-   without Twin.
+1. **Approve the model and Stage 1.** Default: **yes.**
+   - The registry is the manifests, and the rotation is self-driving.
+   - Campaigns are optional.
+   - The Stage 1 build list is B1–B5, B7, and GC and status from B8.
+2. **Queue order.** Default: **round-robin with weight 1 for every item.**
+   Shuffle per cycle is available, but off.
+3. **Knob randomization bounds.** Default: knobs **off in Stage 1**. In
+   Stage 2, knobs are limited to values each harness already supports and
+   that its tests consider valid, with no fault rates above what the
+   harness's own scenarios use. Each repo's manifest PR states the bounds.
+4. **Assertions default.** Default: **on for every item that can switch.**
+   Assertions-off runs exist only as separate `bench` items.
+5. **Budget.** Default: **keep 2000m CPU / 2 GiB** through Stage 2. Raising
+   it is always your call.
+6. **What labexp tests.** Default: **pushed `origin/main` only**, in
+   dedicated `<repo>-labexp` checkouts. This means mini-gateway's 12 local
+   commits wait until you push them.
+7. **Who hears what.** Default:
+   - **Nothing per failure.** Failures accumulate in the store and the
+     daily `DIGEST.md` for analysis later.
+   - Twin raises only **machine-down** events (stale heartbeat or status).
+   - Optional AI triage runs only when you ask, or on a schedule you set.

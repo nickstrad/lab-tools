@@ -168,6 +168,16 @@ Both were generalized from the live nickstradlab instance at
 `~/AI/shared_state`. The `sstate` tool is the source of truth for the
 mechanics.
 
+## Agent skills (Claude Code, Codex, Antigravity)
+
+[agent-skills/](agent-skills/) holds global skills shared by every agent CLI. One `SKILL.md` per skill is symlinked into `~/.claude/skills`, `~/.codex/skills` and `~/.gemini/config/skills` by `agent-skills/install.sh`, so a `git pull` updates all three.
+
+- [save-ongoing-work](agent-skills/save-ongoing-work/SKILL.md): saves the current thread to `~/AI/ongoing-work/<date>-<slug>/` as a self-contained `HANDOFF.md`, artifacts that would otherwise be lost, and `resume.sh`, which reopens the exact CLI session. Keeps `~/AI/ongoing-work/INDEX.md` current.
+
+```sh
+~/Software/lab-tools/agent-skills/install.sh
+```
+
 ## shared_state coordination (sstate)
 
 `sstate` keeps shared_state coordination data in SQLite: plans of chunks,

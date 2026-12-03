@@ -1,0 +1,42 @@
+# Artifact definition template. Copy this folder to labext/<artifact>/ and fill it in.
+# Schema: ../ARTIFACT-CONTRACT.md section 2. Everything here is in the artifact's own
+# terms: its argv, its variable names, its output formats. Nothing here names labexp.
+#
+# STATUS (keep this block honest)
+#   entrypoints  WORKING | STUB   does each argv run today as written?
+#   build        WORKING | STUB   does a builder produce this artifact per commit? (plan B11)
+apiVersion: labext/v1
+kind: ArtifactDefinition
+contract: 1                       # ARTIFACT-CONTRACT.md version
+name: example-repo                # stable; the artifact store and run history hang off it
+form: source                      # source | binary | image (contract section 2)
+source:
+  repo: https://example.invalid/example-repo.git
+  ref: main                       # built from the pushed ref only
+
+build:
+  status: stub
+  steps:
+    - export the commit into the artifact store
+    - go build ./... && go vet ./...
+    - write artifact.json from this file plus commit, toolchain and tree digest
+
+entrypoints:
+  - name: dst-scenario            # one runnable harness; becomes one queue item
+    argv: ["go", "test", "./test/e2e", "-run=^TestScenario$", "-count=1", "-p=1", "-timeout=10m", "-json"]
+    workdir: "."
+    needs: {toolchain: go, network: false, services: []}
+    seed:                         # contract section 4: range | single | duration | none
+      mode: range
+      base: {env: DST_SEED_BASE}  # the artifact's own names; the wrapper binds to them
+      count: {env: DST_SEEDS}
+      single: {flag: -seed}
+    config:                       # settings the harness already accepts, with legal values
+      - {name: regions, env: E2E_REGIONS, values: ["3", "5"], default: "3"}
+    assertions: {mode: always}    # contract section 5: always | env | flag | tag | none
+    outputs:
+      results: go-test-json       # contract section 6
+      diagnostics: {env: DST_ARTIFACTS}
+      summary: null               # or {env: SUMMARY_PATH} for results: summary-json
+    stop: {mode: self}            # or {mode: file, path: {env: STOP_FILE}}
+    practices: [replay-line, pinned-seeds, determinism-check]

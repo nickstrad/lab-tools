@@ -1,0 +1,30 @@
+# The labext queue: which wrappers labexp's queue consumes, in cycle order.
+# "Update labext's queue" means editing this file and the wrapper folders it lists.
+#
+# STATUS: DEFINITION ONLY. Nothing reads this file yet. `labexp registry sync` (plan B1)
+# will apply each listed manifest and disable registered items that are no longer listed.
+# Until then, registration is by hand: `labexp exp apply labext/<wrapper>/labexp.yaml`.
+#
+# Rules for the sync (B1) and for `labext lint` (V10, V11):
+#   - every `items` entry must be an experiment slug in that wrapper's labexp.yaml and an
+#     entrypoint name in its artifact.yaml;
+#   - an experiment in a manifest that is not listed here is not registered;
+#   - per-item switches (enabled, priority, later rotation) stay in labexp.yaml.
+#
+# `state` is a note for readers, not a switch:
+#   live     an earlier revision of this item is registered in the live daemon (2026-12-03)
+#   defined  the wrapper exists but the item has never been registered
+apiVersion: labext/v1
+kind: Queue
+queue:
+  - wrapper: object-store
+    artifact: object-store/artifact.yaml
+    manifest: object-store/labexp.yaml
+    items:
+      - {name: dst-e1-put-get, state: live}
+      - {name: erasure-roundtrip, state: live}
+  - wrapper: mini-gateway
+    artifact: mini-gateway/artifact.yaml
+    manifest: mini-gateway/labexp.yaml
+    items:
+      - {name: loadgen-conservation, state: live}

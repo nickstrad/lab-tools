@@ -1,0 +1,58 @@
+# Artifact definition for object-store: what the artifact is, in the artifact's own terms.
+# Schema: ../ARTIFACT-CONTRACT.md section 2 (this file is the descriptor minus the
+# per-build fields commit, built and digest, which the builder adds; plan item B11).
+#
+# STATUS
+#   entrypoints  WORKING  both run today exactly as written, from a source checkout
+#   build        STUB     no builder exists (plan B11-B13); nothing reads this file yet
+apiVersion: labext/v1
+kind: ArtifactDefinition
+contract: 1
+name: object-store
+form: source                      # the repository tree at one commit; the host supplies Go
+source:
+  repo: https://github.com/nickstrad/object-store.git
+  ref: main                       # artifacts are built from pushed origin/main only
+
+build:                            # STUB (B11). The recipe the builder will run per new commit.
+  status: stub
+  steps:
+    - export the commit into the artifact store (B12)
+    - go build ./... && go vet ./...          # the tree must compile before it is queued
+    - write artifact.json from this file plus commit, toolchain and tree digest
+
+entrypoints:
+  - name: dst-e1-put-get          # DST put/get, multi-region, tier S
+    argv: ["go", "test", "./test/e2e", "-run=^TestE1MultiRegionPutGetS$", "-count=1", "-p=1", "-parallel=1", "-timeout=10m", "-json"]
+    workdir: "."
+    needs: {toolchain: go, network: false, services: []}
+    seed:
+      mode: range
+      base: {env: DST_SEED_BASE}
+      count: {env: DST_SEEDS}
+      single: {flag: -seed}
+    config:
+      - {name: fullSeeds, env: E2E_FULL_SEEDS, values: ["1"], default: ""}   # run every requested seed
+    assertions: {mode: always}    # sim invariants and harness checks have no off switch
+    outputs:
+      results: go-test-json
+      diagnostics: {env: DST_ARTIFACTS}       # failing seed's event log
+      summary: null
+    stop: {mode: self}
+    practices: [replay-line, pinned-seeds, determinism-check]
+
+  - name: erasure-roundtrip       # erasure-coding round-trip property test
+    argv: ["go", "test", "./internal/erasure", "-run=^TestPropRoundTrip$", "-count=1", "-p=1", "-timeout=4m", "-json"]
+    workdir: "."
+    needs: {toolchain: go, network: false, services: []}
+    seed:
+      mode: single
+      single: {flag: -rapid.seed}
+    config: []
+    assertions: {mode: always}
+    outputs:
+      results: go-test-json
+      diagnostics: null
+      summary: null
+    stop: {mode: self}
+    practices: []                 # rapid prints its own replay hint, not a REPLAY: line (OS-3)

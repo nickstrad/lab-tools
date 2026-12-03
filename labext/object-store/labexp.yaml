@@ -1,6 +1,16 @@
-# Worked example of the labexp repo interface (labexp/INTERFACE.md). Repo-side gaps are the
-# OS-* tweaks in INTERFACE.md section 10. Editing this file does not change the live daemon
-# until someone runs `labexp exp apply` on it.
+# labexp wrapper for the object-store artifact: the queue registration.
+# This is the only file that knows both sides. It binds labexp's seed cursor, bundle
+# directory and limits to the names the artifact declares in ./artifact.yaml.
+# Format: labexp/INTERFACE.md. Artifact side: ../ARTIFACT-CONTRACT.md.
+#
+# STATUS
+#   dst-e1-put-get     WORKING  an earlier revision is registered in the live daemon and passed
+#   erasure-roundtrip  WORKING  acceptance on 2026-12-03. This file adds a go test -timeout and the
+#                               interface block; it parses with labexp built from main and has not
+#                               been applied to the live daemon.
+#   artifact binding   STUB     repo.localPath is a source checkout, not a built artifact (plan B11-B13)
+#
+# Editing this file changes nothing live until someone runs `labexp exp apply` on it.
 apiVersion: labexp/v1
 repo:
   slug: object-store
@@ -49,7 +59,7 @@ experiments:
       estMemoryMb: 384
       maxMemoryMb: 1024
       timeoutSec: 300
-    interface:                        # L1-: rapid prints its own replay, not a REPLAY: line (tweak OS-3)
+    interface:                        # L1-: rapid prints its own replay, not a REPLAY: line (OS-3)
       version: 1
       capabilities: [run, property, assertions]
       assertions:

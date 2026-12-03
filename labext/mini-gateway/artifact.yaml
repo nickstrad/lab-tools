@@ -1,0 +1,38 @@
+# Artifact definition for mini-gateway: what the artifact is, in the artifact's own terms.
+# Schema: ../ARTIFACT-CONTRACT.md section 2 (this file is the descriptor minus the
+# per-build fields commit, built and digest, which the builder adds; plan item B11).
+#
+# STATUS
+#   entrypoints  WORKING  runs today exactly as written, from a source checkout
+#   build        STUB     no builder exists (plan B11-B13); nothing reads this file yet
+apiVersion: labext/v1
+kind: ArtifactDefinition
+contract: 1
+name: mini-gateway
+form: source                      # the repository tree at one commit; the host supplies Go
+source:
+  repo: https://github.com/nickstrad/mini-gateway.git
+  ref: main                       # artifacts are built from pushed origin/main only
+
+build:                            # STUB (B11). The recipe the builder will run per new commit.
+  status: stub
+  steps:
+    - export the commit into the artifact store (B12)
+    - go build ./... && go vet ./...          # the tree must compile before it is queued
+    - write artifact.json from this file plus commit, toolchain and tree digest
+
+entrypoints:
+  - name: loadgen-conservation    # load generator conservation check
+    argv: ["go", "test", "./internal/loadgen", "-run=^TestConservationHoldsOnEveryExitPathUnderRandomEvents$", "-count=1", "-p=1", "-timeout=150s", "-json"]
+    workdir: "."
+    needs: {toolchain: go, network: false, services: []}
+    seed:
+      mode: none                  # sweeps fixed seeds 1-200 inside the test (MG-2 makes it `range`)
+    config: []
+    assertions: {mode: always}
+    outputs:
+      results: go-test-json
+      diagnostics: null
+      summary: null
+    stop: {mode: self}
+    practices: []

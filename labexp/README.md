@@ -19,22 +19,24 @@ To use a persistent configuration:
 ```sh
 GOBIN="$HOME/.local/bin" CGO_ENABLED=0 go install ./cmd/labexp
 labexp init
-labexp exp apply manifests/object-store.yaml
+labexp exp apply ../labext/object-store/labexp.yaml
 labexp exp list --json
 labexp run --seed 42 object-store/erasure-roundtrip
 labexp runs list --json
 ```
 
-The contract a repository follows to have its tests and harnesses run is
-[INTERFACE.md](INTERFACE.md). It covers manifest fields, seeds and `REPLAY:`
-lines, assertions, config knobs and the capability registry. Start a new
-repo from the annotated `manifests/template.yaml`.
+Repositories don't know about labexp. A repo is built into a runnable
+artifact that follows the [artifact contract](../labext/ARTIFACT-CONTRACT.md),
+and a wrapper in [`labext/`](../labext/README.md) registers its harnesses
+here. [INTERFACE.md](INTERFACE.md) is the wrapper side: manifest fields, how
+seeds, results and stop signals bind to an artifact, assertions, config
+knobs and the capability registry.
 
-Adjust the repository paths in the starter manifests before importing them if
-your checkouts live elsewhere. The object-store manifest contains a seeded
-erasure property test and an E1 deterministic seed sweep. The mini-gateway
-manifest exercises its load generator's conservation test. For another Go project,
-copy `manifests/template.yaml` and set its repository slug and checkout path.
+Adjust the paths in the wrapper manifests before importing them if your
+checkouts live elsewhere. The object-store wrapper contains a seeded erasure
+property test and an E1 deterministic seed sweep. The mini-gateway wrapper
+exercises its load generator's conservation test. For another project, copy
+the `labext/template/` folder.
 
 Use `labexp runs show` for the recorded result, `labexp runs logs` for output,
 and `labexp replay` to repeat a recorded invocation. Each run preserves its
@@ -83,7 +85,9 @@ labexp query --json -- "$(cat agent_work/queries/sqlite-profiles-and-failures.sq
 ## Kubernetes scenarios
 
 Scenarios create a private namespace for each run and remove it during
-teardown. Timed canary and load drivers should watch the file named by
-`LABEXP_STOP_FILE`. When it appears, flush results and exit before the
-shutdown grace period expires. Timed driver images need `/bin/sh` and
+teardown. labexp names a stop file for timed canary and load drivers in
+`LABEXP_STOP_FILE`. The wrapper's driver command passes that path to the
+driver's own stop input ([INTERFACE.md §4.8](INTERFACE.md)). When the file
+appears, the driver flushes results and exits before the shutdown grace
+period expires. Timed driver images need `/bin/sh` and
 `sleep`. The live lab verified this contract for both drivers.

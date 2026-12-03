@@ -1,0 +1,171 @@
+# labext: the bridge between repo artifacts and labexp's queue
+
+labexp runs tests and harnesses from other repositories in a self-driving
+queue. Those repositories know nothing about labexp or lab-tools. This folder
+is the bridge between the two sides, and the only place that knows both.
+
+- **Status:** proposed with the
+  [continuous operation plan](../docs/labexp-continuous-operation-plan.md),
+  2026-12-03. Nothing here is approved, and nothing here changed the live
+  daemon.
+- **What works today:** the three wrapper manifests parse with a labexp built
+  from this main. An earlier revision of each item is registered in the live
+  daemon and passed acceptance.
+- **What is a stub:** building artifacts, the artifact store, and anything
+  that reads `queue.yaml` or `artifact.yaml`. See [Status](#status).
+
+## The two sides
+
+| Side | Owner | What it is | Defined in |
+| --- | --- | --- | --- |
+| **Artifact** | the source repo, or a build system acting for it | A runnable bundle built from one commit. It names its own inputs: how it takes a seed and configuration, how assertions switch, what it writes, how it exits and stops. | [ARTIFACT-CONTRACT.md](ARTIFACT-CONTRACT.md) |
+| **Wrapper** | lab-tools (this folder) | Adapts one artifact to labexp's queue: registration, seed and configuration delivery, capture, replay. | [labexp/INTERFACE.md](../labexp/INTERFACE.md) |
+
+The artifact contract names no runner. A repo's only job is to be buildable
+into an artifact of that shape. It is the builder's and the wrapper's job to
+make that artifact run in the queue, not labexp's job to look inside a repo
+and work out what it can do.
+
+**Artifacts will be built from these repos.** A later build step in
+lab-tools, triggered by new commits on each repo's `origin/main`, builds the
+runnable artifacts from object-store and mini-gateway (plan items B11–B13).
+That pipeline doesn't exist yet. Until it does, a wrapper points at a source
+checkout, which is the `source` form of an artifact without the versioning.
+
+## Layout
+
+```text
+labext/
+├── README.md                 this file
+├── ARTIFACT-CONTRACT.md      the generic artifact contract, v1
+├── queue.yaml                which wrappers are in the queue, in cycle order
+├── template/                 copy this folder to add an artifact
+│   ├── artifact.yaml
+│   └── labexp.yaml
+├── object-store/
+│   ├── artifact.yaml         the artifact, in its own terms
+│   └── labexp.yaml           the wrapper: labexp registration for its entrypoints
+└── mini-gateway/
+    ├── artifact.yaml
+    └── labexp.yaml
+```
+
+There is one folder per artifact, and today one artifact per source repo.
+
+## How a wrapper is structured
+
+A wrapper folder has two files, one for each side.
+
+**`artifact.yaml` describes the artifact and never mentions labexp.**
+- Where the artifact comes from: source repo, ref, form.
+- A build recipe (a stub today).
+- One `entrypoints` entry per runnable harness, with:
+  - its exact argv;
+  - the environment variables and flags it takes its seed and configuration
+    through, by the artifact's own names;
+  - its assertions mode, its outputs and how it stops.
+
+Its schema is the artifact contract's descriptor without the per-build
+fields. The builder will add the commit, toolchain and digest and write the
+result into the bundle as `artifact.json`. If a repo or another system later
+ships bundles that carry their own descriptor, this file shrinks to the
+`source` block.
+
+**`labexp.yaml` is the queue registration.**
+- It is a `labexp/v1` manifest with one experiment per wrapped entrypoint.
+- It binds labexp's side to the names in `artifact.yaml`. For example,
+  labexp's seed cursor (`{{.SeedBase}}`, `{{.SeedCount}}`) goes to
+  object-store's `DST_SEED_BASE` and `DST_SEEDS`, and labexp's run directory
+  (`{{.ArtifactDir}}`) goes to `DST_ARTIFACTS`.
+- It adds what only the queue cares about: resource estimates and limits,
+  chunk sizes, priority, and the capabilities labexp may rely on.
+
+One **wrapper** in the brief's sense is one entrypoint in `artifact.yaml`
+plus the experiment in `labexp.yaml` that binds it. The three seeded here:
+
+| Wrapper | Artifact entrypoint | labexp item |
+| --- | --- | --- |
+| object-store DST put/get | `dst-e1-put-get` | `object-store/dst-e1-put-get` |
+| object-store erasure property | `erasure-roundtrip` | `object-store/erasure-roundtrip` |
+| mini-gateway loadgen conservation | `loadgen-conservation` | `mini-gateway/loadgen-conservation` |
+
+## How the queue consumes it
+
+1. [`queue.yaml`](queue.yaml) lists the wrapper folders and items that belong
+   in the queue, in cycle order.
+2. `labexp registry sync` (plan B1, not built) applies each listed
+   `labexp.yaml` to labexp's registry. Changed items are updated. Items no
+   longer listed are disabled, never deleted.
+3. The daemon cycles the registry as the plan describes.
+4. With plan B13, each turn resolves the wrapper's artifact for the newest
+   built commit and runs inside that immutable bundle.
+
+labexp never reads the source repositories for registration. It reads only
+this folder.
+
+**Today** step 2 is done by hand, and only when Nick approves it:
+
+```sh
+labexp exp apply labext/object-store/labexp.yaml
+```
+
+That needs a labexp built from this main. The binary installed at 17:15 on
+2026-12-03 rejects the `interface:` block.
+
+## Adding a new harness artifact
+
+Adding a harness never touches labexp's core, and never teaches the repo
+anything about labexp.
+
+**A new harness in a repo that already has a folder:**
+1. Add an `entrypoints` entry to `<repo>/artifact.yaml`, using the names the
+   harness already accepts.
+2. Add the matching experiment to `<repo>/labexp.yaml`.
+3. Add the item to `queue.yaml`.
+
+**A new repo:**
+1. Copy `template/` to `labext/<artifact>/`.
+2. Fill in `artifact.yaml` from the repo as it is. If the harness can't meet
+   the [artifact contract](ARTIFACT-CONTRACT.md), for example it has no seed
+   input, record the gap as an artifact-input requirement
+   ([INTERFACE.md §10](../labexp/INTERFACE.md#10-what-the-repos-must-do-artifact-input-requirements)).
+   The fix is a change to the harness in its own terms, landed in that repo's
+   own flow.
+3. Bind each entrypoint in `labexp.yaml`.
+4. Add the wrapper to `queue.yaml`.
+
+Keep the `STATUS` comment at the top of each file true.
+
+## Why the bridge lives here and not in each repo
+
+Nick raised two placements: a lab ext folder inside each repo, or a new lab
+ext folder. This folder is the second one.
+
+| | `labext/` in lab-tools (chosen) | a lab ext folder in each repo |
+| --- | --- | --- |
+| Who knows labexp | lab-tools only | every repo carries labexp's format |
+| A labexp format change | one commit here | a commit in every repo |
+| "Update the queue" | edit one folder | edit N repos, then discover them |
+| A repo without lab access | still wrappable | must adopt lab conventions first |
+| Binding and harness change together | two commits, two repos | one commit |
+
+The last row is the real cost. It is contained because the artifact contract
+makes the harness publish its inputs, so a rename shows up as a contract
+change, not a silent break.
+
+**If a repo-side folder ever exists,** it may hold only what packages the
+artifact in the contract's shape: a build script and the descriptor
+(`artifact.json`). It still must not name labexp, carry a labexp manifest or
+read `LABEXP_*` variables. The wrapper stays here.
+
+## Status
+
+| Piece | State |
+| --- | --- |
+| `ARTIFACT-CONTRACT.md` | written, v1, proposed |
+| `object-store/labexp.yaml`, `mini-gateway/labexp.yaml` | **working definitions.** They parse with labexp from main (checked in a throwaway store, 2026-12-03). The live daemon holds an earlier revision of the same three items, without the `interface:` block and the `go test -timeout` flag. These files have not been applied to it. |
+| `artifact.yaml` entrypoints | **working.** Each argv runs today from a source checkout. |
+| `artifact.yaml` `build` blocks | **stub.** No builder exists (B11). |
+| `repo.localPath` in the wrappers | **stub for the artifact binding.** It points at the working checkouts in `~/Software/`, not at a built artifact (B12, B13). mini-gateway's working checkout was 12 commits behind `origin/main` on 2026-12-03. |
+| `queue.yaml` | **definition only.** Nothing reads it (B1). |
+| `template/` | ready to copy. `template/labexp.yaml` parses with labexp from main. |

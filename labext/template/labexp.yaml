@@ -1,12 +1,14 @@
-# labexp manifest template — copy to manifests/<repo>.yaml (later: <repo>/.labexp.yaml, plan B1)
-# and fill it in. Every field is defined in labexp/INTERFACE.md; the "§" notes point
-# at the section each field implements. Unknown fields are rejected (strict parsing).
+# labexp wrapper template: the queue registration for one artifact. Copy this folder to
+# labext/<artifact>/, fill in artifact.yaml first, then bind each entrypoint here.
+# Every field is defined in labexp/INTERFACE.md; the "§" notes point at its sections.
+# The artifact's own names (env vars, flags) come from ./artifact.yaml and never the
+# other way round: the artifact must not read LABEXP_* names. Unknown fields are rejected.
 apiVersion: labexp/v1                         # §3: manifest format version
 repo:
   slug: example-repo                          # §3.1: stable id; history hangs off it — never rename
-  localPath: /home/nick/Software/example-repo # §3.1: the checkout labexp runs in (use a dedicated
-                                              #   <repo>-labexp detached checkout once plan B7 lands)
-  defaultRef: main                            # §3.1: branch that checkout tracks (recorded; enforced by B7)
+  localPath: /home/nick/Software/example-repo # §3.1: where the artifact is on disk. Today: a source
+                                              #   checkout. With plan B12/B13: the artifact store.
+  defaultRef: main                            # §3.1: the ref the artifact is built from (recorded only)
 experiments:
   # ---------------------------------------------------------------------------------
   # L0 "runnable" (§2): one command + parser + exit codes. The smallest conforming item.
@@ -97,15 +99,20 @@ experiments:
   #   resources: {estCpuMillis: 1000, estMemoryMb: 768, maxMemoryMb: 1536, timeoutSec: 900}
   #   interface: {version: 1, capabilities: [run, fuzz, corpus-export, artifacts-dir]}
   #
-  # Shell harness reporting a JSON summary (§4.6 custom-json): the script writes
-  # $LABEXP_SUMMARY_PATH and exits 0 green / 1 failed / 2 setup error (§4.7).
+  # Shell harness reporting a JSON summary (§4.6 custom-json). The artifact names its own
+  # summary variable (here SUMMARY_PATH) in artifact.yaml; the wrapper points it at the
+  # path labexp reads. Exit 0 green / 1 failed / 2 setup error (§4.7).
   # - slug: sweep-script
   #   kind: dst
   #   backend: local
   #   seedMode: range
   #   command:
   #     argv: ["scripts/sweep.sh"]
-  #     env: {SWEEP_SEED_BASE: "{{.SeedBase}}", SWEEP_SEEDS: "{{.SeedCount}}", RUN_DIR: "{{.ArtifactDir}}"}
+  #     env:
+  #       SWEEP_SEED_BASE: "{{.SeedBase}}"
+  #       SWEEP_SEEDS: "{{.SeedCount}}"
+  #       RUN_DIR: "{{.ArtifactDir}}"
+  #       SUMMARY_PATH: "{{.ArtifactDir}}/summary.json"
   #     parser: custom-json
   #   resources: {estCpuMillis: 1000, estMemoryMb: 512, maxMemoryMb: 1536, timeoutSec: 3600}
   #   interface: {version: 1, capabilities: [run, seeded-sweep, replay-line, summary-json, artifacts-dir]}

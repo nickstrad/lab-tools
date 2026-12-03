@@ -1,19 +1,41 @@
 # Home Lab Platform — current state
 
-## labexp continuous operation plan v2 (self-driving queue), 2026-12-03 — awaiting Nick's approval
+## labexp continuous operation plan v2 (self-driving queue, repos decoupled), 2026-12-03 — awaiting Nick's approval
 
-[The plan](docs/labexp-continuous-operation-plan.md) was revised per Nick's
-queue-model brief. It replaces v1 (09e4a12), whose campaign and AI-triage
-design is retired. The plan is self-reviewed by Opus and is still a plan
-only. No campaigns, manifest, unit or target-repo changes were made, and
-nothing in v1 or v2 is approved.
+[The plan](docs/labexp-continuous-operation-plan.md) is a plan only. No
+campaigns, unit, live-registry or target-repo changes were made, and nothing
+in v1, v2 or the decoupling revision is approved.
 
-**Model:**
-- Manifests that follow a written repo convention are the registry.
+**Decoupling revision (Fable, at Nick's direction, 2026-12-03).** Repos no
+longer know about labexp or lab-tools:
+- A repo's only job is to be buildable into a runnable artifact that follows
+  the generic [artifact contract](labext/ARTIFACT-CONTRACT.md). The artifact
+  names its own inputs, and the contract names no runner.
+- lab-tools owns the wrappers, in the new [`labext/`](labext/README.md)
+  bridge folder: one folder per artifact, holding `artifact.yaml` (the
+  artifact in its own terms) and `labexp.yaml` (the queue registration), plus
+  `queue.yaml`.
+- [`labexp/INTERFACE.md`](labexp/INTERFACE.md) is now the wrapper side only.
+  Its fields, capabilities and validation are unchanged, and no labexp code
+  changed.
+- The in-repo `.labexp.yaml` idea and repo items OS-1 and MG-5 are withdrawn.
+- Artifacts will be built from the repos by a lab-tools build step. It is
+  planned as B11 (builder), B12 (store by commit) and B13 (the queue picks
+  the artifact for a commit), and is not built.
+
+**What exists in `labext/`:**
+- Wrappers for the three registered items: object-store `dst-e1-put-get` and
+  `erasure-roundtrip`, and mini-gateway `loadgen-conservation`.
+- The manifests moved there from `labexp/manifests/`. They parse with labexp
+  built from main, and have not been applied to the live daemon.
+- Stubs: the `build` recipes, the artifact binding (`repo.localPath` is
+  still a source checkout), and `queue.yaml`, which nothing reads until B1.
+
+**Model (unchanged by the decoupling):**
 - The daemon cycles enabled items round-robin, or shuffled from a recorded
   seed, forever.
-- Each run records its seeds, sampled config knobs, assertions mode and a
-  clean commit.
+- Each run records its seeds, sampled config knobs, assertions mode and the
+  artifact's commit.
 - Every outcome is saved as a bundle with a fingerprint, and the queue moves
   on.
 - A repeatedly failing item is quarantined and automatically retried on a
@@ -23,28 +45,24 @@ nothing in v1 or v2 is approved.
 Code facts:
 - Self-refill without a campaign already exists (`continuous.enabled`).
   Aging-fair packing approximates round-robin.
-- Knobs, an assertions field, manifest discovery, a quarantine state and
-  dirty-checkout detection don't exist yet.
+- Knobs, an assertions switch, registry sync, a quarantine state and artifact
+  identity don't exist yet.
 - A throwaway-store probe found that SIGSEGV, `os.Exit` and the go test
   timeout share one fingerprint, and that one bug gets a different
   fingerprint at each seed.
+- Correction: mini-gateway's working checkout is 12 commits behind
+  `origin/main`, not ahead. Nothing needs pushing, but the registered item
+  tests stale code until artifacts are built from `origin/main`.
 
-The build list is B1–B10. The plan ends with seven decisions for Nick.
+The build list is B1–B13 and the validation list is V1–V12. Stage 1 is about
+5–6 agent-days. The plan ends with eight decisions for Nick. Decisions 1, 3
+and 6 were reworded by the decoupling, and decision 8 (where the bridge
+lives and who builds artifacts) is new.
 
-**Repo interface v1 landed** with the plan, at Nick's direction (amendment
-brief, 2026-12-03). [`labexp/INTERFACE.md`](labexp/INTERFACE.md) is the
-canonical contract, extracted from object-store and mini-gateway. It has:
-- a versioned capability registry (supported, declared or reserved),
-- conformance levels L0–L2,
-- the repo-tweak items OS-* and MG-*.
-
-labexp now parses, validates and records an optional per-item `interface:`
-block. Runtime behaviour is unchanged. Fable reviewed it: PASS-WITH-NITS, all
-fixed.
-
-The template and both example manifests declare their interface. Apply them
-only with a labexp built from this main: the 17:15 binary in `~/.local/bin`
-rejects the block. The live daemon and its registry were not changed.
+labexp parses, validates and records an optional per-item `interface:`
+block (landed at 7d02551, reviewed by Fable). Apply the wrapper manifests
+only with a labexp built from main: the 17:15 binary in `~/.local/bin`
+rejects the block.
 
 ## Experiment runner, 2026-12-03
 

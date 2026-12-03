@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -437,4 +439,358 @@ func TestAdversarialW1SQLiteConcurrencyStorm(t *testing.T) {
 	// Verify SQLite integrity & foreign keys clean.
 	assertSQLiteHealthy(t, st)
 	AssertNoGoroutineLeak(t, baselineGoroutines, 4)
+}
+
+func TestAdversarialW1Durability(t *testing.T) {
+	ctx := context.Background()
+	t.Run("WALDurabilityAndReopen", func(t *testing.T) {
+		dbPath := filepath.Join(t.TempDir(), "wal-durability.db")
+		s1, err := store.Open(ctx, dbPath)
+		if err != nil {
+			t.Fatalf("store.Open s1: %v", err)
+		}
+		r1, e1 := seedRepoAndExperiment(t, s1, "wal-repo", "wal-exp")
+		if _, err := s1.AdvanceSeedCursor(ctx, e1.ID, 42); err != nil {
+			t.Fatalf("AdvanceSeedCursor: %v", err)
+		}
+		camp, err := s1.CreateCampaign(ctx, domain.Campaign{
+			Slug:         domain.MustSlug("wal-camp"),
+			ExperimentID: e1.ID,
+			GoalType:     domain.GoalContinuous,
+		})
+		if err != nil {
+			t.Fatalf("CreateCampaign: %v", err)
+		}
+		qi, err := s1.EnqueueItem(ctx, domain.QueueItem{
+			CampaignID:     &camp.ID,
+			ExperimentID:   e1.ID,
+			Priority:       60,
+			EstCPUMillis:   500,
+			EstMemMB:       128,
+			EstDurationSec: 60,
+		})
+		if err != nil {
+			t.Fatalf("EnqueueItem: %v", err)
+		}
+		run1, err := s1.CreateRun(ctx, domain.Run{
+			QueueItemID:  &qi.ID,
+			CampaignID:   &camp.ID,
+			ExperimentID: e1.ID,
+			Backend:      domain.BackendLocal,
+			Argv:         []string{"echo", "wal"},
+			ArtifactDir:  "/tmp/wal-art",
+		})
+		if err != nil {
+			t.Fatalf("CreateRun: %v", err)
+		}
+		code := 0
+		if _, err := s1.FinishRun(ctx, store.RunFinishUpdate{
+			RunID:       run1.ID,
+			Status:      domain.RunPassed,
+			ExitCode:    &code,
+			SeedsPassed: 42,
+			DurationMS:  120,
+		}, domain.RunResource{
+			RunID:        run1.ID,
+			WallMS:       120,
+			PeakRSSBytes: 64 * 1024 * 1024,
+		}); err != nil {
+			t.Fatalf("FinishRun: %v", err)
+		}
+
+		// Open a SECOND Store connection while s1 is still open (active WAL).
+		s2, err := store.Open(ctx, dbPath)
+		if err != nil {
+			_ = s1.Close()
+			t.Fatalf("store.Open s2 while s1 open: %v", err)
+		}
+		gotExp, err := s2.GetExperimentByID(ctx, e1.ID)
+		if err != nil {
+			t.Fatalf("s2.GetExperimentByID: %v", err)
+		}
+		if gotExp.SeedCursor != 43 {
+			t.Errorf("s2 saw seed_cursor=%d, want 43", gotExp.SeedCursor)
+		}
+		gotRun, err := s2.GetRun(ctx, run1.ID)
+		if err != nil || gotRun.Status != domain.RunPassed {
+			t.Errorf("s2.GetRun: got=%+v err=%v", gotRun, err)
+		}
+		assertSQLiteHealthy(t, s2)
+
+		if err := s2.Close(); err != nil {
+			t.Errorf("s2.Close: %v", err)
+		}
+		if err := s1.Close(); err != nil {
+			t.Errorf("s1.Close: %v", err)
+		}
+
+		// Reopen fresh after clean close & passive checkpoint.
+		s3, err := store.Open(ctx, dbPath)
+		if err != nil {
+			t.Fatalf("store.Open s3 after close: %v", err)
+		}
+		defer s3.Close()
+
+		gotRepo, err := s3.GetRepoByID(ctx, r1.ID)
+		if err != nil || gotRepo.Slug != r1.Slug {
+			t.Fatalf("s3.GetRepoByID: got=%+v err=%v", gotRepo, err)
+		}
+		gotExp3, err := s3.GetExperimentByID(ctx, e1.ID)
+		if err != nil || gotExp3.SeedCursor != 43 {
+			t.Fatalf("s3.GetExperimentByID: got=%+v err=%v", gotExp3, err)
+		}
+		assertSQLiteHealthy(t, s3)
+	})
+}
+
+func TestAdversarialW1DomainHostileInputs(t *testing.T) {
+	t.Run("Int64BoundaryBombs", func(t *testing.T) {
+		invalidRanges := []struct {
+			base, count int64
+			wantErr     error
+		}{
+			{0, 1, domain.ErrInvalid},
+			{-1, 1, domain.ErrInvalid},
+			{math.MinInt64, 1, domain.ErrInvalid},
+			{1, 0, domain.ErrInvalid},
+			{1, -1, domain.ErrInvalid},
+			{1, math.MinInt64, domain.ErrInvalid},
+			{math.MinInt64, math.MinInt64, domain.ErrInvalid},
+			{math.MaxInt64, 1, domain.ErrOverflow},
+			{math.MaxInt64 - 1, 2, domain.ErrOverflow},
+			{1, math.MaxInt64, domain.ErrOverflow},
+			{math.MaxInt64/2 + 1, math.MaxInt64/2 + 1, domain.ErrOverflow},
+			{math.MaxInt64, math.MaxInt64, domain.ErrOverflow},
+		}
+		for _, tc := range invalidRanges {
+			if _, err := domain.NewSeedRange(tc.base, tc.count); !errors.Is(err, tc.wantErr) {
+				t.Errorf("NewSeedRange(%d, %d) err=%v, want %v", tc.base, tc.count, err, tc.wantErr)
+			}
+		}
+
+		// Exact valid upper boundary: [MaxInt64-1, MaxInt64).
+		top, err := domain.NewSeedRange(math.MaxInt64-1, 1)
+		if err != nil {
+			t.Fatalf("NewSeedRange(MaxInt64-1, 1) failed: %v", err)
+		}
+		if top.End() != math.MaxInt64 || top.Last() != math.MaxInt64-1 {
+			t.Errorf("top range End=%d Last=%d", top.End(), top.Last())
+		}
+		chunks, err := top.Split(1)
+		if err != nil || len(chunks) != 1 || chunks[0] != top {
+			t.Errorf("top.Split(1) = %v, err=%v", chunks, err)
+		}
+
+		// Split boundary errors.
+		for _, badChunk := range []int64{0, -1, math.MinInt64} {
+			if _, err := top.Split(badChunk); !errors.Is(err, domain.ErrInvalid) {
+				t.Errorf("top.Split(%d) err=%v, want ErrInvalid", badChunk, err)
+			}
+		}
+		if _, err := (domain.SeedRange{Base: math.MaxInt64, Count: 1}).Split(1); !errors.Is(err, domain.ErrOverflow) {
+			t.Errorf("overflow SeedRange.Split err=%v, want ErrOverflow", err)
+		}
+
+		// Split huge valid range into small number of large chunks.
+		huge, err := domain.NewSeedRange(1, math.MaxInt64-1)
+		if err != nil {
+			t.Fatalf("NewSeedRange(1, MaxInt64-1): %v", err)
+		}
+		parts, err := huge.Split(math.MaxInt64 / 3)
+		if err != nil || len(parts) < 3 {
+			t.Fatalf("huge.Split(MaxInt64/3): len=%d err=%v", len(parts), err)
+		}
+		if parts[0].Base != 1 || parts[len(parts)-1].End() != math.MaxInt64 {
+			t.Errorf("huge.Split bounds mismatch: first=%+v last=%+v", parts[0], parts[len(parts)-1])
+		}
+
+		// Store.AdvanceSeedCursor int64 boundary bombs.
+		st := OpenTempStore(t)
+		ctx := context.Background()
+		_, exp := seedRepoAndExperiment(t, st, "bound-repo", "bound-exp")
+		for _, badCount := range []int64{0, -1, math.MinInt64} {
+			if _, err := st.AdvanceSeedCursor(ctx, exp.ID, badCount); !errors.Is(err, domain.ErrInvalid) {
+				t.Errorf("AdvanceSeedCursor(%d) err=%v, want ErrInvalid", badCount, err)
+			}
+		}
+		if _, err := st.AdvanceSeedCursor(ctx, exp.ID, math.MaxInt64); !errors.Is(err, domain.ErrOverflow) {
+			t.Errorf("AdvanceSeedCursor(MaxInt64) err=%v, want ErrOverflow", err)
+		}
+		// Advance cursor up to MaxInt64-2 via UpsertExperiment, then step to MaxInt64.
+		exp.SeedCursor = math.MaxInt64 - 2
+		if _, err := st.UpsertExperiment(ctx, exp); err != nil {
+			t.Fatalf("UpsertExperiment(MaxInt64-2): %v", err)
+		}
+		if _, err := st.AdvanceSeedCursor(ctx, exp.ID, 3); !errors.Is(err, domain.ErrOverflow) {
+			t.Errorf("AdvanceSeedCursor(+3 at MaxInt64-2) err=%v, want ErrOverflow", err)
+		}
+		sr, err := st.AdvanceSeedCursor(ctx, exp.ID, 2)
+		if err != nil || sr.Base != math.MaxInt64-2 || sr.End() != math.MaxInt64 {
+			t.Fatalf("AdvanceSeedCursor(+2 at MaxInt64-2) = %+v, err=%v", sr, err)
+		}
+		if _, err := st.AdvanceSeedCursor(ctx, exp.ID, 1); !errors.Is(err, domain.ErrOverflow) {
+			t.Errorf("AdvanceSeedCursor(+1 at MaxInt64) err=%v, want ErrOverflow", err)
+		}
+
+		// Budget.Add overflow.
+		maxB := domain.Budget{CPUMillis: math.MaxInt, MemoryMB: math.MaxInt}
+		if _, err := maxB.Add(domain.Budget{CPUMillis: 1}); !errors.Is(err, domain.ErrOverflow) {
+			t.Errorf("Budget.Add CPU overflow err=%v, want ErrOverflow", err)
+		}
+		if _, err := maxB.Add(domain.Budget{MemoryMB: 1}); !errors.Is(err, domain.ErrOverflow) {
+			t.Errorf("Budget.Add Mem overflow err=%v, want ErrOverflow", err)
+		}
+	})
+
+	t.Run("NonFiniteFloats", func(t *testing.T) {
+		nonFinite := []float64{math.NaN(), math.Inf(1), math.Inf(-1)}
+
+		for _, f := range append(nonFinite, -0.001) {
+			rr := domain.RunResource{RunID: 1, HostLoad1mStart: f}
+			if err := rr.Validate(); err == nil {
+				t.Errorf("RunResource.Validate accepted HostLoad1mStart=%v", f)
+			}
+
+			rp := domain.ResourceProfile{
+				ExperimentID:         1,
+				MSPerSeedP90:         f,
+				RecommendedChunkSize: 1,
+			}
+			if err := rp.Validate(); err == nil {
+				t.Errorf("ResourceProfile.Validate accepted MSPerSeedP90=%v", f)
+			}
+		}
+
+		for _, f := range nonFinite {
+			pr := domain.ParseResult{
+				Metrics: map[string]float64{"m": f},
+			}
+			if err := pr.Validate(); err == nil {
+				t.Errorf("ParseResult.Validate accepted non-finite metric=%v", f)
+			}
+		}
+	})
+
+	t.Run("ComputeResourceProfilePathological", func(t *testing.T) {
+		spec := validLocalSpec()
+		prev := domain.ResourceProfile{ExperimentID: 1, RecommendedChunkSize: 10}
+
+		// 1) 0ms wall time.
+		pZeroWall := domain.ComputeResourceProfile([]domain.ProfileSample{
+			{WallMS: 0, CPUUserMS: 500, CPUSysMS: 100, PeakRSSBytes: 1024, SeedCount: 10},
+		}, spec, prev)
+		if err := pZeroWall.Validate(); err != nil {
+			t.Errorf("0ms wall profile invalid: %v", err)
+		}
+
+		// 2) 0 seeds.
+		pZeroSeeds := domain.ComputeResourceProfile([]domain.ProfileSample{
+			{WallMS: 5000, CPUUserMS: 4000, PeakRSSBytes: 64 * 1024 * 1024, SeedCount: 0},
+		}, spec, prev)
+		if err := pZeroSeeds.Validate(); err != nil {
+			t.Errorf("0-seed profile invalid: %v", err)
+		}
+		if pZeroSeeds.MSPerSeedP90 != 0 {
+			t.Errorf("0-seed profile MSPerSeedP90=%v, want 0", pZeroSeeds.MSPerSeedP90)
+		}
+
+		// 3) Huge MaxInt64 RSS: check overflow / shrinkage on 1.25x headroom & OOM bump!
+		pHugeRSS := domain.ComputeResourceProfile([]domain.ProfileSample{
+			{WallMS: 1000, CPUUserMS: 1000, PeakRSSBytes: math.MaxInt64, SeedCount: 10},
+		}, spec, prev)
+		if err := pHugeRSS.Validate(); err != nil {
+			t.Errorf("MaxInt64 RSS profile invalid: %v", err)
+		}
+		if pHugeRSS.P95PeakRSSBytes < math.MaxInt64/2 {
+			t.Errorf("MaxInt64 RSS overflowed or went below MaxInt64/2: %d", pHugeRSS.P95PeakRSSBytes)
+		}
+		// Check whether 1.25x headroom actually SHRANK observed PeakRSSBytes!
+		if pHugeRSS.P95PeakRSSBytes < math.MaxInt64 {
+			t.Errorf("REAL DEFECT (budget.go safeScaleInt64): scaling PeakRSSBytes=MaxInt64 by 1.25x SHRANK P95PeakRSSBytes from %d down to %d (saturates at MaxInt64/2 instead of MaxInt64)",
+				int64(math.MaxInt64), pHugeRSS.P95PeakRSSBytes)
+		}
+
+		// 3b) Monotonic OOM bump regression when prev.P95PeakRSSBytes > MaxInt64/2!
+		prevHigh := domain.ResourceProfile{
+			ExperimentID:         1,
+			P95PeakRSSBytes:      math.MaxInt64 - 10,
+			RecommendedChunkSize: 10,
+		}
+		pOOMHighPrev := domain.ComputeResourceProfile([]domain.ProfileSample{
+			{WallMS: 1000, PeakRSSBytes: 1024, SeedCount: 1, OOMKilled: true},
+		}, spec, prevHigh)
+		if pOOMHighPrev.P95PeakRSSBytes < prevHigh.P95PeakRSSBytes {
+			t.Errorf("REAL DEFECT (budget.go ComputeResourceProfile): OOM bump VIOLATED monotonicity: prev=%d -> out=%d",
+				prevHigh.P95PeakRSSBytes, pOOMHighPrev.P95PeakRSSBytes)
+		}
+
+		// 3c) EstMemoryMB * bytesPerMiB int64 multiplication overflow -> PANIC!
+		hugeEstSpec := validLocalSpec()
+		hugeEstSpec.Resources.EstMemoryMB = math.MaxInt
+		hugeEstSpec.Resources.MaxMemoryMB = math.MaxInt
+		if err := hugeEstSpec.Validate(domain.KindDST, domain.BackendLocal, domain.SeedModeRange); err != nil {
+			t.Fatalf("expected hugeEstSpec to pass Validate, got: %v", err)
+		}
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("REAL DEFECT (budget.go:145 ComputeResourceProfile): valid ResourceSpec with EstMemoryMB=MaxInt caused int64 overflow PANIC on empty samples: %v", r)
+				}
+			}()
+			p := domain.ComputeResourceProfile(nil, hugeEstSpec, prev)
+			if p.P95PeakRSSBytes <= 0 {
+				t.Errorf("REAL DEFECT (budget.go:145): EstMemoryMB=MaxInt overflowed P95PeakRSSBytes=%d", p.P95PeakRSSBytes)
+			}
+		}()
+
+		// 4) All-OOM runs with 0 measured RSS.
+		allOOM := make([]domain.ProfileSample, 20)
+		for i := range allOOM {
+			allOOM[i] = domain.ProfileSample{
+				WallMS:       500 + int64(i*10),
+				PeakRSSBytes: 0,
+				SeedCount:    5,
+				OOMKilled:    true,
+			}
+		}
+		pAllOOM := domain.ComputeResourceProfile(allOOM, spec, prev)
+		if err := pAllOOM.Validate(); err != nil {
+			t.Errorf("all-OOM profile invalid: %v", err)
+		}
+		if pAllOOM.OOMCount != 20 {
+			t.Errorf("all-OOM OOMCount=%d, want 20", pAllOOM.OOMCount)
+		}
+		if pAllOOM.P95PeakRSSBytes <= domain.MinOOMRSSBytes {
+			t.Errorf("all-OOM P95PeakRSSBytes=%d should exceed MinOOMRSSBytes=%d", pAllOOM.P95PeakRSSBytes, domain.MinOOMRSSBytes)
+		}
+
+		// 5) 1000 samples stress test.
+		samples1000 := make([]domain.ProfileSample, 1000)
+		var maxWall int64
+		for i := range samples1000 {
+			w := int64(100 + (i*37)%10000)
+			if w > maxWall {
+				maxWall = w
+			}
+			samples1000[i] = domain.ProfileSample{
+				WallMS:       w,
+				CPUUserMS:    w * 2,
+				CPUSysMS:     w / 10,
+				PeakRSSBytes: int64(32+i%512) * 1024 * 1024,
+				SeedCount:    int64(1 + i%50),
+				OOMKilled:    i%97 == 0,
+			}
+		}
+		p1000 := domain.ComputeResourceProfile(samples1000, spec, prev)
+		if err := p1000.Validate(); err != nil {
+			t.Errorf("1000-sample profile invalid: %v", err)
+		}
+		if p1000.SampleCount != 1000 || p1000.P90DurationMS > maxWall || p1000.P50DurationMS > p1000.P90DurationMS {
+			t.Errorf("1000-sample profile invariants broken: %+v (maxWall=%d)", p1000, maxWall)
+		}
+		minC, _, maxC := spec.EffectiveChunkBounds()
+		if p1000.RecommendedChunkSize < minC || p1000.RecommendedChunkSize > maxC {
+			t.Errorf("1000-sample RecommendedChunkSize=%d outside [%d, %d]", p1000.RecommendedChunkSize, minC, maxC)
+		}
+	})
 }

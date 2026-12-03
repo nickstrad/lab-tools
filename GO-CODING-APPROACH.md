@@ -16,8 +16,10 @@ Dependencies point inward:
 
 - `internal/domain` contains pure values and validation. It imports no
   provider, service, frontend or I/O packages. Construct validated inputs;
-  keep their state private. Assert programmer contracts; return errors for
-  invalid external data. Copy slices at ownership boundaries.
+  keep their state private. Enforce design-by-contract at internal
+  boundaries with explicit pre-condition, post-condition and invariant
+  assertions for programmer contracts; return structured errors for invalid
+  external data. Copy slices at ownership boundaries.
 - `internal/<use-case>` owns the client interface and shared service. It
   accepts domain values and handles use-case rules, including resource
   ownership and cleanup. It never imports a provider or frontend.
@@ -63,14 +65,187 @@ nonzero exit; preserve a validated terminal result when the tool's documented
 output contract permits it. Account for asynchronous provisioning with bounded
 rechecks rather than assuming a single list proves cleanup.
 
+## Error handling, logging and concurrency
+
+- **Error handling:** wrap errors with operation context using `%w` and expose
+  sentinel or typed errors for callers to inspect with `errors.Is` /
+  `errors.As`. Handle an error once — either return it with context or log and
+  terminate at the boundary, never both. Never silently discard errors
+  (especially `Close` on writers or cleanup calls). Distinguish validation,
+  conflict/budget, domain failure and infrastructure/retriable errors clearly,
+  and redact credentials or raw upstream payloads before surfacing errors.
+- **Structured logging:** use standard-library `log/slog` writing exclusively
+  to `stderr` (never `stdout`, which is reserved for command/JSON output).
+  Inject `*slog.Logger` at the edge instead of calling global `log.Printf`.
+  Attach structured, bounded fields (`component`, `op`, entity IDs) and never
+  log secrets or unbounded payloads.
+- **Concurrency (*Concurrency in Go* norms):**
+  - **No goroutine leaks:** every spawned goroutine must have an explicit
+    termination condition (`ctx.Done()` or `done` channel) and be joined via
+    `sync.WaitGroup` before shutdown returns. Never launch fire-and-forget
+    goroutines.
+  - **Lexical confinement & channel ownership:** confine mutable state or
+    channel writes to a single owning scope; expose read-only (`<-chan`)
+    channels to consumers, and let only the writer close a channel.
+  - **Error propagation from goroutines:** return structured `{Value, Err}`
+    results over channels or collect errors across worker groups so the
+    orchestrator (not a deeply nested worker) decides how to react, retry or
+    cancel.
+  - **Bounded concurrency & backpressure:** cap workers, queue depths and
+    in-flight operations explicitly (semaphores, fixed worker pools, bounded
+    buffers); never spawn an unbounded goroutine per input item.
+  - **Cancellation & heartbeats:** pass `context.Context` first, guard every
+    blocking `select` and backoff sleep with `ctx.Done()`, and emit periodic
+    heartbeats/liveness signals from long-running daemon/supervisor loops so
+    stalled workers are detectable.
+
+## Stability, backpressure and overload control
+
+Apply *Release It!* and *Backpressure in Microservices* norms to any service,
+daemon, scheduler or worker pipeline:
+
+- **Integration points, timeouts and SLA inversion:** treat every remote call,
+  subprocess or external dependency as a hostile integration point. Enforce
+  explicit connect, read, write and overall deadlines everywhere — never wait
+  indefinitely. Never allow a secondary dependency (such as telemetry export
+  or optional enrichment) to invert the availability SLA of a core path.
+- **Explicit admission boundaries:** apply admission control *before* expensive
+  parsing, I/O or fan-out. Every queue and resource pool has a finite,
+  documented capacity derived from latency/memory budgets (never unbounded
+  channels, slices or connection pools). Prefer non-blocking enqueue
+  (`TryEnqueue` returning `ErrFull` / `ErrClosed`) or bounded checkout
+  deadlines so overload fails fast rather than blocking goroutines.
+- **Workload-driven full-queue policies:** choose `reject-new` for commands,
+  writes and audit work where accepted items must not vanish; use
+  `drop-oldest` or coalescing only for freshness-oriented telemetry/status
+  streams. Document the caller contract (`429`/`503`, `Retry-After`,
+  idempotency) and never return `202 Accepted` before actual admission.
+- **Compose resilience in safe order:**
+  `rate limit -> backpressure -> bulkhead / worker pool -> circuit breaker -> bounded retry with jitter -> downstream`.
+  Every hop carries a deadline (`worker_deadline = min(service_timeout, caller_deadline - margin)`).
+- **Avoid stale work and retry storms:** track both queue depth and queue age;
+  cancel work at pickup if its caller deadline can no longer be met. Enforce
+  retry budgets with jittered exponential backoff; never amplify a slow
+  downstream by blindly adding workers or retries.
+- **Steady state, bulkheads and graceful lifecycle:** bound every result set,
+  response body, log volume and retention footprint so memory and disk stay
+  flat over long runs (preventing unbounded result sets and database
+  eutrophication). Isolate unlike workloads (interactive, batch, telemetry)
+  into separate queues/pools. Fail fast at startup on invalid configuration,
+  expose honest readiness/handshaking probes (rejecting traffic while draining
+  or stale), and drain in-flight work cleanly within a bounded timeout on
+  `SIGINT`/`SIGTERM`. Keep overload paths cheap (`O(1)` admission, sampled
+  rejection logs).
+- **Nasty-fault test harnesses:** beyond clean mocks, test integration
+  boundaries against local fault harnesses that simulate real production
+  pathologies — slow drip-fed responses, hangs past timeout, abrupt resets,
+  refused connections, pool exhaustion, 5xx bursts and oversized payloads.
+
+## Decoupled state snapshots and telemetry adapters
+
+Decouple state values from the frameworks and code that export, persist or
+render them (matching `object-store`, `mini-gateway`, *Release It!*
+Transparency / Vital Signs and *Backpressure in Microservices*):
+
+- **Plain state values, zero framework lock-in:** pure domain, simulation,
+  queue and engine packages must not import OpenTelemetry, Prometheus, HTTP or
+  file-export libraries. Instead, key modules maintain a lightweight, bounded
+  **state helper** that produces plain immutable Go value structs (e.g.,
+  `Snapshot()` or bounded metric/event values) capturing vital signs
+  (`accepted`, `processed`, `rejected`, `dropped`, `failed`, `queued`,
+  `inflight`, `queue_wait_seconds`, pool utilization, circuit-breaker state,
+  resource usage).
+- **Translate at the edge via pluggable adapters:** edge adapters read those
+  snapshots or receive bounded events and export them to whichever sink fits
+  the workload — the **OpenTelemetry Go SDK → shared Collector → Prometheus**
+  for live operational monitoring, **atomic finalized `.csv` segments** on
+  local disk for offline inspection and test/simulation analysis, structured
+  `slog` logs, or read-only admin/status endpoints.
+- **SQLite for operational state, DuckDB over CSV for offline analysis (where
+  applicable):** not every small tool needs a database or CSV pipeline, but
+  when a project tracks durable state/metadata or emits tabular test,
+  simulation or soak metrics that do not always need to go to Prometheus:
+  - Lean on **embedded SQLite** (`modernc.org/sqlite`) for durable
+    transactional state, run history and read-only ad-hoc inspection.
+  - Lean on **atomic finalized `.csv` segments + offline DuckDB CLI queries**
+    (as in `object-store` and `mini-gateway`) for readable, self-documenting
+    SQL analysis and automated test assertions — keeping the Go binary
+    `CGO_ENABLED=0` with no runtime DuckDB driver or writer. Write CSV
+    segments atomically (temp-file + rename so queries ignore unfinished
+    files), ship reusable `views.sql` / `queries.sql` or per-scenario
+    assertion `.sql` files, and run `duckdb -bail -init /dev/null :memory:`
+    from the CSV directory using relative `*.csv` globs rather than
+    interpolating paths into SQL.
+- **Cardinality and flush discipline:** enforce strictly bounded metric labels
+  (never put run UUIDs, seeds, request IDs, pod UIDs or raw error strings into
+  metric labels — keep those in SQLite, CSV or logs). Use cumulative counters
+  and explicit-bucket histograms for the Collector remote-write pipeline, and
+  explicitly flush telemetry exporters before process exit.
+
+## SQLite in production
+
+When a tool uses embedded SQLite (`modernc.org/sqlite` for `CGO_ENABLED=0`),
+apply *Production SQLite* norms:
+
+- **Connection and pragma baseline:** open connections at startup and reuse
+  them (never open per request). Configure `PRAGMA journal_mode = WAL` (and
+  verify it took effect), `PRAGMA synchronous = NORMAL` (or `FULL` when
+  power-loss durability outweighs throughput), `PRAGMA foreign_keys = ON` on
+  *every* connection (it is not persistent), `PRAGMA busy_timeout = 5000`,
+  `PRAGMA temp_store = MEMORY`, and explicit `cache_size` / `soft_heap_limit`
+  within the process memory budget.
+- **Single-writer discipline and locking:** respect SQLite's single-writer
+  model (`SetMaxOpenConns(1)` on writer handles, and dedicated read-only
+  `?mode=ro` + `PRAGMA query_only = ON` connections for ad-hoc readers). Use
+  `BEGIN IMMEDIATE` for any transaction that may write to eliminate DEFERRED
+  read-to-write upgrade deadlocks. Keep transactions short (no network calls or
+  slow I/O inside a transaction) and close read transactions promptly so they
+  never pin WAL frames and cause unbounded `-wal` growth.
+- **Schema, indexing and security:** use parameterized queries exclusively and
+  allowlist any dynamic identifiers. Validate JSON columns with
+  `CHECK (json_valid(...))`. Design composite, partial and covering indexes
+  from actual query patterns (leftmost-prefix rule) and verify with
+  `EXPLAIN QUERY PLAN`. Run `PRAGMA optimize` periodically and close databases
+  gracefully (with passive checkpoint) on shutdown.
+- **Storage and backup safety:** restrict directory/file permissions (`0700`
+  dir, `0600` `.db`/`.db-wal`/`.db-shm`), mount directories rather than single
+  `.db` files in containers, and never place SQLite on NFS/EFS/shared network
+  filesystems. Never back up an active WAL database with raw `cp` — use the
+  Online Backup API, `VACUUM INTO`, or Litestream, and test restores with
+  `PRAGMA integrity_check`.
+
 ## Tests, portability and handoff
 
-Place unit tests beside each layer. Test domain invariants, service rules
-with interface fakes, provider shapes/errors with `httptest`, and frontend
-translation/output. Add an offline integration through the service and
-provider and exercise actual executable wiring. Test cancellation, secret
-redaction and resource cleanup where relevant. Property tests help when
-there is a useful invariant; avoid tests that merely restate code.
+Place unit, specification, property and integration tests beside each layer
+(following *Effective Software Testing* practices):
+
+- **Specification-based tests:** derive cases systematically from input/output
+  contracts, equivalence partitions, boundary values (zero, one, max, overflow,
+  empty, nil) and state transitions — not just happy paths.
+- **Design-by-contract & always-on test assertions:** guard internal
+  programmer assumptions with explicit pre-conditions, post-conditions,
+  type/state invariants and runtime assertions (e.g., monotonic cursors,
+  non-negative budgets, single-holder leases, bounded queue depth). Keep
+  cheap invariant assertions active in normal execution and ensure all
+  assertions (including heavier state-consistency checks, if gated) are
+  enabled during unit, property, fuzz and DST test runs so bugs fail loudly
+  at the point of violation, while keeping structured validation errors for
+  untrusted external inputs.
+- **Property-based tests & fuzzing:** lean into property tests (deterministic
+  seeded randomized generators and/or Go `testing.F` fuzz targets) whenever a
+  component has real algebraic, ordering, conservation, idempotency,
+  round-trip, or stateful model invariants (such as parsers, schedulers,
+  bin-packers, state machines and lease stores). Avoid trivial properties that
+  merely restate the implementation.
+- **Unit & offline integration tests:** test domain invariants, service rules
+  with interface fakes, provider shapes/errors with `httptest`, frontend
+  translation/output, and offline end-to-end flows through the real executable
+  wiring. Test cancellation, secret redaction and resource cleanup where
+  relevant.
+- **Adversarial & mutation testing:** for complex or security/reliability-critical
+  tools, run per-wave adversarial harnesses (living in `<tool>/agent_work/scripts/adversarial/`
+  under `//go:build adversarial`) and scoped mutation testing on decision-heavy
+  packages. See [docs/adversarial-testing.md](docs/adversarial-testing.md).
 
 Offline tests must require no real credentials or spending. Gate live tests
 explicitly and document the gate; prefer read-only checks. Keep paid smoke

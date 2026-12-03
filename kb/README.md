@@ -47,3 +47,6 @@ fine; private keys, passwords and tokens never are.
   multi-agent coordination: plans of chunks through `sstate` (SQLite leases,
   events, read-only SQL), plus the `shared_state/` and `agent_work/` templates
   generalized from the nickstradlab instance.
+- [Antigravity CLI permissions and hands-free approvals](data/agy-permissions.md) —
+  `Shift + Tab` modes, `/permissions` allowlists (`command(*)`), `Ctrl + K`/`Alt + J`
+  subagent shortcuts, and `--dangerously-skip-permissions` resume commands.

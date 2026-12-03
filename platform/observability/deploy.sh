@@ -31,8 +31,8 @@ sed "s/HEARTBEAT_SOURCE_HASH/$heartbeat_hash/" "$base/heartbeat/deployment.yaml"
 
 "${grafana[@]}" create configmap lab-observability \
   --from-file="$base/grafana/datasource.yaml" --from-file="$base/grafana/provider.yaml" \
-  --from-file="$base/grafana/heartbeat.json" --dry-run=client -o yaml | "${grafana[@]}" apply -f -
-grafana_hash=$(cat "$base"/grafana/{datasource.yaml,provider.yaml,heartbeat.json} | sha256sum | cut -d ' ' -f1)
+  --from-file="$base/grafana/heartbeat.json" --from-file="$base/grafana/host.json" --dry-run=client -o yaml | "${grafana[@]}" apply -f -
+grafana_hash=$(cat "$base"/grafana/{datasource.yaml,provider.yaml,heartbeat.json,host.json} | sha256sum | cut -d ' ' -f1)
 "${grafana[@]}" patch deployment grafana --type=strategic \
   --patch "$(sed "s/CONFIG_HASH/$grafana_hash/" "$base/grafana/deployment-patch.yaml")"
 "${grafana[@]}" rollout status deployment/grafana --timeout=240s

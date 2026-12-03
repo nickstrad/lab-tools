@@ -86,10 +86,10 @@ or shell history.
 
 - `secrets/setup-machine-identity.sh` prompts on `/dev/tty`, writes
   `~/.config/lab-secrets/client-id` and `client-secret` (mode 600, in a
-  mode 700 directory), and refuses to overwrite existing files. It was
-  written on nickstradlab and **may not be committed yet**. Check
-  `git -C <lab-tools> log -- secrets/setup-machine-identity.sh`.
-- If the script isn't there, nick does the same by hand:
+  mode 700 directory), and refuses to overwrite existing files. nick runs
+  `/root/Software/lab-tools/secrets/setup-machine-identity.sh` in an
+  interactive terminal on vm-1, with `ssh -t` if he connects remotely.
+- The same steps by hand, if needed:
   ```sh
   umask 077; mkdir -p ~/.config/lab-secrets
   read -rs id; printf '%s' "$id" > ~/.config/lab-secrets/client-id

@@ -10,6 +10,7 @@ API client of their own.
 | `lab-secrets` | Run commands with secrets, export them for direnv, back them up |
 | `secret-inventory.sh` | Find credential copies on a machine and compare machines without revealing values |
 | `test.sh` | Offline tests: fake `infisical`, temporary HOME, no network |
+| `setup-machine-identity.sh` | Prompts on a terminal for a machine identity's client ID and secret, then writes `~/.config/lab-secrets/client-{id,secret}` (mode 600). It never overwrites existing files |
 
 Both scripts are Bash 3.2 compatible, so they run on macOS `/bin/bash`.
 

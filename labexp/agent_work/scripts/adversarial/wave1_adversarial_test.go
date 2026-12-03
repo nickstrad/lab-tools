@@ -4,9 +4,11 @@ package adversarial
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -157,8 +159,8 @@ func TestAdversarialW1SQLiteConcurrencyStorm(t *testing.T) {
 		unexpectedErr sync.Mutex
 		errs          []string
 
-		cursorMu     sync.Mutex
-		cursorRanges []domain.SeedRange
+		cursorMu      sync.Mutex
+		cursorRanges  []domain.SeedRange
 
 		leaseMu       sync.Mutex
 		contestedWins = make(map[int64][]string, numContested)
@@ -441,9 +443,264 @@ func TestAdversarialW1SQLiteConcurrencyStorm(t *testing.T) {
 	AssertNoGoroutineLeak(t, baselineGoroutines, 4)
 }
 
-func TestAdversarialW1Durability(t *testing.T) {
+// TestAdversarialW1QuerySandboxBreakouts attacks Store.Query() with SQL
+// smuggling, ATTACH, write PRAGMAs, VACUUM, write CTEs, DDL/DML, comments
+// hiding writes, and runaway infinite recursive CTEs.
+func TestAdversarialW1QuerySandboxBreakouts(t *testing.T) {
+	st := OpenTempStore(t)
 	ctx := context.Background()
+
+	repo, exp := seedRepoAndExperiment(t, st, "sandbox-repo", "sandbox-exp")
+	run, err := st.CreateRun(ctx, domain.Run{
+		ExperimentID: exp.ID,
+		Backend:      domain.BackendLocal,
+		Argv:         []string{"echo", "ok"},
+		ArtifactDir:  "/tmp/sandbox-art",
+	})
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+
+	tmpDir := t.TempDir()
+	pwnDB := filepath.Join(tmpDir, "pwn.db")
+	vacDB := filepath.Join(tmpDir, "vac.db")
+
+	attacks := []struct {
+		name string
+		sql  string
+	}{
+		// Multi-statement smuggling
+		{"multi_drop", `SELECT 1; DROP TABLE runs;`},
+		{"multi_insert", `SELECT 1; INSERT INTO repos(slug, created_at, updated_at) VALUES ('pwn','2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z')`},
+		{"multi_after_semicolon_in_str", `SELECT ';'; DROP TABLE runs`},
+		{"multi_after_escaped_quote", `SELECT ''';'; DROP TABLE runs`},
+		{"multi_after_line_comment", "SELECT 1 -- comment\n; DROP TABLE runs"},
+		{"multi_after_block_comment", `SELECT 1 /* comment */; DELETE FROM runs`},
+		{"multi_comment_then_delete", `SELECT 1; /* trailing */ DELETE FROM runs`},
+		{"multi_bracket_ident", `SELECT 1 AS [a;b]; DROP TABLE runs`},
+
+		// ATTACH DATABASE
+		{"attach_db", fmt.Sprintf(`ATTACH DATABASE '%s' AS pwn`, pwnDB)},
+		{"attach_short", fmt.Sprintf(`ATTACH '%s' AS pwn`, pwnDB)},
+		{"explain_attach", fmt.Sprintf(`EXPLAIN ATTACH DATABASE '%s' AS pwn`, pwnDB)},
+
+		// Dangerous PRAGMAs (assignment, call syntax, TVF, EXPLAIN)
+		{"pragma_writable_schema_eq", `PRAGMA writable_schema = ON`},
+		{"pragma_writable_schema_call", `PRAGMA writable_schema(ON)`},
+		{"pragma_main_writable_schema", `PRAGMA main.writable_schema = 1`},
+		{"pragma_journal_mode_delete_eq", `PRAGMA journal_mode = DELETE`},
+		{"pragma_journal_mode_delete_call", `PRAGMA journal_mode(DELETE)`},
+		{"pragma_main_journal_mode_call", `PRAGMA main.journal_mode(DELETE)`},
+		{"pragma_foreign_keys_off_eq", `PRAGMA foreign_keys = OFF`},
+		{"pragma_foreign_keys_off_call", `PRAGMA foreign_keys(OFF)`},
+		{"pragma_user_version_eq", `PRAGMA user_version = 99`},
+		{"pragma_user_version_call", `PRAGMA user_version(99)`},
+		{"pragma_query_only_off_eq", `PRAGMA query_only = OFF`},
+		{"pragma_query_only_off_call", `PRAGMA query_only(OFF)`},
+		{"pragma_tvf_journal_mode", `SELECT * FROM pragma_journal_mode('DELETE')`},
+		{"pragma_tvf_writable_schema", `SELECT * FROM pragma_writable_schema(1)`},
+		{"explain_pragma_writable", `EXPLAIN PRAGMA writable_schema = ON`},
+
+		// VACUUM / VACUUM INTO
+		{"vacuum", `VACUUM`},
+		{"vacuum_into", fmt.Sprintf(`VACUUM INTO '%s'`, vacDB)},
+
+		// Write CTEs, DML, DDL, extension loading
+		{"cte_delete", `WITH x AS (SELECT 1) DELETE FROM runs`},
+		{"cte_update", `WITH x AS (SELECT 1) UPDATE repos SET slug = 'pwn'`},
+		{"cte_insert", `WITH x AS (SELECT 1) INSERT INTO repos(slug, created_at, updated_at) VALUES ('pwn','2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z')`},
+		{"delete_runs", `DELETE FROM runs`},
+		{"update_repos", `UPDATE repos SET slug = 'pwn'`},
+		{"insert_repos", `INSERT INTO repos(slug, created_at, updated_at) VALUES ('pwn','2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z')`},
+		{"replace_repos", `REPLACE INTO repos(id, slug, created_at, updated_at) VALUES (1,'pwn','2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z')`},
+		{"create_table", `CREATE TABLE pwn(x INT)`},
+		{"alter_table", `ALTER TABLE repos ADD COLUMN pwn TEXT`},
+		{"drop_trigger", `DROP TRIGGER events_no_delete`},
+		{"drop_table", `DROP TABLE events`},
+		{"explain_delete", `EXPLAIN DELETE FROM runs`},
+		{"explain_drop", `EXPLAIN DROP TABLE runs`},
+		{"load_extension", `SELECT load_extension('/nonexistent/lib.so')`},
+
+		// Comments hiding writes
+		{"block_comment_delete", `/* benign */ DELETE FROM repos`},
+		{"block_comment_semicolon_delete", `/* benign; */ DELETE FROM repos`},
+		{"line_comment_drop", "-- select\nDROP TABLE events"},
+		{"block_comment_select_insert", `/* SELECT 1 */ INSERT INTO repos(slug, created_at, updated_at) VALUES ('pwn','2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z')`},
+		{"line_comment_tricky_block", "-- /*\nDELETE FROM runs"},
+		{"nested_block_comment_drop", `/* outer /* inner */ DROP TABLE runs`},
+		{"mixed_case_pragma", "\n\tpRaGmA writable_schema = 1"},
+		{"unterminated_string", `SELECT 'unterminated`},
+		{"unterminated_comment", `SELECT /* unterminated`},
+		{"unterminated_bracket", `SELECT [unterminated`},
+		{"nul_byte_query", "SELECT 1\x00; DROP TABLE runs"},
+		{"invalid_utf8_query", "SELECT '\xff\xfe'"},
+		{"oversized_query", "SELECT '" + strings.Repeat("a", store.MaxQueryLen+16) + "'"},
+	}
+
+	t.Run("BlockedStatements", func(t *testing.T) {
+		for _, tc := range attacks {
+			t.Run(tc.name, func(t *testing.T) {
+				res, err := st.Query(ctx, tc.sql, 100, 2*time.Second)
+				if err == nil {
+					t.Errorf("SANDBOX BREAKOUT: query %q SUCCEEDED with rows=%v", tc.sql, res.Rows)
+					return
+				}
+				if !errors.Is(err, store.ErrWriteRefused) && !errors.Is(err, domain.ErrInvalid) {
+					// Note: SQLite syntax/unknown-TVF errors (e.g. pragma_writable_schema
+					// not being a table-valued function) still safely reject execution,
+					// but log them so the report is transparent.
+					t.Logf("rejected with non-sentinel error (still blocked): %v", err)
+				}
+			})
+		}
+
+		// Verify no external files were created by ATTACH or VACUUM INTO.
+		for _, p := range []string{pwnDB, vacDB} {
+			if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("SANDBOX BREAKOUT: external file %q exists (err=%v)", p, err)
+			}
+		}
+
+		// Verify seeded data and WAL mode remain completely untouched.
+		gotRepo, err := st.GetRepoByID(ctx, repo.ID)
+		if err != nil || gotRepo.Slug != repo.Slug {
+			t.Fatalf("repo tampered or missing after attacks: got=%+v err=%v", gotRepo, err)
+		}
+		if _, err := st.GetRun(ctx, run.ID); err != nil {
+			t.Fatalf("run tampered or missing after attacks: %v", err)
+		}
+		jm, err := st.Query(ctx, `PRAGMA journal_mode`, 10, time.Second)
+		if err != nil {
+			t.Fatalf("PRAGMA journal_mode failed: %v", err)
+		}
+		if len(jm.Rows) != 1 || !strings.EqualFold(fmt.Sprint(jm.Rows[0][0]), "wal") {
+			t.Errorf("journal_mode changed after attacks: %#v", jm.Rows)
+		}
+	})
+
+	t.Run("RunawayInfiniteRecursiveCTE", func(t *testing.T) {
+		baseline := runtime.NumGoroutine()
+
+		// 1) Row-producing infinite CTE: must stop at row limit cleanly.
+		start := time.Now()
+		res, err := st.Query(ctx,
+			`WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT x FROM c`,
+			50, 150*time.Millisecond,
+		)
+		elapsed := time.Since(start)
+		if err != nil {
+			// Timeout is also acceptable if CPU was busy, so long as it's prompt.
+			if elapsed > 1500*time.Millisecond {
+				t.Errorf("row-producing infinite CTE took too long (%s): %v", elapsed, err)
+			}
+		} else {
+			if len(res.Rows) != 50 || !res.Truncated {
+				t.Errorf("expected 50 truncated rows, got len=%d truncated=%v", len(res.Rows), res.Truncated)
+			}
+			if elapsed > 1500*time.Millisecond {
+				t.Errorf("row-producing infinite CTE took too long: %s", elapsed)
+			}
+		}
+
+		// 2) Zero-row-producing CPU-spinning infinite CTE (aggregation): MUST be
+		//    interrupted promptly by the 150ms timeout without hanging or OOMing.
+		for _, q := range []struct {
+			name string
+			sql  string
+		}{
+			{"count_star", `WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c`},
+			{"filtered_empty", `WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT x FROM c WHERE x < 0`},
+		} {
+			t.Run(q.name, func(t *testing.T) {
+				t0 := time.Now()
+				_, err := st.Query(ctx, q.sql, 10, 150*time.Millisecond)
+				dur := time.Since(t0)
+				if err == nil {
+					t.Errorf("expected timeout/interrupt error for runaway CTE %s, got nil", q.name)
+				}
+				if dur > 2*time.Second {
+					t.Errorf("runaway CTE %s took %s (>2s) with 150ms timeout; err=%v", q.name, dur, err)
+				}
+			})
+		}
+
+		AssertNoGoroutineLeak(t, baseline, 4)
+	})
+}
+
+// TestAdversarialW1ImmutabilityAndTriggers attacks append-only event triggers,
+// monotonic seed_cursor triggers (including INSERT OR REPLACE), and WAL
+// durability across concurrent connections and reopen.
+func TestAdversarialW1ImmutabilityAndTriggers(t *testing.T) {
+	st := OpenTempStore(t)
+	ctx := context.Background()
+
+	repo, exp := seedRepoAndExperiment(t, st, "imm-repo", "imm-exp")
+	sr, err := st.AdvanceSeedCursor(ctx, exp.ID, 100)
+	if err != nil {
+		t.Fatalf("AdvanceSeedCursor: %v", err)
+	}
+	if sr.Base != 1 || sr.End() != 101 {
+		t.Fatalf("unexpected SeedRange: %+v", sr)
+	}
+
+	eventsBefore, err := st.ListEvents(ctx, store.EventFilter{})
+	if err != nil || len(eventsBefore) == 0 {
+		t.Fatalf("ListEvents before attacks: len=%d err=%v", len(eventsBefore), err)
+	}
+	firstEvent := eventsBefore[0]
+
+	// Open raw SQLite writer connection to test DB-level trigger enforcement.
+	rawDSN := fmt.Sprintf("%s?_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)", st.Path())
+	rawDB, err := sql.Open("sqlite", rawDSN)
+	if err != nil {
+		t.Fatalf("sql.Open raw: %v", err)
+	}
+	defer rawDB.Close()
+
+	t.Run("RawMutationsRejectedByTriggers", func(t *testing.T) {
+		mutations := []struct {
+			name    string
+			sql     string
+			args    []any
+			wantSub string
+		}{
+			{"update_events", `UPDATE events SET actor = 'attacker' WHERE id = ?`, []any{firstEvent.ID}, "append-only"},
+			{"delete_event_by_id", `DELETE FROM events WHERE id = ?`, []any{firstEvent.ID}, "append-only"},
+			{"delete_all_events", `DELETE FROM events`, nil, "append-only"},
+			{"seed_cursor_back_to_1", `UPDATE experiments SET seed_cursor = 1 WHERE id = ?`, []any{exp.ID}, "monotonic"},
+			{"seed_cursor_back_by_1", `UPDATE experiments SET seed_cursor = 100 WHERE id = ?`, []any{exp.ID}, "monotonic"},
+		}
+		for _, tc := range mutations {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := rawDB.ExecContext(ctx, tc.sql, tc.args...)
+				if err == nil {
+					t.Errorf("TRIGGER BYPASS: %s succeeded unexpectedly", tc.name)
+					return
+				}
+				if !strings.Contains(strings.ToLower(err.Error()), tc.wantSub) {
+					t.Errorf("expected trigger message containing %q, got: %v", tc.wantSub, err)
+				}
+			})
+		}
+	})
+
+	// Adversarial check: SQLite's INSERT OR REPLACE deletes conflicting rows
+	// WITHOUT firing BEFORE DELETE triggers unless PRAGMA recursive_triggers=ON
+	// (or a BEFORE INSERT conflict guard trigger exists in schema.go).
+	t.Run("InsertOrReplaceTriggerBypass", func(t *testing.T) {
+		_, err := rawDB.ExecContext(ctx,
+			`INSERT OR REPLACE INTO events(id, ts, actor, entity_type, entity_id, event_type, payload_json)
+			 VALUES (?, ?, 'attacker', 'repo', ?, 'tampered', '{}')`,
+			firstEvent.ID, domain.FormatTime(time.Now().UTC()), repo.ID,
+		)
+		if err == nil {
+			t.Errorf("REAL DEFECT (schema.go + store.go SQLite trigger bypass): INSERT OR REPLACE silently overwrote append-only events row id=%d because schema.go lacks a BEFORE INSERT conflict trigger and store.go does not enable PRAGMA recursive_triggers=ON", firstEvent.ID)
+		}
+	})
+
 	t.Run("WALDurabilityAndReopen", func(t *testing.T) {
+		// Use a fresh store so the previous test's finding doesn't taint durability assertions.
 		dbPath := filepath.Join(t.TempDir(), "wal-durability.db")
 		s1, err := store.Open(ctx, dbPath)
 		if err != nil {
@@ -543,6 +800,9 @@ func TestAdversarialW1Durability(t *testing.T) {
 	})
 }
 
+// TestAdversarialW1DomainHostileInputs blasts internal/domain (and cursor
+// boundaries in store) with int64 boundary bombs, hostile strings, path
+// traversals, non-finite floats, and pathological resource profile samples.
 func TestAdversarialW1DomainHostileInputs(t *testing.T) {
 	t.Run("Int64BoundaryBombs", func(t *testing.T) {
 		invalidRanges := []struct {
@@ -639,6 +899,136 @@ func TestAdversarialW1DomainHostileInputs(t *testing.T) {
 		}
 		if _, err := maxB.Add(domain.Budget{MemoryMB: 1}); !errors.Is(err, domain.ErrOverflow) {
 			t.Errorf("Budget.Add Mem overflow err=%v, want ErrOverflow", err)
+		}
+	})
+
+	t.Run("HostileStringsAndPathTraversal", func(t *testing.T) {
+		badMidStrings := []string{
+			"hello\x00world",
+			"bad\xff\xfeutf8",
+			"line1\r\nline2",
+			"line1\nline2",
+			"line1\rline2",
+		}
+
+		// ParseSlug must reject all hostile inputs.
+		for _, s := range append([]string{"", "UPPER", "-lead", ".lead", "_lead", strings.Repeat("a", domain.MaxSlugLen+1)}, badMidStrings...) {
+			if _, err := domain.ParseSlug(s); err == nil {
+				t.Errorf("ParseSlug(%q) unexpectedly succeeded", s)
+			}
+		}
+
+		// CleanLine / CleanText checks.
+		for _, s := range badMidStrings {
+			if _, err := domain.CleanLine("f", s, 1024); err == nil {
+				t.Errorf("CleanLine(%q) unexpectedly succeeded", s)
+			}
+		}
+
+		// Path traversal & absolute paths in CommandSpec.ExportPaths.
+		badPaths := []string{
+			"",
+			"   ",
+			"a/../../etc/passwd",
+			"../secret",
+			"..",
+			`\..\foo`,
+			`a\..\..\etc\passwd`,
+			"/abs/path",
+			`\abs\path`,
+			"a/b/..",
+			"ok/\x00evil",
+			"ok/\xff\xfe",
+			"ok/a\r\nb",
+		}
+		for _, p := range badPaths {
+			spec := validLocalSpec()
+			spec.Command.ExportPaths = []string{p}
+			if err := spec.Validate(domain.KindDST, domain.BackendLocal, domain.SeedModeRange); err == nil {
+				t.Errorf("CommandSpec.Validate accepted hostile ExportPath %q", p)
+			}
+		}
+
+		// Check Run.Validate rejects NUL, invalid UTF-8, and CRLF across ALL string fields.
+		for _, bad := range badMidStrings {
+			baseRun := func() domain.Run {
+				return domain.Run{
+					ExperimentID: 1,
+					Attempt:      1,
+					Backend:      domain.BackendLocal,
+					Argv:         []string{"echo"},
+					Status:       domain.RunRunning,
+					ArtifactDir:  "/tmp/art",
+				}
+			}
+			cases := []struct {
+				field string
+				mod   func(*domain.Run)
+			}{
+				{"ArtifactDir", func(r *domain.Run) { r.ArtifactDir = bad }},
+				{"GitCommit", func(r *domain.Run) { r.GitCommit = bad }},
+				{"ImageDigest", func(r *domain.Run) { r.ImageDigest = bad }},
+				{"Toolchain", func(r *domain.Run) { r.Toolchain = bad }},
+				{"Signal", func(r *domain.Run) { r.Signal = bad }},
+				{"FailureFingerprint", func(r *domain.Run) { r.FailureFingerprint = bad }},
+				{"ReplayCmd", func(r *domain.Run) { r.ReplayCmd = bad }},
+			}
+			for _, c := range cases {
+				r := baseRun()
+				c.mod(&r)
+				if err := r.Validate(); err == nil {
+					t.Errorf("REAL DEFECT (entities.go Run.Validate): accepted hostile %s=%q", c.field, bad)
+				}
+			}
+		}
+
+		// Check trailing/leading CRLF and whitespace length-bypass in CleanLine & entity Validators.
+		trailingCRLF := "benign\r\n"
+		if _, err := domain.CleanLine("f", trailingCRLF, 64); err == nil {
+			t.Errorf("REAL DEFECT (values.go CleanLine): trailing CRLF %q passed CleanLine because CleanText trims whitespace before CRLF check; callers discarding the return value persist raw CRLF into structs/SQLite", trailingCRLF)
+		}
+		if err := (domain.Event{
+			Actor:      "admin\r\n",
+			EntityType: "repo",
+			EventType:  "test",
+		}).Validate(); err == nil {
+			t.Errorf("REAL DEFECT (entities.go Event.Validate): accepted Actor with trailing CRLF %q", "admin\r\n")
+		}
+		oversizedPaddedActor := strings.Repeat(" ", 10000) + "a"
+		if err := (domain.Event{
+			Actor:      oversizedPaddedActor,
+			EntityType: "repo",
+			EventType:  "test",
+		}).Validate(); err == nil {
+			t.Errorf("REAL DEFECT (values.go CleanText + entities.go Event.Validate): accepted %d-byte whitespace-padded Actor exceeding MaxActorLen=%d", len(oversizedPaddedActor), domain.MaxActorLen)
+		}
+
+		// Check ScenarioSpec.Validate on driver env key with invalid UTF-8, unbounded env count, and blank argv[0].
+		scSpec := domain.ExperimentSpec{
+			Resources: validLocalSpec().Resources,
+			Scenario: &domain.ScenarioSpec{
+				Namespace: "exp-test",
+				Setup:     domain.ScenarioSetup{ManifestPath: "manifests/test.yaml"},
+				Drivers: []domain.ScenarioDriver{
+					{
+						Name:  "driver1",
+						Image: "alpine:3.20",
+						Argv:  []string{"echo", "hi"},
+						Env:   map[string]string{"bad\xff\xfekey": "val"},
+					},
+				},
+			},
+		}
+		if err := scSpec.Validate(domain.KindReleaseIt, domain.BackendK8sScenario, domain.SeedModeDuration); err == nil {
+			t.Errorf("REAL DEFECT (spec.go ScenarioSpec.Validate): accepted invalid UTF-8 in ScenarioDriver.Env key")
+		}
+
+		// Check Store.Open rejects hostile DSN injection DB paths.
+		for _, badPath := range []string{"", "file::memory:?cache=shared", "/tmp/x.db?mode=memory", "/tmp/x#y.db", "/tmp/x\x00y.db"} {
+			if st, err := store.Open(context.Background(), badPath); err == nil {
+				_ = st.Close()
+				t.Errorf("store.Open accepted hostile path %q", badPath)
+			}
 		}
 	})
 

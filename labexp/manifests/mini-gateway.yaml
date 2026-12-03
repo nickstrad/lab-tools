@@ -1,0 +1,20 @@
+apiVersion: labexp/v1
+repo:
+  slug: mini-gateway
+  localPath: /home/nick/Software/mini-gateway
+  defaultRef: main
+experiments:
+  - slug: loadgen-conservation
+    kind: script
+    backend: local
+    seedMode: none
+    command:
+      argv: ["go", "test", "./internal/loadgen", "-run=^TestConservationHoldsOnEveryExitPathUnderRandomEvents$", "-count=1", "-p=1", "-json"]
+      env:
+        GOMAXPROCS: "1"
+      parser: go-test-json
+    resources:
+      estCpuMillis: 500
+      estMemoryMb: 256
+      maxMemoryMb: 768
+      timeoutSec: 180

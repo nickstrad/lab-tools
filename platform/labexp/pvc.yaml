@@ -1,0 +1,20 @@
+# Retained 10 GiB evidence PVC mounted at /results inside labexp K3s Jobs.
+# Uses the existing `lab-local-retain` StorageClass (reclaimPolicy: Retain,
+# WaitForFirstConsumer) defined in platform/prometheus/prerequisites.yaml.
+# Never switch this claim to the default `local-path` (Delete) StorageClass,
+# and never delete this PVC during Job cancellation.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: labexp-results
+  namespace: lab-experiments
+  labels:
+    app.kubernetes.io/part-of: home-lab-platform
+    app.kubernetes.io/managed-by: labexp
+spec:
+  storageClassName: lab-local-retain
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi

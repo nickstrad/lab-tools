@@ -1,0 +1,40 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"path/filepath"
+	"testing"
+)
+
+func TestJSONCommandContract(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LABEXP_DB", filepath.Join(dir, "state.db"))
+	t.Setenv("LABEXP_ARTIFACTS", filepath.Join(dir, "artifacts"))
+	for _, tc := range []struct {
+		args      []string
+		code      int
+		emptyList bool
+	}{
+		{[]string{"--json", "init"}, 0, false},
+		{[]string{"repo", "list", "--json"}, 0, true},
+		{[]string{"repo", "--json=1", "list"}, 0, true},
+		{[]string{"repo", "list", "--bogus", "--json"}, 2, false},
+		{[]string{"repo", "list", "--help", "--json"}, 0, false},
+		{[]string{"exp", "list", "--json"}, 0, true},
+		{[]string{"campaign", "list", "--json"}, 0, true},
+		{[]string{"queue", "list", "--json"}, 0, true},
+		{[]string{"runs", "list", "--json"}, 0, true},
+		{[]string{"--json", "unknown-command"}, 2, false},
+		{[]string{"runs", "show", "--json", "999"}, 1, false},
+	} {
+		var out, diag bytes.Buffer
+		got := Run(t.Context(), tc.args, &out, &diag)
+		if got != tc.code || !json.Valid(out.Bytes()) {
+			t.Errorf("%v: code %d, stdout %q, stderr %q", tc.args, got, out.String(), diag.String())
+		}
+		if tc.emptyList && out.String() != "[]\n" {
+			t.Errorf("%v: empty collection encoded as %q", tc.args, out.String())
+		}
+	}
+}

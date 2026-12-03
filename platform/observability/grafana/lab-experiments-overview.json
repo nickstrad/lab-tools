@@ -205,7 +205,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (repo, experiment, kind) (labexp_experiment_last_status and (labexp_experiment_last_run_timestamp_seconds == on (repo, experiment, kind) group_left max by (repo, experiment, kind) (labexp_experiment_last_run_timestamp_seconds)))",
+          "expr": "max by (repo, experiment, kind) (last_over_time(labexp_experiment_last_status[30d]) and (last_over_time(labexp_experiment_last_run_timestamp_seconds[30d]) == on (repo, experiment, kind) group_left max by (repo, experiment, kind) (last_over_time(labexp_experiment_last_run_timestamp_seconds[30d]))))",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -235,7 +235,8 @@
             }
           ]
         }
-      }
+      },
+      "description": "Most recent reported outcome per experiment over the past 30 days, including batch runs whose series are no longer active."
     },
     {
       "id": 8,
@@ -280,5 +281,6 @@
         }
       }
     }
-  ]
+  ],
+  "version": 1
 }

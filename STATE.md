@@ -1,5 +1,25 @@
 # Home Lab Platform — current state
 
+## Experiment runner, 2026-12-03
+
+Two local object-store E1 sweeps covered requested seeds 43–46. Each also ran
+the harness's two pinned seeds. Both passed. The measured P90 wall time was
+2.342 seconds. The mini-gateway loadgen conservation test passed, and replaying
+a deliberate failure at seed 47 reproduced its fingerprint on attempt 2.
+
+The k3s Job runner wrote to the retained results volume, and a cancellation
+test removed its Job. The scenario runner passed both a naturally completing
+workload and a five-second workload with cooperative shutdown. Both canaries
+passed and Kubernetes removed the temporary namespaces. A third scenario
+verified a positive PromQL assertion through the Kubernetes service proxy.
+
+The installed user daemon completed the two-item `acceptance-e1` campaign
+and the `acceptance-v5` campaign after upgrading its SQLite database.
+Grafana loaded eight overview panels and nine detail panels. A query from the
+Grafana pod returned two successful `dst-e1-put-get` runs in Prometheus. See the
+[runner quickstart](labexp/README.md) and the
+[namespace manifests](platform/labexp/README.md).
+
 ## Artifact backups, 2026-12-03
 
 The [artifact-backup CLI](artifact-backup/README.md), loader and rclone are

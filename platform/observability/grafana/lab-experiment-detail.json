@@ -53,6 +53,24 @@
           "text": "All",
           "value": "$__all"
         }
+      },
+      {
+        "name": "app_metric",
+        "label": "Application metric",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "lab-prometheus"
+        },
+        "query": {
+          "query": "label_values({repo!=\"\",experiment!=\"\",repo=~\"${repo:regex}\",experiment=~\"${experiment:regex}\",__name__!~\"labexp_.*\"}, __name__)",
+          "refId": "app_metric"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
+        "options": []
       }
     ]
   },
@@ -298,7 +316,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "time() - labexp_experiment_last_run_timestamp_seconds{repo=~\"${repo:regex}\",experiment=~\"${experiment:regex}\"}",
+          "expr": "time() - max by (repo, experiment, kind) (max_over_time(labexp_experiment_last_run_timestamp_seconds{repo=~\"${repo:regex}\",experiment=~\"${experiment:regex}\"}[24h]))",
           "legendFormat": "{{repo}} / {{experiment}} / {{kind}}",
           "instant": false,
           "range": true
@@ -308,7 +326,33 @@
         "defaults": {
           "unit": "s"
         }
-      }
+      },
+      "description": "Elapsed time since the latest reported completion in the previous 24 hours."
+    },
+    {
+      "id": 9,
+      "title": "Application metric",
+      "description": "Choose a metric from the application under test. Its Prometheus series must carry repo and experiment labels matching the selected soak run.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{__name__=~\"${app_metric:regex}\",repo!=\"\",experiment!=\"\",repo=~\"${repo:regex}\",experiment=~\"${experiment:regex}\",__name__!~\"labexp_.*\"}",
+          "instant": false,
+          "range": true
+        }
+      ]
     }
-  ]
+  ],
+  "version": 1
 }

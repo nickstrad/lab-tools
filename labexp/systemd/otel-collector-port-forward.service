@@ -1,0 +1,12 @@
+[Unit]
+Description=Loopback OTLP HTTP port forward for the lab Collector
+
+[Service]
+Environment=KUBECONFIG=%h/.kube/lab-platform.yaml
+Environment=K3S_CONFIG_FILE=/dev/null
+ExecStart=/usr/local/bin/k3s kubectl -n observability port-forward --address 127.0.0.1 service/otel-collector 4318:4318
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

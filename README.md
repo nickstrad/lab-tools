@@ -2,6 +2,10 @@
 
 Small shell and Go utilities for lab machines.
 
+## Experiment runner
+
+[labexp](labexp/README.md) runs repository experiments locally or in k3s and records results, replay commands, and resource profiles in SQLite.
+
 ## Artifact backups
 
 The [artifact-backup Go CLI](artifact-backup/README.md) polls configured

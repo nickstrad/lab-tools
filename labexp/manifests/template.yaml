@@ -1,0 +1,20 @@
+apiVersion: labexp/v1
+repo:
+  slug: example-repo
+  localPath: /home/nick/Software/example-repo
+  defaultRef: main
+experiments:
+  - slug: go-short
+    kind: script
+    backend: local
+    seedMode: none
+    command:
+      argv: ["go", "test", "-short", "-count=1", "-p=1", "-json", "./..."]
+      env:
+        GOMAXPROCS: "1"
+      parser: go-test-json
+    resources:
+      estCpuMillis: 1000
+      estMemoryMb: 512
+      maxMemoryMb: 1536
+      timeoutSec: 300

@@ -26,6 +26,8 @@ fine; private keys, passwords and tokens never are.
 
 ## Entries
 
+- [labexp scheduler, run evidence, and Grafana dashboards](data/labexp.md)
+
 - [GitHub artifact backups to R2 on nickstradlab](data/artifact-backup-r2.md)
 
 - [OTel Collector, Prometheus, and Grafana heartbeat](data/observability-prometheus.md)

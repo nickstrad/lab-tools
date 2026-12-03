@@ -1,0 +1,43 @@
+apiVersion: labexp/v1
+repo:
+  slug: object-store
+  localPath: /home/nick/Software/object-store
+  defaultRef: main
+experiments:
+  - slug: dst-e1-put-get
+    kind: dst
+    backend: local
+    seedMode: range
+    defaultChunkSize: 1
+    minChunkSize: 1
+    maxChunkSize: 50
+    targetDurationSec: 240
+    command:
+      argv: ["go", "test", "./test/e2e", "-run=^TestE1MultiRegionPutGetS$", "-count=1", "-p=1", "-parallel=1", "-json"]
+      env:
+        E2E_FULL_SEEDS: "1"
+        DST_SEED_BASE: "{{.SeedBase}}"
+        DST_SEEDS: "{{.SeedCount}}"
+        DST_ARTIFACTS: "{{.ArtifactDir}}/eventlogs"
+        GOMAXPROCS: "1"
+      parser: go-test-json
+    resources:
+      estCpuMillis: 1000
+      estMemoryMb: 512
+      maxMemoryMb: 1536
+      timeoutSec: 900
+  - slug: erasure-roundtrip
+    kind: property
+    backend: local
+    seedMode: loop
+    defaultChunkSize: 1
+    command:
+      argv: ["go", "test", "./internal/erasure", "-run=^TestPropRoundTrip$", "-rapid.seed={{.Seed}}", "-count=1", "-p=1", "-json"]
+      env:
+        GOMAXPROCS: "1"
+      parser: go-test-json
+    resources:
+      estCpuMillis: 1000
+      estMemoryMb: 384
+      maxMemoryMb: 1024
+      timeoutSec: 300

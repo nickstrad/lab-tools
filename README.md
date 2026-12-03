@@ -67,9 +67,12 @@ Use `pg_lsclusters` to find PostgreSQL cluster names and versions, then run
 ## Perplexity search
 
 `pplx-search` searches the web through the Perplexity search API. It requires
-Go 1.26 or newer to build. Set `PERPLEXITY_API_KEY` in your environment,
-or use `--api-key` to override it. A flag value is visible in shell history
-and the process list, so env is the better default on a shared machine.
+Go 1.26 or newer to build. It reads `PERPLEXITY_API_KEY` from the
+environment, or you can use `--api-key` to override it. A flag value is
+visible in shell history and the process list, so the environment is the
+better default on a shared machine. The key is stored in Infisical
+(`prod:/shared`), so run it through [lab-secrets](secrets/README.md):
+`lab-secrets run -- pplx-search -n 5 Go release notes`.
 
 ```sh
 cd pplx-search
@@ -132,7 +135,9 @@ through a real listener. They do not call the live API.
 ## Browser Use Cloud
 
 `bu-cloud` runs agents through API v4 and manages cloud browsers for CDP
-clients. Build with Go 1.26 or newer and set `BROWSER_USE_API_KEY`:
+clients. Build with Go 1.26 or newer. It reads `BROWSER_USE_API_KEY`, which
+is stored in Infisical (`prod:/shared`), so run it with
+`lab-secrets run -- bu-cloud ...`:
 
 ```sh
 cd bu-cloud
@@ -147,6 +152,17 @@ Output is JSON. Runs cancel and stop their owned browsers on exit;
 a standalone browser remains your responsibility to stop. See
 [bu-cloud/README.md](bu-cloud/README.md) for billing, configuration, limits,
 output fields and tests. API v4 has no max-steps option; use `--timeout`.
+
+## Lab secrets (Infisical)
+
+`secrets/lab-secrets` runs commands with the shared lab credentials from
+Infisical Cloud, using folders `/shared` and `/<host>`.
+`secrets/secret-inventory.sh` compares credential copies across machines
+without printing values. See [secrets/README.md](secrets/README.md).
+
+```sh
+lab-secrets run -- pplx-search "query"
+```
 
 ## Multi-agent patterns: shared_state and agent_work
 

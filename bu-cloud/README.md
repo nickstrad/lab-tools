@@ -8,7 +8,11 @@ go build ./cmd/bu-cloud
 go install github.com/nickstrad/lab-tools/bu-cloud/cmd/bu-cloud@latest
 ```
 
-Set `BROWSER_USE_API_KEY` in the environment. There is no key flag. The tool
+Set `BROWSER_USE_API_KEY` in the environment. There is no key flag. On lab
+machines the key lives in Infisical (`prod:/shared`). Use
+`lab-secrets run -- bu-cloud browsers list` (see
+[../secrets/README.md](../secrets/README.md)) instead of a local `.env`
+file. The tool
 never includes upstream bodies, transport errors, or the key in diagnostics.
 `BROWSER_USE_API_BASE` defaults to `https://api.browser-use.com/api/v4`.
 An override replaces that entire base, including the version path; it must
@@ -107,8 +111,9 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o /tmp/bu-cloud-macos ./cmd/bu-
 
 The standard library is the only dependency. Tests cover each layer,
 fake HTTP servers, cleanup paths and a built executable. `TestLiveList`
-runs a read-only list request only when `BROWSER_USE_API_KEY` is present;
-it never creates resources. Live run smoke is separate and incurs charges.
+runs a read-only list request only when `BROWSER_USE_API_KEY` is present.
+Use `lab-secrets run -- go test -run TestLiveList ./...` to supply it. The
+test never creates resources. Live run smoke is separate and incurs charges.
 No live validation was performed during implementation.
 
 The structure follows `pplx-search`: pure `internal/domain`, a provider

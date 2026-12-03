@@ -45,7 +45,9 @@ platform/observability/heartbeat.sh start
 ```
 
 Stopping the probe scales it to zero. Prometheus keeps historical samples
-according to its retention policy.
+according to its retention policy. Expect the dashboard to show **Missing**
+when the three-minute freshness window expires. Start the probe before
+running `platform/observability/verify.sh` for fresh test data.
 
 ## Instrument your own loads
 

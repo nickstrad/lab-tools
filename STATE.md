@@ -29,9 +29,10 @@
 
 - K3s on nickstradlab runs Grafana 13.2.1, Prometheus via chart 31.0.1 and
   Collector Contrib 0.166.0. Prometheus uses a bound 15 GiB Retain-class PVC.
-- The single-pod Go OpenTelemetry probe sends a sample every 15 seconds in
-  `lab-probes` by default. The
-  provisioned **Lab OTLP Heartbeat** dashboard reads the live Prometheus stream.
+- Nick confirmed the **Lab OTLP Heartbeat** dashboard on 2026-12-03.
+  The Go heartbeat Deployment is scaled to zero after acceptance. Collector,
+  Prometheus, and Grafana remain running. Use
+  `platform/observability/heartbeat.sh start` to re-enable the 15-second test.
 - Only Grafana has a private tailnet HTTPS route. Collector and Prometheus use
   ClusterIP services. Check fresh samples with `platform/observability/verify.sh`.
 - The previous design below is historical. No VictoriaMetrics instance or

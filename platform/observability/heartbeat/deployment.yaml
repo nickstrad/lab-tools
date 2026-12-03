@@ -1,0 +1,83 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: heartbeat-go-cache
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-heartbeat
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: otel-heartbeat
+  template:
+    metadata:
+      annotations:
+        lab-tools/heartbeat-source: HEARTBEAT_SOURCE_HASH
+      labels:
+        app: otel-heartbeat
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: heartbeat
+          image: golang:1.26.2-alpine
+          workingDir: /src
+          command: ["/bin/sh", "-ec"]
+          args:
+            - go build -mod=readonly -o /cache/otel-heartbeat . && exec /cache/otel-heartbeat
+          env:
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://otel-collector.observability.svc:4318
+            - name: HEARTBEAT_INTERVAL
+              value: 15s
+            - name: GOCACHE
+              value: /cache/build
+            - name: GOMODCACHE
+              value: /cache/modules
+            - name: CGO_ENABLED
+              value: "0"
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 48Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: source
+              mountPath: /src
+              readOnly: true
+            - name: cache
+              mountPath: /cache
+      volumes:
+        - name: source
+          configMap:
+            name: otel-heartbeat-server-source
+        - name: cache
+          persistentVolumeClaim:
+            claimName: heartbeat-go-cache

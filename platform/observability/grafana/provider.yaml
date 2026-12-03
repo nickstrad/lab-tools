@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: lab-observability
+    folder: Lab
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/lab-dashboards

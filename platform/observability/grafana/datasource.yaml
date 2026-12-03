@@ -1,0 +1,8 @@
+apiVersion: 1
+datasources:
+  - name: Lab Prometheus
+    uid: lab-prometheus
+    type: prometheus
+    access: proxy
+    url: http://lab-prometheus.observability.svc
+    editable: false

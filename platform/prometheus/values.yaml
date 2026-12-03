@@ -31,14 +31,15 @@ server:
     enabled: true
     storageClass: lab-local-retain
     size: 15Gi
+  extraFlags:
+    - web.enable-lifecycle
+    - web.enable-remote-write-receiver
   retention: 30d
   retentionSize: 10GB
   global:
     scrape_interval: 15s
     scrape_timeout: 10s
     evaluation_interval: 15s
-    external_labels:
-      lab: nickstradlab
   resources:
     requests:
       cpu: 250m

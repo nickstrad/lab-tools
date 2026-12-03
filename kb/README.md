@@ -26,6 +26,8 @@ fine; private keys, passwords and tokens never are.
 
 ## Entries
 
+- [OTel Collector, Prometheus, and Grafana heartbeat](data/observability-prometheus.md)
+
 - [Grafana on k3s with SQLite](data/grafana-k3s.md)
 - [Tailscale Serve and Funnel on Linux](data/tailscale-serve-funnel.md)
 

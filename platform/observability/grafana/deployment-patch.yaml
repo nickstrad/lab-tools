@@ -1,0 +1,32 @@
+spec:
+  template:
+    metadata:
+      annotations:
+        lab-tools/observability-config: CONFIG_HASH
+    spec:
+      containers:
+        - name: grafana
+          volumeMounts:
+            - name: lab-observability
+              mountPath: /etc/grafana/provisioning/datasources/lab-prometheus.yaml
+              subPath: datasource.yaml
+              readOnly: true
+            - name: lab-observability
+              mountPath: /etc/grafana/provisioning/dashboards/lab-observability.yaml
+              subPath: provider.yaml
+              readOnly: true
+            - name: lab-observability
+              mountPath: /etc/grafana/lab-dashboards
+              subPath: dashboards
+              readOnly: true
+      volumes:
+        - name: lab-observability
+          configMap:
+            name: lab-observability
+            items:
+              - key: datasource.yaml
+                path: datasource.yaml
+              - key: provider.yaml
+                path: provider.yaml
+              - key: heartbeat.json
+                path: dashboards/heartbeat.json

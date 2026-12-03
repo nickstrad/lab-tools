@@ -1,11 +1,17 @@
 # Object Store platform integration plan
 
+> **Prometheus is the selected backend as of 2026-12-03.** The active path is
+> OpenTelemetry SDK → Collector → Prometheus remote write → Grafana.
+> Use the [current deployment and verification runbook](../platform/observability/README.md)
+> for new work. Keep the application SDK → Collector boundary and validate
+> app metrics in Prometheus.
+
 Inventory: 2026-12-02 UTC, `nickstrad/object-store` at
 `f83b36810e34f1b7086549e0e58b78602ba7a6dd`, fresh clean checkout at
 `/home/nick/Software/object-store`. This is a source inspection and plan;
 no application files changed, no application builds/tests/campaigns ran, and
 no live deployment is claimed. Nick retains Object Store landing authority.
-Updated for Nick’s OTel SDK → Collector → VictoriaMetrics ruling on 2026-12-02.
+Metrics backend updated to Prometheus on 2026-12-03.
 This changes the planned telemetry path only; no app or cluster changes occurred.
 The common campaign contract, host-wide budgets and sequencing live in
 [the cross-repository plan](home-lab-platform-plan.md).
@@ -22,7 +28,7 @@ The common campaign contract, host-wide budgets and sequencing live in
 | Real-process tests | `test/e2e/{realcluster,tierr,objctl}_test.go`: opt-in `E2E_TIER_R=1`; tests build real binaries, use private temp data and loopback ports | Run in dedicated runner Jobs with sufficient memory and compiler/CGO for race binaries; avoid Docker-in-Docker and host mounts |
 | Operations | `cmd/objctl/root.go`: health, members, buckets, object reads/writes, conditions, quotas, migrations; `--addr`, `--json`, `--timeout` | Reuse commands in thin operational scripts; add a narrow probe command if needed rather than making every image contain curl/jq |
 | Load | `cmd/objload`, `internal/objload`: indefinite or finite open-loop load, bounded workers/keys/buckets/payloads, two mixes, seed and missed-arrival reports | Phase scheduling and durable machine-readable summaries/metrics; exit 0 alone is not a workload quality verdict |
-| Telemetry | `docs/observability.md`, `internal/metrics/catalogue.go`: 83 bounded descriptors, OTLP/HTTP, direct Prometheus, CSV; one adapter/process | Add an OTel SDK adapter at the runtime boundary; send only to shared Collector, which exports to VictoriaMetrics; preserve metric names, stable identities, CSV and freshness |
+| Telemetry | `docs/observability.md`, `internal/metrics/catalogue.go`: 83 bounded descriptors, OTLP/HTTP, direct Prometheus, CSV; one adapter/process | Add an OTel SDK adapter at the runtime boundary; send only to shared Collector, which exports to Prometheus; preserve metric names, stable identities, CSV and freshness |
 | Packaging/canary | Compose development topology and local observability stack; no portable Kubernetes base or continuous independent canary found | Three stable peers with PVCs; clarify peer address refresh and health semantics; add objcanary using a separate expected-state ledger |
 
 ## Campaign commands and exact mapping
@@ -187,13 +193,9 @@ privacy is part of this initial deployment, not a claim of application auth.
 
 ## Telemetry, variable load and independent canary
 
-Nick's target is `objnode OTel SDK -> shared OTel Collector -> VictoriaMetrics`.
-The Collector is the only application telemetry ingestion point and the fan-out
-point for future backends; objnode never receives a VictoriaMetrics address.
-This supersedes the earlier direct-scrape alternative and Collector-to-Prometheus
-scrape recommendation. `platform/prometheus/` stays unchanged as a kept platform
-alternative, not a deprecated component. It was never deployed, so no data
-migration is required. The target backend here is VictoriaMetrics.
+The active path is `objnode OTel SDK → shared OTel Collector → Prometheus`.
+Configure objnode with the Collector endpoint. The Collector owns remote write
+to Prometheus and any future backend fan-out.
 
 The current `internal/telemetry/otel.go` is a hand-written OTLP/HTTP JSON
 adapter, **not** OpenTelemetry SDK instrumentation; `go.mod` has no OTel SDK
@@ -219,9 +221,9 @@ timeouts, shutdown flush and rejection reporting must preserve the current
 runtime contracts. SDK dependency introduction needs normal project review;
 this mission does not change application code.
 
-Collector metrics output uses the remote-write exporter and exact VictoriaMetrics
-single-server endpoint defined in the shared plan:
-`http://victoria-metrics.observability.svc:8428/api/v1/write`.
+Collector metrics output uses the remote-write exporter and exact Prometheus
+remote-write endpoint defined in the shared plan:
+`http://lab-prometheus.observability.svc/api/v1/write`.
 No direct objnode backend connection or parallel direct scrape is part of the
 planned path. Preserve names with a tested remote-write translation policy
 (initial candidate `UnderscoreEscapingWithoutSuffixes`), stable `node_id` and
@@ -231,7 +233,7 @@ Seeds, object keys, run UUIDs and raw errors must never become metric labels.
 The old Prometheus-exporter `send_timestamps`/`metric_expiration` configuration
 is not a remote-write configuration: validate actual timestamps, staleness and
 source-last-success alerts end to end. Restrict NetworkPolicy to app → Collector;
-only the Collector may write metrics to VictoriaMetrics. Backend additions
+only the Collector may write metrics to Prometheus. Backend additions
 remain Collector configuration changes, without app-specific backend code.
 
 Keep CSV for finite offline experiments unchanged: per-node private 0700
@@ -240,7 +242,7 @@ finalized segments before teardown. Preserve exact uint64 CSV values,
 sequence/boot metadata and DuckDB 2.0.0 reports. Existing `make test-otel`, CSV
 tests and `TestObjnodeOTelPrometheus` supply reusable assertion ideas, but their
 old scrape topology is not proof of the new path. Add a shared-stack contract
-check covering native JSON and SDK export → Collector → VictoriaMetrics query,
+check covering native JSON and SDK export → Collector → Prometheus query,
 metric names/types, reset handling and sample timestamps, with known CSV
 counters as independent evidence. OTLP/remote-write numeric conversion does not
 replace CSV's exact uint64 evidence. Do not deploy a per-app metrics backend or
@@ -314,7 +316,7 @@ floor, preserving data.
    missing shard reporting and artifact survival after pod deletion. No
    destructive real-volume test is needed to validate the reporting path.
 2. **Phase 3 / telemetry and notification:** prove native OTLP compatibility
-   and then SDK → Collector → VictoriaMetrics ingestion/query; an HTTP request
+   and then SDK → Collector → Prometheus ingestion/query; an HTTP request
    counter increases, stable node/region identities survive restarts, boot IDs do not
    create series, freshness alerts fire on a stopped exporter, and correctness
    notification plus resolution delivery works. Prove result records survive

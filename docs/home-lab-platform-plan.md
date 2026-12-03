@@ -1,5 +1,12 @@
 # Home Lab Platform: cross-repository implementation plan
 
+> **Prometheus is the selected backend as of 2026-12-03.** The active path is
+> OpenTelemetry SDK → Collector → Prometheus remote write → Grafana. The
+> VictoriaMetrics design and milestones below record the superseded 2026-12-02
+> plan. Use the [current deployment and verification runbook](../platform/observability/README.md)
+> for new work. Keep the application SDK → Collector boundary and validate
+> app metrics in Prometheus.
+
 Updated 2026-12-02 under Nick's OTel/VictoriaMetrics ruling, read in full at
 `~/briefs/home-lab-platform-otel-vm-ruling-2026-12-01.md`. This pass changes
 planning documents only. No cluster or application changes are authorized.

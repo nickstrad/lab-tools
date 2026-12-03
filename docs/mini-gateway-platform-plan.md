@@ -1,5 +1,11 @@
 # Mini Gateway platform integration plan
 
+> **Prometheus is the selected backend as of 2026-12-03.** The active path is
+> OpenTelemetry SDK → Collector → Prometheus remote write → Grafana.
+> Use the [current deployment and verification runbook](../platform/observability/README.md)
+> for new work. Keep the application SDK → Collector boundary and validate
+> app metrics in Prometheus.
+
 Inventory date: 2026-12-02 UTC. Source inspected read-only at
 `/home/nick/Software/mini-gateway`, commit
 `f97d830eaead71fd8547d24e7cadfcac2eaf31c1` (fresh clone of main).
@@ -7,7 +13,7 @@ No project code, configuration, database or test corpus was changed. Commands
 below are source-verified recipes for future implementation; they were **not
 executed** as campaigns in this mission. Shared scheduling, evidence retention,
 quotas and rollout order belong to [the cross-repo plan](home-lab-platform-plan.md).
-Updated for Nick’s OTel SDK → Collector → VictoriaMetrics ruling on 2026-12-02;
+Metrics backend updated to Prometheus on 2026-12-03;
 this changes documentation only, without app or cluster mutations.
 
 ## What exists and what must change
@@ -20,7 +26,7 @@ this changes documentation only, without app or cluster mutations.
 | Simulation | `scripts/sweep.sh`, `internal/sim/simtest`, `test/e2e`, `cmd/mgsim`. | Reuse native ranges/replay, mount durable evidence, aggregate coverage honestly. `mgsim` is 11 toy echo + 5 database baseline scenarios, not the full gateway/fleet test suite. |
 | Property/fuzz | Native model tests and Go fuzz targets; `scripts/fuzz.sh` and planted-bug tests. | Expose missing property case/range controls in the project without replacing its generators. Export crashers and bounded fuzz cache. |
 | Live tests | `scripts/tier-r.sh`, `test/e2e/realtier.go`, `test/bench/benchrun`: Docker-managed dependencies, real processes and isolated ports. | Project introduces an explicit externally provisioned dependency mode; platform runs owned PG17 dependencies and finite Jobs. Existing scripts cannot simply be placed in an unprivileged Kubernetes Job. |
-| Telemetry | `/healthz`, `/stats`, `/metrics`, CSV, OTLP/HTTP JSON; `deploy/obs-dev/otelcol.yaml`, `scripts/obs-chain.sh`. | Add OTel SDK instrumentation at the obs/runtime boundary; export only to shared Collector, then VictoriaMetrics; preserve CSV, naming/merge laws and freshness. |
+| Telemetry | `/healthz`, `/stats`, `/metrics`, CSV, OTLP/HTTP JSON; `deploy/obs-dev/otelcol.yaml`, `scripts/obs-chain.sh`. | Add OTel SDK instrumentation at the obs/runtime boundary; export only to shared Collector, then Prometheus; preserve CSV, naming/merge laws and freshness. |
 | Readiness | `internal/shell/admin.go` returns 503 only for failed health; degraded health is 200. `drain_test.go` proves 200 while draining; `tcp_test.go` proves admin answers while engine blocked. | Project adds explicit readiness semantics (accepting, not draining, fresh engine publication), independently tested. HTTP 200 from `/healthz` alone is insufficient. |
 | Longevity | Existing open-loop load profiles, calibrated benchmark/soak scripts; no standalone SQL correctness canary found. | Project adds independent bounded SQL canary and machine-readable failures; lab-tools provides phase schedules and retained expected-state storage. |
 
@@ -195,7 +201,7 @@ read passwords from stdin.
 Bind inside-pod listeners to reachable pod interfaces but expose only ClusterIP.
 NetworkPolicy permits gateway-to-Postgres, authorized client/load/canary-to-gateway,
 restricted administrative access, gateway-to-Collector OTLP, and required DNS.
-Only the Collector writes to VictoriaMetrics; the gateway gets no backend URL.
+Only the Collector writes to Prometheus; the gateway gets no backend URL.
 No ingress, hostPort,
 NodePort or unauthenticated external admin endpoint. Admin access uses localhost
 port-forward over tailnet SSH. Shared backend credentials **do not provide
@@ -258,14 +264,10 @@ not a physical disk quota. Monitor WAL, fixture growth and disk headroom.
 
 ## Telemetry, workloads and correctness canary
 
-Nick's target is `gateway OTel SDK -> shared OTel Collector -> VictoriaMetrics`.
-The Collector is the sole application telemetry ingestion endpoint and the
-fan-out point for future backends. This supersedes the earlier recommendation
-to begin with direct `/metrics` scraping and choose an OTLP path later. Keep
-`/metrics`, CSV and the existing development/CI observability workflow, but do
-not scrape the same app directly into the planned backend or configure a backend
-URL in application code. `platform/prometheus/` remains an unchanged, kept
-platform alternative; Prometheus was never deployed, so no migration is needed.
+The active path is `gateway OTel SDK → shared OTel Collector → Prometheus`.
+Configure the gateway's SDK with the Collector endpoint. Keep `/metrics`, CSV
+and the existing development/CI observability workflow. Use the Collector
+for all application metrics shipped to the shared Prometheus backend.
 
 Existing `internal/obs/otlp/encode.go` and the OTLP worker implement custom
 OTLP/HTTP JSON, **not** an OTel SDK; `go.mod` currently depends on pgx, not OTel.
@@ -293,17 +295,17 @@ docs-only mission. Future tracing also goes to the Collector, but no trace store
 or durable trace retention is supplied by this metrics-backend plan.
 
 Collector forwards metrics through its remote-write exporter to the shared
-VictoriaMetrics single-server endpoint
-`http://victoria-metrics.observability.svc:8428/api/v1/write`.
+Prometheus remote-write endpoint
+`http://lab-prometheus.observability.svc/api/v1/write`.
 `deploy/obs-dev/otelcol.yaml` is naming evidence, not a config to copy wholesale:
 its `prometheus` exporter, `send_timestamps: false` and `metric_expiration` apply
 to the old scrape leg. Test the remote-write translation strategy (initial
 candidate `UnderscoreEscapingWithoutSuffixes`) against the current names, which
 already include `_total`; avoid duplicate suffixes. Allowlist stable project/app/
 instance and bounded tenant labels, excluding run UUIDs, seeds, object keys, SQL
-text and credentials. Verify timestamp and restart/reset behavior in VM queries.
+text and credentials. Verify timestamp and restart/reset behavior in Prometheus queries.
 Use the existing `obs-chain` fixtures/SQL to add native JSON and SDK → Collector
-→ VictoriaMetrics contract checks; CSV evidence paths remain unchanged.
+→ Prometheus contract checks; CSV evidence paths remain unchanged.
 Fleet counters/gauges sum, high-water marks take max and histogram buckets add;
 retain the merge-law tests rather than generic sum-everything rules. Collector
 fan-out allows adding another backend without application changes.
@@ -354,7 +356,7 @@ profiles must not suppress unexpected row/checksum/isolation mismatches.
    parallelism only under common host quotas. Never equate repeated fixed
    property loops with expanded seed coverage.
 2. **Phase 3: shared telemetry.** Prove native JSON compatibility and subsequent
-   SDK → Collector → VictoriaMetrics metric naming/type/aggregation parity
+   SDK → Collector → Prometheus metric naming/type/aggregation parity
    against unchanged CSV, host/pod metrics, stale-publisher detection,
    exporter failure alerts and notification/resolution delivery. Confirm an
    instant Job's durable result is discoverable even with no telemetry export.

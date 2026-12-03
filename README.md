@@ -208,10 +208,9 @@ which records the per-tool module layout, layering and verification pattern.
 [k3s deployment files](platform/grafana/) and [Tailscale helpers](infra/tailscale/)
 cover repeatable setup and phone access.
 
-Pinned single-server k3s/containerd bootstrap lives in `infra/`; the shared
-persistent Prometheus chart and values remain in `platform/prometheus/` as a kept
-alternative. The planned primary path is OpenTelemetry SDK → shared Collector →
-VictoriaMetrics; its implementation is not deployed by this docs update.
+Pinned single-server k3s/containerd bootstrap lives in `infra/`. The active
+metrics path is OpenTelemetry SDK → Collector → Prometheus → Grafana.
+See [deployment, verification, and probe controls](platform/observability/README.md).
 Start with [the operations runbook](runbooks/home-lab-platform.md), including
 preview commands, private UI access, verification and data-preserving recovery.
 `STATE.md` records actual installation progress and any pending sudo command.

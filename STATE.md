@@ -1,5 +1,12 @@
 # Home Lab Platform — current state
 
+> **Prometheus is the selected backend as of 2026-12-03.** The active path is
+> OpenTelemetry SDK → Collector → Prometheus remote write → Grafana. The
+> VictoriaMetrics design and checkpoints below record the superseded 2026-12-02
+> plan. Use the [current deployment and verification runbook](platform/observability/README.md)
+> for new work. Keep the application SDK → Collector boundary and validate
+> app metrics in Prometheus.
+
 > **Portable shared_state and agent_work templates landed 2026-12-02 (Opus).**
 > Canonical pointers: https://github.com/nickstrad/lab-tools/tree/main/shared_state
 > and https://github.com/nickstrad/lab-tools/tree/main/agent_work (indexed in
@@ -18,33 +25,19 @@
 > live board, write-refusal probes). Migration of ~/AI/shared_state/home-lab-platform
 > follows and is announced in its log.
 
-Updated 2026-12-02. Active ruling read in full:
-`~/briefs/home-lab-platform-otel-vm-ruling-2026-12-01.md`.
-This pass is documentation only: no cluster mutations, service restart,
-application edits or changes to `platform/prometheus/`.
+## Current deployment, 2026-12-03
 
-## Current facts
+- K3s on nickstradlab runs Grafana 13.2.1, Prometheus via chart 31.0.1 and
+  Collector Contrib 0.166.0. Prometheus uses a bound 15 GiB Retain-class PVC.
+- The single-pod Go OpenTelemetry probe sends a sample every 15 seconds in
+  `lab-probes` by default. The
+  provisioned **Lab OTLP Heartbeat** dashboard reads the live Prometheus stream.
+- Only Grafana has a private tailnet HTTPS route. Collector and Prometheus use
+  ClusterIP services. Check fresh samples with `platform/observability/verify.sh`.
+- The previous design below is historical. No VictoriaMetrics instance or
+  data migration was involved.
 
-- 2026-12-03: Grafana 13.2.1 deployed in namespace `grafana` with a Bound
-  SQLite PVC and a persistent loopback service. Local health and login passed.
-  See the [Grafana entry](kb/data/grafana-k3s.md) for current phone access.
-
-- Prior platform work and Muse KB are published; Nick/Twin resolved Git auth.
-  Starting main was 361712f, including k3s recovery documentation.
-- Live checks 02:08:23 UTC: k3s v1.37.2+k3s1 active; node nickstradlab Ready
-  at 100.70.66.48; embedded containerd 2.3.7-k3s1. API
-  https://100.70.66.48:6443; dedicated kubeconfig owned by nick, mode 600.
-- CoreDNS/local-path provisioner Running, gateway API CRD Job completed.
-  Default local-path class is Delete / WaitForFirstConsumer / no expansion.
-  Planned Retain class and observability namespace are absent. No Prometheus,
-  Collector or VictoriaMetrics is running; there is nothing to migrate.
-- SSH/Tailscale active; approximately 11Gi RAM available and 82Gi root free.
-  The earlier sudo/node-registration blockage is resolved. No reinstall is
-  required. These read-only observations do not prove restart/reboot recovery.
-- Evidence: [live inventory](docs/evidence/otel-vm-live-inventory-2026-12-02.txt).
-  Read both lab KB entries and the linked node-registration recovery writeup.
-
-## Updated decision
+## Historical backend decision, 2026-12-02
 
 **OpenTelemetry SDK → shared Collector → VictoriaMetrics**. Collector is the
 only application ingestion/fan-out point, exposing OTLP gRPC/HTTP and exporting

@@ -1242,3 +1242,50 @@ func TestIndependentCSVWritersKeepBothSegments(t *testing.T) {
 		t.Fatalf("finalized segments %v, error %v", files, err)
 	}
 }
+
+func TestOTELEmitterItemQuarantinedGauge(t *testing.T) {
+	ctx := context.Background()
+	reader := sdkmetric.NewManualReader(sdkmetric.WithTemporalitySelector(cumulativeTemporality))
+	em, err := newOTELEmitterWithManualReader(reader, "labexp-test", time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := SchedulerSnapshot{Quarantine: []ItemQuarantine{
+		{Repo: "toy", Experiment: "bad", Quarantined: true},
+		{Repo: "toy", Experiment: "good"},
+	}}
+	if err := em.RecordScheduler(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+	// Release: the same series flips to 0 (gauge, not a counter).
+	snap.Quarantine[0].Quarantined = false
+	if err := em.RecordScheduler(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+	snap.Quarantine[0].Quarantined = true
+	if err := em.RecordScheduler(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(ctx, &rm); err != nil {
+		t.Fatal(err)
+	}
+	g, ok := indexMetrics(rm)[MetricItemQuarantined].Data.(metricdata.Gauge[int64])
+	if !ok {
+		t.Fatalf("missing %s", MetricItemQuarantined)
+	}
+	got := map[string]int64{}
+	for _, dp := range g.DataPoints {
+		attrs := attrMap(dp.Attributes)
+		if len(attrs) != 2 || attrs[AttrRepo] != "toy" {
+			t.Fatalf("labels must be exactly repo+experiment, got %v", attrs)
+		}
+		got[attrs[AttrExperiment]] = dp.Value
+	}
+	if len(got) != 2 || got["bad"] != 1 || got["good"] != 0 {
+		t.Fatalf("gauge values %v", got)
+	}
+	if err := (SchedulerSnapshot{Quarantine: []ItemQuarantine{{Repo: "", Experiment: "x"}}}).Validate(); err == nil {
+		t.Fatal("invalid label value must be rejected")
+	}
+}

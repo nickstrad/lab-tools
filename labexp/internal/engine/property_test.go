@@ -392,8 +392,8 @@ func TestPropertyContinuousCursorAndCircuitBreaker(t *testing.T) {
 			// If paused by circuit breaker, occasionally simulate operator re-enabling after fix!
 			if modelPaused {
 				if rng.IntN(3) == 0 {
-					if err := eng.SetExperimentEnabled(ctx, domain.MustSlug("prop-repo"), domain.MustSlug("dst-sweep"), true); err != nil {
-						t.Fatalf("trial %d step %d re-enable: %v", trial, step, err)
+					if _, err := eng.ReleaseExperiment(ctx, domain.MustSlug("prop-repo"), domain.MustSlug("dst-sweep"), "prop-test"); err != nil {
+						t.Fatalf("trial %d step %d release: %v", trial, step, err)
 					}
 					modelPaused = false
 					streakFP = ""
@@ -426,16 +426,16 @@ func TestPropertyContinuousCursorAndCircuitBreaker(t *testing.T) {
 					t.Fatalf("trial %d step %d tripped experiment must not enqueue", trial, step)
 				}
 				exp, err := st.GetExperimentByID(ctx, expID)
-				if err != nil || exp.Enabled {
-					t.Fatalf("trial %d step %d expected experiment disabled after trip, enabled=%v err=%v", trial, step, exp.Enabled, err)
+				if err != nil || !exp.Enabled || exp.Quarantine.State != domain.QuarantineQuarantined {
+					t.Fatalf("trial %d step %d expected quarantined (still enabled) after trip, enabled=%v state=%v err=%v", trial, step, exp.Enabled, exp.Quarantine.State, err)
 				}
 				evs, err := st.ListEvents(ctx, store.EventFilter{
 					EntityType: "experiment",
 					EntityID:   expID,
-					EventType:  EventTypeCircuitBreakerTripped,
+					EventType:  store.EventItemQuarantined,
 				})
 				if err != nil || len(evs) == 0 {
-					t.Fatalf("trial %d step %d expected circuit-breaker-tripped event", trial, step)
+					t.Fatalf("trial %d step %d expected item.quarantined event", trial, step)
 				}
 				modelPaused = true
 				continue
@@ -521,11 +521,16 @@ func TestPropertyContinuousCursorAndCircuitBreaker(t *testing.T) {
 			case roll < 5:
 				outcome = domain.RunInfraError
 				fp = "infra:timeout"
-				streakFP = ""
-				streakCount = 0
+				// infra_error runs form their own streak (reason infra).
+				if streakFP == "<infra>" {
+					streakCount++
+				} else {
+					streakFP = "<infra>"
+					streakCount = 1
+				}
 			default:
 				outcome = domain.RunFailed
-				if streakFP != "" && rng.IntN(2) == 0 {
+				if streakFP != "" && streakFP != "<infra>" && rng.IntN(2) == 0 {
 					fp = streakFP
 				} else {
 					fp = fingerprints[rng.IntN(len(fingerprints))]

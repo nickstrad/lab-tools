@@ -163,6 +163,18 @@ var migrations = [][]string{
 		`ALTER TABLE queue_items ADD COLUMN lease_exclusive INTEGER CHECK (lease_exclusive IN (0, 1))`,
 		`ALTER TABLE foreground_leases ADD COLUMN queue_item_id INTEGER REFERENCES queue_items(id) ON DELETE CASCADE`,
 	},
+	{ // quarantine state, separate from experiments.enabled (plan §5.4, build item B5)
+		`ALTER TABLE experiments ADD COLUMN quarantine_state TEXT NOT NULL DEFAULT 'none' CHECK (quarantine_state IN ('none','quarantined','probation'))`,
+		`ALTER TABLE experiments ADD COLUMN quarantine_reason TEXT NOT NULL DEFAULT '' CHECK (quarantine_reason IN ('','fingerprint','infra','timeout','manual'))`,
+		`ALTER TABLE experiments ADD COLUMN quarantine_fingerprint TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE experiments ADD COLUMN quarantine_note TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE experiments ADD COLUMN quarantined_at TEXT`,
+		`ALTER TABLE experiments ADD COLUMN quarantine_since_run_id INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE experiments ADD COLUMN quarantine_floor_run_id INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE experiments ADD COLUMN probation_due_at TEXT`,
+		`ALTER TABLE experiments ADD COLUMN quarantine_count INTEGER NOT NULL DEFAULT 0 CHECK (quarantine_count >= 0)`,
+		`ALTER TABLE experiments ADD COLUMN quarantine_commit TEXT NOT NULL DEFAULT ''`,
+	},
 }
 
 // SchemaLatest returns the highest schema version known to this binary.

@@ -116,6 +116,7 @@ type RunFilter struct {
 	ExperimentID int64
 	CampaignID   int64
 	Status       domain.RunStatus
+	AfterRunID   int64 // if > 0, only runs with id > AfterRunID
 	Limit        int
 }
 
@@ -457,6 +458,10 @@ func (s *Store) ListRuns(ctx context.Context, filter RunFilter) ([]domain.Run, e
 		}
 		where = append(where, `runs.status = ?`)
 		args = append(args, string(filter.Status))
+	}
+	if filter.AfterRunID > 0 {
+		where = append(where, `runs.id > ?`)
+		args = append(args, filter.AfterRunID)
 	}
 
 	cols := strings.ReplaceAll(runCols, ", ", ", runs.")

@@ -10,52 +10,14 @@ import (
 	"github.com/nickstrad/lab-tools/labexp/internal/store"
 )
 
-// EventTypeCircuitBreakerTripped is recorded in the append-only events table
-// when consecutive identical failure fingerprints auto-pause an experiment.
-const EventTypeCircuitBreakerTripped = "circuit-breaker-tripped"
-
 // RefillReport summarizes one continuous refill pass.
 type RefillReport struct {
-	Enqueued        []domain.QueueItem `json:"enqueued"`
-	TrippedExpIDs   []int64            `json:"tripped_experiment_ids"`
-	CompletedExpIDs []int64            `json:"completed_experiment_ids"`
-	SkippedBusy     int                `json:"skipped_busy"`
-}
-
-// ShouldTripCircuitBreaker inspects runs (ordered newest-first) and reports
-// whether the most recent limit terminal runs after afterRunID all failed with
-// the same non-empty FailureFingerprint.
-func ShouldTripCircuitBreaker(runs []domain.Run, limit int, afterRunID int64) (tripped bool, fingerprint string, newestRunID int64) {
-	if limit <= 0 {
-		return false, "", 0
-	}
-	checked := 0
-	var targetFP string
-	for _, r := range runs {
-		if r.ID <= afterRunID {
-			continue
-		}
-		if !r.Status.Terminal() {
-			continue
-		}
-		if checked == 0 {
-			newestRunID = r.ID
-		}
-		if r.Status != domain.RunFailed || r.FailureFingerprint == "" {
-			return false, "", 0
-		}
-		if checked == 0 {
-			targetFP = r.FailureFingerprint
-		} else if r.FailureFingerprint != targetFP {
-			return false, "", 0
-		}
-		checked++
-		if checked == limit {
-			domain.Assert(targetFP != "" && newestRunID > afterRunID, "circuit breaker trip postcondition")
-			return true, targetFP, newestRunID
-		}
-	}
-	return false, "", 0
+	Enqueued []domain.QueueItem `json:"enqueued"`
+	// TrippedExpIDs lists experiments newly quarantined by this pass.
+	TrippedExpIDs   []int64          `json:"tripped_experiment_ids"`
+	Quarantine      QuarantineReport `json:"quarantine"`
+	CompletedExpIDs []int64          `json:"completed_experiment_ids"`
+	SkippedBusy     int              `json:"skipped_busy"`
 }
 
 type continuousTarget struct {
@@ -67,16 +29,31 @@ type continuousTarget struct {
 	durationSec *int
 }
 
-// RefillContinuous scans enabled continuous experiments and active continuous
-// campaigns, trips the consecutive-failure circuit breaker when K identical
-// failures occur in a row, and otherwise advances seed cursors atomically and
-// enqueues the next sized chunk for each idle experiment.
+// RefillContinuous first reconciles quarantine state (trip, probation, release;
+// see quarantine.go), then scans enabled continuous experiments and active
+// continuous campaigns, skips quarantined items, and otherwise advances seed
+// cursors atomically and enqueues the next sized chunk for each idle
+// experiment. A quarantined item never stalls the others: it is skipped, not
+// waited on.
 func (e *Engine) RefillContinuous(ctx context.Context) (RefillReport, error) {
 	report := RefillReport{
 		Enqueued:        []domain.QueueItem{},
 		TrippedExpIDs:   []int64{},
 		CompletedExpIDs: []int64{},
+		Quarantine:      newQuarantineReport(),
 	}
+
+	qrep, err := e.ReconcileQuarantine(ctx)
+	if err != nil {
+		// A failing quarantine pass must not stall refill of other items:
+		// log and carry on with the state as stored.
+		if ctx.Err() != nil {
+			return report, ctx.Err()
+		}
+		e.logger.Warn("quarantine reconcile failed", "err", err)
+	}
+	report.Quarantine = qrep
+	report.TrippedExpIDs = append(report.TrippedExpIDs, qrep.Quarantined...)
 
 	targets, err := e.collectContinuousTargets(ctx)
 	if err != nil {
@@ -102,21 +79,20 @@ func (e *Engine) RefillContinuous(ctx context.Context) (RefillReport, error) {
 			continue
 		}
 
-		// 2. Check consecutive-failure circuit breaker.
-		tripped, fp, err := e.checkAndTripCircuitBreaker(ctx, t.exp, t.campaign)
-		if err != nil {
-			return report, fmt.Errorf("refill circuit breaker for exp %d: %w", t.exp.ID, err)
-		}
-		if tripped {
-			e.logger.Warn("circuit breaker tripped; experiment paused",
-				"experiment_id", t.exp.ID,
-				"repo", t.exp.RepoSlug.String(),
-				"experiment", t.exp.Slug.String(),
-				"fingerprint", fp,
-				"limit", e.cfg.ConsecutiveFailureLimit,
-			)
-			report.TrippedExpIDs = append(report.TrippedExpIDs, t.exp.ID)
+		// 2. Quarantine: a quarantined item gets no new work; an item on
+		// probation gets exactly one turn.
+		switch t.exp.Quarantine.State.Normalized() {
+		case domain.QuarantineQuarantined:
 			continue
+		case domain.QuarantineProbation:
+			inFlight, err := e.probationTurnInFlight(ctx, t.exp)
+			if err != nil {
+				return report, fmt.Errorf("refill probation check for exp %d: %w", t.exp.ID, err)
+			}
+			if inFlight {
+				report.SkippedBusy++
+				continue
+			}
 		}
 
 		// 3. Load rolling profile for chunk sizing & resource estimation.
@@ -222,7 +198,7 @@ func (e *Engine) RefillContinuous(ctx context.Context) (RefillReport, error) {
 		report.Enqueued = append(report.Enqueued, enqueued)
 	}
 
-	if len(report.Enqueued) > 0 || len(report.TrippedExpIDs) > 0 {
+	if len(report.Enqueued) > 0 {
 		e.refreshCachedCounts(ctx)
 	}
 	return report, nil
@@ -311,72 +287,4 @@ func (e *Engine) collectContinuousTargets(ctx context.Context) ([]continuousTarg
 		out = append(out, targetsByExp[id])
 	}
 	return out, nil
-}
-
-func (e *Engine) checkAndTripCircuitBreaker(ctx context.Context, exp domain.Experiment, camp *domain.Campaign) (bool, string, error) {
-	limit := e.cfg.ConsecutiveFailureLimit
-	if limit <= 0 {
-		return false, "", nil
-	}
-
-	var afterRunID int64
-	tripEvents, err := e.st.ListEvents(ctx, store.EventFilter{
-		EntityType: "experiment",
-		EntityID:   exp.ID,
-		EventType:  EventTypeCircuitBreakerTripped,
-		Limit:      1,
-	})
-	if err != nil {
-		return false, "", err
-	}
-	if len(tripEvents) > 0 {
-		var payload struct {
-			LastRunID int64 `json:"last_run_id"`
-		}
-		if err := json.Unmarshal(tripEvents[0].PayloadJSON, &payload); err == nil && payload.LastRunID > 0 {
-			afterRunID = payload.LastRunID
-		}
-	}
-
-	// Fetch a small buffer beyond limit so non-terminal runs don't starve the window.
-	recent, err := e.st.ListRuns(ctx, store.RunFilter{
-		ExperimentID: exp.ID,
-		Limit:        limit + 4,
-	})
-	if err != nil {
-		return false, "", err
-	}
-
-	tripped, fp, newestRunID := ShouldTripCircuitBreaker(recent, limit, afterRunID)
-	if !tripped {
-		return false, "", nil
-	}
-
-	if err := e.st.SetExperimentEnabled(ctx, exp.ID, false); err != nil {
-		return false, "", err
-	}
-	if camp != nil && camp.Status == domain.CampaignActive {
-		if err := e.st.UpdateCampaignStatus(ctx, camp.ID, domain.CampaignPaused); err != nil {
-			e.logger.Warn("failed to pause campaign on circuit breaker trip",
-				"campaign_id", camp.ID, "err", err)
-		}
-	}
-
-	expID := exp.ID
-	if _, err := e.st.AppendEvent(ctx, domain.Event{
-		EntityType: "experiment",
-		EntityID:   &expID,
-		EventType:  EventTypeCircuitBreakerTripped,
-		PayloadJSON: domain.EncodePayload(map[string]any{
-			"repo_slug":            exp.RepoSlug.String(),
-			"experiment_slug":      exp.Slug.String(),
-			"failure_fingerprint":  fp,
-			"consecutive_failures": limit,
-			"last_run_id":          newestRunID,
-		}),
-	}); err != nil {
-		return true, fp, err
-	}
-
-	return true, fp, nil
 }

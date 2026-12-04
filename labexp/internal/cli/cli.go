@@ -134,6 +134,8 @@ func exitCode(err error) int {
 	switch {
 	case err == nil:
 		return 0
+	case errors.Is(err, engine.ErrAlreadyQuarantined), errors.Is(err, engine.ErrNotQuarantined):
+		return 3
 	case errors.Is(err, store.ErrBusy), errors.Is(err, engine.ErrHostGuardBlocked), errors.Is(err, engine.ErrAlreadyRunning), errors.Is(err, engine.ErrNoRunner), errors.Is(err, context.DeadlineExceeded):
 		return 3
 	default:
@@ -149,7 +151,7 @@ func (c *command) addGlobalFlags(fs *flag.FlagSet, db, artifacts string, jsonMod
 
 func groupUsage(name string) string {
 	groups := map[string]string{
-		"repo": "add|list|sync", "exp": "apply|list|show|enable|disable",
+		"repo": "add|list|sync", "exp": "apply|list|show|enable|disable|quarantine|release",
 		"campaign": "create|list|status|pause|resume|cancel", "queue": "list|plan|cancel",
 		"runs": "list|show|logs",
 	}

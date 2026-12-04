@@ -171,19 +171,41 @@ func (s *Store) DeleteRepo(ctx context.Context, id int64) error {
 // ---- Experiments ----
 
 const expJoinCols = `e.id, e.repo_id, r.slug, e.slug, e.kind, e.backend, e.seed_mode, e.spec_json,
-	e.enabled, e.priority, e.exclusive, e.seed_cursor, e.seed_target, e.created_at, e.updated_at`
+	e.enabled, e.priority, e.exclusive, e.seed_cursor, e.seed_target, e.created_at, e.updated_at,
+	e.quarantine_state, e.quarantine_reason, e.quarantine_fingerprint, e.quarantine_note, e.quarantined_at,
+	e.quarantine_since_run_id, e.quarantine_floor_run_id, e.probation_due_at, e.quarantine_count, e.quarantine_commit`
 
 func scanExperiment(sc interface{ Scan(...any) error }) (domain.Experiment, error) {
 	var e domain.Experiment
 	var repoSlug, slug, kind, backend, seedMode, specJSON, created, updated string
 	var enabled, exclusive int
+	var qState, qReason string
+	var qAt, qDue sql.NullString
 	if err := sc.Scan(
 		&e.ID, &e.RepoID, &repoSlug, &slug, &kind, &backend, &seedMode, &specJSON,
 		&enabled, &e.Priority, &exclusive, &e.SeedCursor, &e.SeedTarget, &created, &updated,
+		&qState, &qReason, &e.Quarantine.Fingerprint, &e.Quarantine.Note, &qAt,
+		&e.Quarantine.SinceRunID, &e.Quarantine.FloorRunID, &qDue, &e.Quarantine.Count, &e.Quarantine.Commit,
 	); err != nil {
 		return e, err
 	}
+	e.Quarantine.State = domain.QuarantineState(qState)
+	e.Quarantine.Reason = domain.QuarantineReason(qReason)
 	var err error
+	if qAt.Valid {
+		t, perr := domain.ParseTime(qAt.String)
+		if perr != nil {
+			return e, corrupt("experiment", perr)
+		}
+		e.Quarantine.QuarantinedAt = &t
+	}
+	if qDue.Valid {
+		t, perr := domain.ParseTime(qDue.String)
+		if perr != nil {
+			return e, corrupt("experiment", perr)
+		}
+		e.Quarantine.ProbationDueAt = &t
+	}
 	if e.RepoSlug, err = domain.ParseSlug(repoSlug); err != nil {
 		return e, corrupt("experiment", err)
 	}

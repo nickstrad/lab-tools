@@ -199,21 +199,22 @@ type ActiveRunInfo struct {
 // StatusSnapshot is a plain immutable snapshot of Engine vital signs, active
 // workload consumption, queue counts, host pressure decision, and counters.
 type StatusSnapshot struct {
-	InstanceID        string             `json:"instance_id"`
-	Budget            domain.Budget      `json:"budget"`
-	ActiveCPU         int                `json:"active_cpu_millis"`
-	ActiveMemMB       int                `json:"active_mem_mb"`
-	ActiveRuns        []ActiveRunInfo    `json:"active_runs"`
-	QueueQueued       int                `json:"queue_queued"`
-	QueueRunning      int                `json:"queue_running"`
-	PausedExperiments int                `json:"paused_experiments"`
-	HostDecision      hostguard.Decision `json:"host_decision"`
-	Accepted          int64              `json:"accepted"`
-	Processed         int64              `json:"processed"`
-	Rejected          int64              `json:"rejected"`
-	Dropped           int64              `json:"dropped"`
-	Failed            int64              `json:"failed"`
-	CapturedAt        time.Time          `json:"captured_at"`
+	InstanceID        string                     `json:"instance_id"`
+	Budget            domain.Budget              `json:"budget"`
+	ActiveCPU         int                        `json:"active_cpu_millis"`
+	ActiveMemMB       int                        `json:"active_mem_mb"`
+	ActiveRuns        []ActiveRunInfo            `json:"active_runs"`
+	QueueQueued       int                        `json:"queue_queued"`
+	QueueRunning      int                        `json:"queue_running"`
+	PausedExperiments int                        `json:"paused_experiments"` // items in the quarantined state
+	QuarantineGauges  []telemetry.ItemQuarantine `json:"-"`
+	HostDecision      hostguard.Decision         `json:"host_decision"`
+	Accepted          int64                      `json:"accepted"`
+	Processed         int64                      `json:"processed"`
+	Rejected          int64                      `json:"rejected"`
+	Dropped           int64                      `json:"dropped"`
+	Failed            int64                      `json:"failed"`
+	CapturedAt        time.Time                  `json:"captured_at"`
 }
 
 // ToTelemetrySnapshot converts StatusSnapshot into a telemetry.SchedulerSnapshot.
@@ -231,6 +232,7 @@ func (s StatusSnapshot) ToTelemetrySnapshot() telemetry.SchedulerSnapshot {
 		Queued:         max(0, s.QueueQueued),
 		Running:        max(0, running),
 		PausedFailures: max(0, s.PausedExperiments),
+		Quarantine:     slices.Clone(s.QuarantineGauges),
 		CPUBudgetRatio: cpuRatio,
 		MemBudgetRatio: memRatio,
 		Accepted:       max(0, s.Accepted),
@@ -302,6 +304,8 @@ type Engine struct {
 	queueQueued       int
 	queueRunning      int
 	pausedExperiments int
+	quarantineGauge   []telemetry.ItemQuarantine
+	commitProbe       func(ctx context.Context, localPath string) string
 	lastHostDecision  hostguard.Decision
 	hostBlockedPrev   bool
 
@@ -414,6 +418,7 @@ func (e *Engine) Snapshot() StatusSnapshot {
 		running = len(active)
 	}
 	paused := e.pausedExperiments
+	gauges := slices.Clone(e.quarantineGauge)
 	hostDec := e.lastHostDecision.Clone()
 	e.mu.Unlock()
 
@@ -442,6 +447,7 @@ func (e *Engine) Snapshot() StatusSnapshot {
 		QueueQueued:       queued,
 		QueueRunning:      running,
 		PausedExperiments: paused,
+		QuarantineGauges:  gauges,
 		HostDecision:      hostDec,
 		Accepted:          e.accepted.Load(),
 		Processed:         e.processed.Load(),
@@ -466,16 +472,22 @@ func (e *Engine) refreshCachedCounts(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	disabledFlag := false
-	disabledExps, err := e.st.ListExperiments(ctx, store.ExperimentFilter{Enabled: &disabledFlag})
+	allExps, err := e.st.ListExperiments(ctx, store.ExperimentFilter{})
 	if err != nil {
 		return
+	}
+	quarantined := 0
+	for _, x := range allExps {
+		if x.Quarantine.State == domain.QuarantineQuarantined {
+			quarantined++
+		}
 	}
 
 	e.mu.Lock()
 	e.queueQueued = len(queued)
 	e.queueRunning = len(running)
-	e.pausedExperiments = len(disabledExps)
+	e.pausedExperiments = quarantined
+	e.quarantineGauge = quarantineGauges(allExps)
 	e.mu.Unlock()
 }
 

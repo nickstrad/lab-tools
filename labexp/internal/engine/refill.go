@@ -100,7 +100,7 @@ func (e *Engine) RefillContinuous(ctx context.Context) (RefillReport, error) {
 			continue
 		}
 
-				// 3. Size the next turn from the rolling profile (shared with the
+		// 3. Size the next turn from the rolling profile (shared with the
 		// rotation scheduler).
 		var campID *int64
 		if t.campaign != nil {

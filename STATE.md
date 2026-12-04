@@ -23,8 +23,7 @@ Update this at every change of state. Details and verdicts are in
 - **Seats** (Nick's seat change, 2026-12-04): Sonnet agents build; the Opus
   orchestrator reviews and lands. No Fable, Neon or Astra review for this
   build.
-- **Running now:** Sonnet builders for B2, B11+B12 and B5, each in its own
-  worktree. Evidence is in `~/.local/share/labexp-stage1-scratch/<item>s/`.
+- **Running now:** Sonnet builders for B2 and B11+B12. B5 landed.
 
 | Item | State |
 | --- | --- |
@@ -32,7 +31,7 @@ Update this at every change of state. Details and verdicts are in
 | B2 fingerprints and capture | building (`sonnet/s1-b2-capture`) |
 | B3 cycle scheduler | not started |
 | B4 assertions enforcement | not started |
-| B5 quarantine and probation | building (`sonnet/s1-b5-quarantine`) |
+| B5 quarantine and probation | landed (98de4ca) |
 | B7 run identity | not started (with B13) |
 | B8 GC timer and STATUS/DIGEST | not started |
 | B11 artifact builder (source form) | building (`sonnet/s1-b11-b12-artifacts`) |

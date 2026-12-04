@@ -26,17 +26,17 @@ Update this at every change of state. Details and verdicts are in
   landed and before rollout, Opus does one final pass over the whole Stage 1
   diff and may change code itself. No Fable, Neon or Astra review for this
   build.
-- **Running now:** Sonnet builders for B2, B3, B13+B7 and B1. Landed: B5, B11+B12.
+- **Running now:** Sonnet builders for B3, B13+B7, B1, B4 and B8. Landed: B5, B11+B12, B2.
 
 | Item | State |
 | --- | --- |
 | B1 registry sync and lint | building (`sonnet/s1-b1-registry`) |
-| B2 fingerprints and capture | building (`sonnet/s1-b2-capture`) |
+| B2 fingerprints and capture | landed (32dbe8d) |
 | B3 cycle scheduler | building (`sonnet/s1-b3-rotation`) |
-| B4 assertions enforcement | not started |
+| B4 assertions enforcement | building (`sonnet/s1-b4-assertions`) |
 | B5 quarantine and probation | landed (98de4ca) |
 | B7 run identity | building (with B13) |
-| B8 GC timer and STATUS/DIGEST | not started |
+| B8 GC timer and STATUS/DIGEST | building (`sonnet/s1-b8-ops`) |
 | B11 artifact builder (source form) | landed (69c766d) |
 | B12 artifact store | landed (69c766d) |
 | B13 queue picks the artifact per commit | building (`sonnet/s1-b13-b7-artifact-runs`) |

@@ -37,7 +37,8 @@
 //	labexp_experiment_last_status                | Int64Gauge       | labexp_experiment_last_status (1=passed, 0=failed, -1=incomplete/canceled/infra_error)     | repo, experiment, kind
 //	labexp_experiment_last_run_timestamp_seconds | Float64Gauge     | labexp_experiment_last_run_timestamp_seconds                                               | repo, experiment, kind
 //	labexp_experiment_seed_cursor                | Int64Gauge       | labexp_experiment_seed_cursor                                                              | repo, experiment
-//	labexp_queue_depth                           | Int64Gauge       | labexp_queue_depth                                                                         | state (queued, running, paused_failures)
+//	labexp_queue_depth                           | Int64Gauge       | labexp_queue_depth                                                                         | state (queued, running, paused_failures = items in the quarantined state)
+//	labexp_item_quarantined                      | Int64Gauge       | labexp_item_quarantined (1 while quarantined or on probation)                              | repo, experiment
 //	labexp_budget_utilization_ratio              | Float64Gauge     | labexp_budget_utilization_ratio                                                            | resource (cpu, memory)
 //	labexp_daemon_heartbeat                      | Int64Gauge       | labexp_daemon_heartbeat (always 1)                                                         | instance
 package telemetry

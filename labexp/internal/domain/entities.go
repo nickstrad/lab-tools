@@ -61,8 +61,11 @@ type Experiment struct {
 	Exclusive  bool           `json:"exclusive"`
 	SeedCursor int64          `json:"seed_cursor"`
 	SeedTarget int64          `json:"seed_target"`
-	CreatedAt  time.Time      `json:"created_at"`
-	UpdatedAt  time.Time      `json:"updated_at"`
+	// Quarantine is the automatic failure quarantine, separate from Enabled.
+	// It is owned by the engine and never written by manifest apply.
+	Quarantine Quarantine `json:"quarantine"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 // Validate checks Experiment invariants.
@@ -87,6 +90,9 @@ func (e Experiment) Validate() error {
 	}
 	if e.SeedTarget < 0 {
 		return invalid("experiment.seed_target must be >= 0, got %d", e.SeedTarget)
+	}
+	if err := e.Quarantine.Validate(); err != nil {
+		return err
 	}
 	if !e.CreatedAt.IsZero() && !e.UpdatedAt.IsZero() && e.UpdatedAt.Before(e.CreatedAt) {
 		return invalid("experiment.updated_at precedes created_at")

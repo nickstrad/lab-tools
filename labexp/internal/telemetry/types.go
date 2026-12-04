@@ -187,9 +187,14 @@ func StatusCode(status domain.RunStatus) int64 {
 // SchedulerSnapshot is a plain immutable snapshot of scheduler queue depth,
 // budget utilization, and vital-sign admission counters.
 type SchedulerSnapshot struct {
-	Queued         int
-	Running        int
+	Queued  int
+	Running int
+	// PausedFailures counts items in the quarantined state (labexp_queue_depth
+	// state="paused_failures"); items on probation are not counted.
 	PausedFailures int
+	// Quarantine lists one 0/1 sample per registered item for
+	// labexp_item_quarantined{repo,experiment}.
+	Quarantine     []ItemQuarantine
 	CPUBudgetRatio float64
 	MemBudgetRatio float64
 	Accepted       int64
@@ -199,10 +204,26 @@ type SchedulerSnapshot struct {
 	CapturedAt     time.Time
 }
 
+// ItemQuarantine is one labexp_item_quarantined sample. Labels are bounded by
+// the registry size (repo and experiment slugs only).
+type ItemQuarantine struct {
+	Repo        string
+	Experiment  string
+	Quarantined bool
+}
+
 // Validate checks all SchedulerSnapshot invariants before emission.
 func (s SchedulerSnapshot) Validate() error {
 	if s.Queued < 0 || s.Running < 0 || s.PausedFailures < 0 {
 		return fmt.Errorf("%w: queue depth counts must be >= 0", ErrInvalidRecord)
+	}
+	for _, q := range s.Quarantine {
+		if err := validateAttrValue(AttrRepo, q.Repo); err != nil {
+			return fmt.Errorf("%w: quarantine sample: %v", ErrInvalidRecord, err)
+		}
+		if err := validateAttrValue(AttrExperiment, q.Experiment); err != nil {
+			return fmt.Errorf("%w: quarantine sample: %v", ErrInvalidRecord, err)
+		}
 	}
 	if s.CPUBudgetRatio < 0 || math.IsNaN(s.CPUBudgetRatio) || math.IsInf(s.CPUBudgetRatio, 0) {
 		return fmt.Errorf("%w: cpu_budget_ratio must be finite and >= 0, got %v", ErrInvalidRecord, s.CPUBudgetRatio)

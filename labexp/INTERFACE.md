@@ -147,7 +147,7 @@ It describes the artifact the wrapper points at.
 | **Run record.** Rows in the `runs`, `run_resources` and `events` tables, queryable read-only with `labexp query`. The run's inputs are snapshotted for replay. | supported |
 | **Replay.** `labexp replay [--seed N] <run>` repeats the recorded inputs. | supported, but it uses whatever is at `repo.localPath` now. Replaying against the recorded commit's artifact is **B13**. |
 | **Fingerprint and dedup.** Every failure is hashed from normalized output. | supported. Normalizing seeds and separating crash classes is **B2**. |
-| **Quarantine.** An item that keeps failing the same way stops getting turns, and the other items keep cycling. | partial. Today the circuit breaker disables the item. A proper quarantine state with automatic probation is **B5**. |
+| **Quarantine.** An item that keeps failing the same way stops getting turns, and the other items keep cycling. | supported (**B5**). A quarantine state separate from `enabled` and automatic probation; see the README section "Quarantine and probation". |
 | **Retention.** Passed runs are kept 14 days and failed runs 90 days, under a 10 GiB cap. The newest run for each fingerprint is never deleted. Rows and `result.json` are kept forever. | supported by `labexp gc`. The daily timer is **B8**. |
 | **Metrics.** The `labexp_*` OTel series feed Grafana's *Lab / Experiments* dashboards. | supported |
 

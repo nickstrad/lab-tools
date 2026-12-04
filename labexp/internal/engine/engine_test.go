@@ -417,8 +417,15 @@ func TestRegistryManifestAndGitSync(t *testing.T) {
 	if err != nil || exp.Enabled {
 		t.Fatalf("expected disabled experiment, got enabled=%v err=%v", exp.Enabled, err)
 	}
-	if snap := eng.Snapshot(); snap.PausedExperiments != 1 {
-		t.Fatalf("expected Snapshot().PausedExperiments=1, got %d", snap.PausedExperiments)
+	// paused_failures counts quarantined items, not operator-disabled ones.
+	if snap := eng.Snapshot(); snap.PausedExperiments != 0 {
+		t.Fatalf("operator-disabled item must not count as paused: got %d", snap.PausedExperiments)
+	}
+	if _, err := eng.QuarantineExperiment(ctx, domain.MustSlug("object-store"), domain.MustSlug("dst-sweep"), "test"); err != nil {
+		t.Fatalf("QuarantineExperiment: %v", err)
+	}
+	if snap := eng.Snapshot(); snap.PausedExperiments != 1 || len(snap.QuarantineGauges) != 1 || !snap.QuarantineGauges[0].Quarantined {
+		t.Fatalf("expected one quarantined item in snapshot, got %+v", snap)
 	}
 
 	// Read-only SQL Query.

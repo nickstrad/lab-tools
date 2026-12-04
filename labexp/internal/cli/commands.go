@@ -29,6 +29,8 @@ func (c *command) prepare(name string, args []string) (action, error) {
 		return c.prepareRepo(name, args)
 	case "exp apply", "exp list", "exp show", "exp enable", "exp disable":
 		return c.prepareExperiment(name, args)
+	case "exp quarantine", "exp release":
+		return c.prepareQuarantine(name, args)
 	case "campaign create":
 		return c.prepareCampaign(args)
 	case "campaign list", "campaign status", "campaign pause", "campaign resume", "campaign cancel":

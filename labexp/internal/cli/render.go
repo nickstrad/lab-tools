@@ -32,6 +32,15 @@ func writeOutput(w io.Writer, value any, jsonMode bool) error {
 		for _, r := range rows {
 			fmt.Fprintf(table, "%s/%s\t%s\t%s\t%t\t%d\n", r.RepoSlug, r.Slug, r.Kind, r.Backend, r.Enabled, r.SeedCursor)
 		}
+	case []quarantineRow:
+		fmt.Fprintln(table, "ITEM\tSTATE\tREASON\tFINGERPRINT\tCOUNT\tPROBATION DUE")
+		for _, r := range rows {
+			due := "-"
+			if r.ProbationDueAt != nil {
+				due = r.ProbationDueAt.Format(time.RFC3339)
+			}
+			fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%d\t%s\n", r.Item, r.State, r.Reason, r.Fingerprint, r.Count, due)
+		}
 	case []domain.Campaign:
 		fmt.Fprintln(table, "CAMPAIGN\tEXPERIMENT ID\tGOAL\tSTATUS")
 		for _, r := range rows {

@@ -82,6 +82,42 @@ To inspect resource profiles and failure counts, run the saved SQLite query.
 labexp query --json -- "$(cat agent_work/queries/sqlite-profiles-and-failures.sql)"
 ```
 
+## Quarantine and probation
+
+An item that keeps failing leaves the rotation without being disabled. The
+quarantine state is separate from `enabled`, which keeps meaning "the operator
+switched it on". `exp apply`, `exp enable` and `exp disable` never change it.
+
+- **Trip.** Look at the last 3 terminal runs of one item since its last
+  transition. The item is quarantined when they are all `failed` with the same
+  non-empty fingerprint (reason `fingerprint`), all `infra_error` (reason
+  `infra`) or all `incomplete` (reason `timeout`). `canceled` runs neither
+  count nor break a streak, and a `passed` run resets it.
+- **Effect.** Refill creates no new queue items for the item. Its queued but
+  not started items are canceled, running work finishes and an active campaign
+  on it is paused. Every other item keeps being refilled.
+- **Automatic probation.** The item gets one turn when its code commit differs
+  from the commit of the run that tripped it, or when the cool-off has elapsed
+  (6 h after the first quarantine, doubling per consecutive re-quarantine, up
+  to 48 h). A pass returns it to `none` and resets the count. The same failure
+  re-quarantines it (count + 1). A different failure starts a fresh streak.
+- **Operator commands.** `labexp exp quarantine list [--json]` shows items that
+  are quarantined or on probation. `labexp exp release <repo/slug>` clears the
+  state and records the actor in an `item.released` event. `labexp exp
+  quarantine <repo/slug> --reason TEXT` quarantines by hand. A manual
+  quarantine has no automatic probation; only `exp release` ends it. Release
+  and manual quarantine exit with code 3 on a state conflict.
+- **Ending a quarantine.** Only `exp release` or a probation pass ends one.
+  After a trip, `campaign resume` works without `exp enable` (the item stays
+  enabled), but the item gets no turns until it is released or on probation.
+  A campaign paused by a trip stays paused after release, so run `campaign
+  resume` after the item is back.
+- **Records.** Events `item.quarantined`, `item.probation_started`,
+  `item.released` and `item.requarantined` (reason, fingerprint, run ids).
+  The OTel gauge `labexp_item_quarantined{repo,experiment}` is 1 while an item
+  is quarantined or on probation. `labexp_queue_depth{state="paused_failures"}`
+  counts items in the quarantined state.
+
 ## Kubernetes scenarios
 
 Scenarios create a private namespace for each run and remove it during

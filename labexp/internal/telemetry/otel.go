@@ -34,6 +34,7 @@ const (
 	MetricExperimentLastRunTimestamp = "labexp_experiment_last_run_timestamp_seconds"
 	MetricExperimentSeedCursor       = "labexp_experiment_seed_cursor"
 	MetricQueueDepth                 = "labexp_queue_depth"
+	MetricItemQuarantined            = "labexp_item_quarantined"
 	MetricBudgetUtilizationRatio     = "labexp_budget_utilization_ratio"
 	MetricDaemonHeartbeat            = "labexp_daemon_heartbeat"
 )
@@ -152,6 +153,7 @@ type OTELEmitter struct {
 	lastRunTimestampGauge otelmetric.Float64Gauge
 	seedCursorGauge       otelmetric.Int64Gauge
 	queueDepthGauge       otelmetric.Int64Gauge
+	itemQuarantinedGauge  otelmetric.Int64Gauge
 	budgetUtilGauge       otelmetric.Float64Gauge
 	heartbeatGauge        otelmetric.Int64Gauge
 }
@@ -343,6 +345,13 @@ func newOTELEmitter(
 	if err != nil {
 		return nil, fmt.Errorf("create %s: %w", MetricQueueDepth, err)
 	}
+	itemQuarantinedGauge, err := meter.Int64Gauge(
+		MetricItemQuarantined,
+		otelmetric.WithDescription("1 while an item is quarantined or on probation, else 0"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create %s: %w", MetricItemQuarantined, err)
+	}
 	budgetUtilGauge, err := meter.Float64Gauge(
 		MetricBudgetUtilizationRatio,
 		otelmetric.WithDescription("Scheduler budget utilization ratio by resource"),
@@ -374,6 +383,7 @@ func newOTELEmitter(
 		lastRunTimestampGauge: lastRunTimestampGauge,
 		seedCursorGauge:       seedCursorGauge,
 		queueDepthGauge:       queueDepthGauge,
+		itemQuarantinedGauge:  itemQuarantinedGauge,
 		budgetUtilGauge:       budgetUtilGauge,
 		heartbeatGauge:        heartbeatGauge,
 	}, nil
@@ -504,6 +514,16 @@ func (e *OTELEmitter) RecordScheduler(ctx context.Context, snap SchedulerSnapsho
 	e.queueDepthGauge.Record(ctx, int64(snap.PausedFailures), otelmetric.WithAttributes(
 		buildAllowedAttributes(attrPair{AttrState, StatePausedFailures})...,
 	))
+
+	for _, q := range snap.Quarantine {
+		var v int64
+		if q.Quarantined {
+			v = 1
+		}
+		e.itemQuarantinedGauge.Record(ctx, v, otelmetric.WithAttributes(
+			buildAllowedAttributes(attrPair{AttrRepo, strings.TrimSpace(q.Repo)}, attrPair{AttrExperiment, strings.TrimSpace(q.Experiment)})...,
+		))
+	}
 
 	e.budgetUtilGauge.Record(ctx, snap.CPUBudgetRatio, otelmetric.WithAttributes(
 		buildAllowedAttributes(attrPair{AttrResource, ResourceCPU})...,

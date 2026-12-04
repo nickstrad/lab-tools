@@ -1,5 +1,7 @@
 # Home Lab Platform — current state
 
+**Next labexp plan (PLAN ONLY, not approved, 2026-12-04):** [labexp as a platform: artifact contract, adoption, published artifacts and backup](docs/labexp-artifact-pipeline-plan.md). Nothing in it starts before the Stage 1 soak's outcome is recorded.
+
 ## labexp continuous operation plan v2 (self-driving queue, repos decoupled) — APPROVED 2026-12-04, Stage 1 building
 
 **Approval.** Nick approved the plan on 2026-12-04 at 15:01 CT, in chat,

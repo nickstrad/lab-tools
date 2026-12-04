@@ -6,7 +6,7 @@ reads from the host. Reports use DuckDB, following [duckdb-style.md](../duckdb-s
 | Script | What it shows |
 | --- | --- |
 | [os-layers.sh](os-layers.sh) | Ubuntu release, kernel release, architecture and detected virtualization. |
-| [drive-sync/](drive-sync/README.md) | **Planned.** Syncs Systems Performance Lab lessons between Google Drive and `systems-performance/`. Unlike the scripts above, it will write files. See the [plan](drive-sync/PLAN.md). |
+| [Systems Performance lessons](../systems-performance/README.md) | Daily experiments and reusable tools. |
 
 Run from the repository root:
 

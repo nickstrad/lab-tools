@@ -1,0 +1,87 @@
+# Linux lab tool index
+
+Each command is linked to the lesson where it was introduced. Example values are illustrative, not host measurements.
+
+| Tool | First lesson | Purpose |
+| --- | --- | --- |
+| [Bash](#bash), [uname](#uname), [getconf](#getconf), [awk](#awk), [procfs](#procfs) | [Host inventory](../lessons/00-orientation/01-host-inventory/lesson.md) | Read the kernel and process view |
+| [du](#du), [df](#df) | [Orientation optional](../lessons/00-orientation/01-host-inventory/optional.md) | Allocation and filesystem capacity |
+| [git rev-parse](#git-rev-parse), [git grep](#git-grep) | [Map one request](../lessons/01-introduction/01-map-one-request/lesson.md) | Inspect committed source |
+| [time](#time), [timeout](#timeout), [head](#head), [sha256sum](#sha256sum), [sleep](#sleep), [/dev/zero](#dev-zero) | [Elapsed versus CPU](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md) | Controlled timing and input |
+| [mktemp](#mktemp), [cat](#cat), [rm](#rm) | [Timing optional](../lessons/01-introduction/02-elapsed-vs-cpu/optional.md) | Private evidence file |
+
+## Bash
+
+Runs scripts, connects commands with pipes and handles variables. `bash run.sh` runs a script in the current directory. `set -e` exits on unhandled failure, `-u` errors on unset variables, and `-o pipefail` makes pipeline failures visible. `read -r -p 'Path: ' repo` reads a path without treating backslashes as escapes. `bash -c 'sleep "$1"' _ 2` passes 2 as the first positional argument; underscore fills $0. Quote variables to preserve spaces. `printf '%s\n' hello` prints a string and newline.
+
+## uname
+
+`uname -sr` prints the running kernel name (-s) and release (-r), not Ubuntu release. E.g. Linux 6.x identifies the kernel family. Ubuntu userspace release is separate in /etc/os-release. [First lesson](../lessons/00-orientation/01-host-inventory/lesson.md).
+
+## getconf
+
+`getconf _NPROCESSORS_ONLN` prints the number of online logical CPUs visible to the OS. Example 12 does not mean a container has 12 CPUs of quota. [First lesson](../lessons/00-orientation/01-host-inventory/lesson.md).
+
+## awk
+
+`awk '/^Cpus_allowed_list:/ {print $2}' /proc/self/status` matches a named line and prints its second whitespace-delimited field. Example 0-3 means CPUs 0 through 3 are allowed. Dividing meminfo KiB by 1024 converts to MiB. [First lesson](../lessons/00-orientation/01-host-inventory/lesson.md).
+
+## procfs
+
+The /proc virtual filesystem exposes kernel state, not ordinary files. /proc/self/status describes the reader; /proc/meminfo exposes host-visible memory. `awk '/^MemAvailable:/ {print}' /proc/meminfo` shows estimated available memory (kB here means 1024 bytes). [First lesson](../lessons/00-orientation/01-host-inventory/lesson.md); [kernel docs](https://docs.kernel.org/filesystems/proc.html).
+
+## du
+
+`du -sh -- .` totals allocated blocks in the directory tree: -s one summary, -h human units, -- ends options. Example 24K is about 24 KiB allocated. `--apparent-size` instead totals logical sizes; sparse files can differ. Run only on a small scoped tree. [First lesson](../lessons/00-orientation/01-host-inventory/lesson.md).
+
+## df
+
+`df -h -- .` reports capacity for the filesystem containing the current directory. Avail is space available to unprivileged users; it is not the directory's size. [First lesson](../lessons/00-orientation/01-host-inventory/lesson.md).
+
+## git rev-parse
+
+`git rev-parse --show-toplevel` identifies the checkout root; `git rev-parse --verify HEAD` resolves the current commit. `git -C "$repo"` runs Git at the chosen path. A commit SHA does not include uncommitted edits. [First lesson](../lessons/01-introduction/01-map-one-request/lesson.md).
+
+## git grep
+
+From mini-gateway, `git grep -n -e ActDBWrite HEAD -- internal/shell/engine.go` prints source matches at HEAD. -n line number, -e pattern, -E extended regex, -m 3 limit per file, -- ends revision/options before paths. No match is not proof of absence elsewhere. [First lesson](../lessons/01-introduction/01-map-one-request/lesson.md).
+
+## time
+
+`time sleep 1` in Bash reports real (elapsed), user and sys CPU seconds. GNU /usr/bin/time -f formats %e elapsed, %U user, %S system, %x exit. Bash TIMEFORMAT uses %3R, %3U, %3S. Summed CPU time can exceed elapsed on multiple cores. [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
+
+## timeout
+
+`timeout 1s sleep 2` sends a termination signal at the deadline; GNU timeout normally exits 124 when its deadline expires. It is not a guarantee of immediate termination for all processes. [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
+
+## head
+
+`head -c 8 /dev/zero | wc -c` prints 8: -c selects bytes; wc -c counts bytes. The lesson uses 8388608 bytes (8 MiB). [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
+
+## sha256sum
+
+`printf abc | sha256sum` hashes the input; the digest starts ba7816bf. A trailing dash denotes standard input. Matching digests verify identical input for this experiment, not identical elapsed time. [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
+
+## sleep
+
+`sleep 2` waits two seconds, normally using very little CPU; scheduling can extend elapsed time. [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
+
+## Dev zero
+
+/dev/zero supplies zero-valued bytes on read. `head -c 1 /dev/zero | sha256sum` hashes one binary zero, not the ASCII digit. Bound reads to avoid unlimited streams. [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
+
+## mktemp
+
+`mktemp "${TMPDIR:-/tmp}/elapsed-vs-cpu.XXXXXX"` creates a new private file and prints its path. The Xs become a unique suffix. Redirect with >"$timing_file" 2>&1 to capture stdout and stderr. [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
+
+## cat
+
+`cat "$timing_file"` writes the named file to the terminal. Use on small known files only. [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
+
+## rm
+
+`rm -- "$timing_file"` removes only the exact owned temporary file created in the optional exercise. -- ends options. Do not reuse this with an unknown path. [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
+
+## git pull
+
+`git pull --ff-only` fetches upstream changes and updates a branch only if it can fast-forward. Run on main from lab-tools. Divergence fails rather than silently merging. [Course README](../README.md).

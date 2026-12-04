@@ -11,7 +11,7 @@ The [README](README.md) has install and usage examples. For lab operations, star
 | [disk-usage.sh](disk-usage.sh) | Reports filesystem capacity and the size of immediate directory entries. `--docker` adds local Docker disk usage. |
 | [tailsend](tailsend/README.md) | Sends files and folders between the Mac, nickstradlab and vm-1. Uses rsync over SSH when SSH works and Taildrop otherwise. `check` tests a route first. |
 | [view-fingerprint.sh](view-fingerprint.sh) | Reports the current user and shell, OS and kernel, noninteractive sudo availability, tool versions, Docker group membership, disk space, and memory. |
-| [drive-sync](learn/drive-sync/README.md) | **Planned.** Pulls Systems Performance Lab lessons from Google Drive into `learn/systems-performance/` and pushes results back, using rclone. See the [plan](learn/drive-sync/PLAN.md). |
+| [Systems Performance lab](systems-performance/README.md) | Daily Ubuntu performance lessons, scripts, and a command reference. |
 | [learn](learn/README.md) | Holds one-off, read-only scripts for learning how the lab host works. |
 | [install-shell-tools.sh](install-shell-tools.sh) | Installs Ubuntu terminal utilities such as ripgrep, fzf, and jq. `--dry-run` previews the packages. |
 | [install-lab-dependencies.sh](install-lab-dependencies.sh) | Installs Docker, Go, PostgreSQL, and Mosh on Ubuntu. Sets Docker and PostgreSQL to start on demand. |

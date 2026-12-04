@@ -1,0 +1,19 @@
+# Systems Performance on Ubuntu
+
+A 5–10 minute daily lab following Brendan Gregg’s *Systems Performance*, second edition. Learn the Linux mechanisms beneath applications and build reusable tools over time. Chapter 1 targets [mini-gateway](https://github.com/nickstrad/mini-gateway). These are original experiments, not reproductions of the book.
+
+## Start here
+
+| Lesson | Original delivery (Central) | What you’ll do |
+| --- | --- | --- |
+| [Orientation: Host inventory](lessons/00-orientation/01-host-inventory/lesson.md) | 2026-12-02 | Compare host CPU count with process CPU placement. |
+| [Chapter 1, lesson 1: Map one request](lessons/01-introduction/01-map-one-request/lesson.md) | 2026-12-02 | Trace the gateway queue, lease and PostgreSQL socket. |
+| [Chapter 1, lesson 2: Elapsed versus CPU time](lessons/01-introduction/02-elapsed-vs-cpu/lesson.md) | 2026-12-03 | Compare the same checksum workload with and without a wait. |
+
+Migrated on December 4, 2026. Host execution is unconfirmed. Next: Chapter 1, lesson 3 — Host baseline.
+
+From an existing lab-tools checkout on main, run `git pull --ff-only`. Open the next lesson's `lesson.md` and follow its walkthrough. Each folder holds its runnable code and, if needed, an `install.sh`. Read `optional.md` only if you want to go deeper. The [tools index](tools/index.md) explains commands, flags and output.
+
+The [96-lesson roadmap](ROADMAP.md) and [authoring protocol](AUTHORING.md) govern the course. Published folders and this index establish the sequence. No external ledger, Drive sync, or mandatory results. Keep personal results local.
+
+Shared Bash helpers and fixtures grow under `shared/`; reusable Go tools grow under `tools/<name>/` when they have a real use. Follow the existing [Go coding approach](../GO-CODING-APPROACH.md) for substantial tools.

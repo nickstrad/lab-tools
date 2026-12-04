@@ -2,6 +2,10 @@
 
 Small shell and Go utilities for lab machines.
 
+## Systems Performance lessons
+
+[Systems Performance on Ubuntu](systems-performance/README.md): 5–10 minute lessons with runnable code, an optional follow-up and a growing tool index.
+
 ## Experiment runner
 
 [labexp](labexp/README.md) runs repository experiments locally or in k3s and records results, replay commands, and resource profiles in SQLite.

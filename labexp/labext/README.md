@@ -14,10 +14,14 @@ is the bridge between the two sides, and the only place that knows both.
 - **What is built (Stage 1, items B11 source form and B12):** `labext`, the
   builder and artifact store that reads each `artifact.yaml`. See
   [The labext builder](#the-labext-builder).
-- **What is built (Stage 1, items B13 and B7):** the queue runs each item
-  inside the artifact bundle for a commit, and records the run's identity.
-  See [How a wrapper binds to an artifact](#how-a-wrapper-binds-to-an-artifact).
-- **What is a stub:** anything that reads `queue.yaml` (B1). See
+- **What is built (Stage 1):**
+  - B1: `labexp registry sync` reads `queue.yaml` and registers the listed
+    wrappers, and `labexp lint` checks the whole folder. See
+    [Registry sync and lint](#registry-sync-and-lint).
+  - B13 and B7: the queue runs each item inside the artifact bundle for a
+    commit, and records the run's identity. See
+    [How a wrapper binds to an artifact](#how-a-wrapper-binds-to-an-artifact).
+- **What remains:** the timers are not installed until rollout. See
   [Status](#status).
 
 ## The two sides
@@ -77,7 +81,7 @@ the rebuilt digest is not the recorded one; `--current` uses the newest bundle.
 labexp/labext/
 ├── README.md                 this file
 ├── ARTIFACT-CONTRACT.md      the generic artifact contract, v1
-├── queue.yaml                which wrappers are in the queue, in cycle order
+├── queue.yaml                which wrappers are in the queue, in cycle order (read by `labexp registry sync`)
 ├── template/                 copy this folder to add an artifact
 │   ├── artifact.yaml
 │   └── labexp.yaml
@@ -202,9 +206,9 @@ hand: copy both to `~/.config/systemd/user/`, build the binary to
 
 1. [`queue.yaml`](queue.yaml) lists the wrapper folders and items that belong
    in the queue, in cycle order.
-2. `labexp registry sync` (plan B1, not built) applies each listed
-   `labexp.yaml` to labexp's registry. Changed items are updated. Items no
-   longer listed are disabled, never deleted.
+2. `labexp registry sync` applies each listed `labexp.yaml` to labexp's
+   registry. Changed items are updated. Items no longer listed are disabled,
+   never deleted.
 3. The daemon cycles the registry as the plan describes.
 4. Each turn resolves the wrapper's artifact for the newest built commit and
    runs inside that immutable bundle (B13, built).
@@ -212,14 +216,69 @@ hand: copy both to `~/.config/systemd/user/`, build the binary to
 labexp never reads the source repositories for registration. It reads only
 this folder.
 
-**Today** step 2 is done by hand, and only when Nick approves it:
+**The sync replaces hand `labexp exp apply`.** Do not apply wrapper
+manifests by hand any more: `exp apply` registers every experiment in a file,
+listed or not, and writes `enabled` from the manifest, so it would undo the
+sync's rules below.
+
+## Registry sync and lint
 
 ```sh
-labexp exp apply labexp/labext/object-store/labexp.yaml
+labexp registry sync [--labext-dir DIR] [--dry-run] [--json]
+labexp lint [--labext-dir DIR] [--strict] [--json] [MANIFEST...]
 ```
 
-That needs a labexp built from this main. The binary installed at 17:15 on
-2026-12-03 rejects the `interface:` block.
+`DIR` defaults to `$LABEXT_DIR`, else `~/Software/lab-tools/labexp/labext`.
+
+**`registry sync`** parses `queue.yaml` strictly (`apiVersion: labext/v1`,
+`kind: Queue`, no unknown fields, no YAML anchors), loads each listed
+wrapper's `labexp.yaml` with the same validation as `exp apply`, and writes
+everything in one transaction. A bad file, or a listed item that is not in its
+manifest, fails the whole sync with exit 1 and writes nothing.
+
+| Case | What the sync does |
+| --- | --- |
+| Item listed, not registered | Registers it (`add`). |
+| Item listed, spec changed | Updates it (`update`). The seed cursor never goes backward. |
+| Item listed, nothing changed | Writes nothing (`unchanged`). |
+| Item registered, not listed (any repo) | Sets `enabled=false` and `disabled_by=registry-sync` (`disable`). Rows, runs and history stay. |
+| Item listed again after the sync disabled it | Re-enabled if its manifest says enabled (the default). |
+| Item disabled by an operator | Stays disabled, whatever the manifest and queue say. Its spec still updates. |
+| Manifest says `enabled: false` | Registered disabled with `disabled_by=registry-sync`; enabled once the manifest says so. |
+| Quarantined or on probation (B5) | Quarantine columns are never read or written. |
+
+`experiments.disabled_by` records who turned an item off: `operator`
+(`labexp exp disable`, a manifest `enabled: false` applied by `exp apply`, or
+any item that was disabled before the column existed), `registry-sync`, or
+empty for an enabled item. `labexp exp enable` clears it and hands the item
+back to the sync. `experiments.queue_position` is the item's 1-based position
+in `queue.yaml` (null when not listed): the rotation scheduler orders cycles
+by it.
+
+`--dry-run` runs the same transaction and rolls it back, so the plan is exact.
+A sync that changes something appends one `registry.synced` event with the
+counts (added, updated, disabled, unchanged, repos_changed). A no-op sync
+appends nothing, so the 15-minute timer leaves no trail while nothing moves.
+Install the timer by hand (not installed today): copy
+`labexp/systemd/labexp-registry-sync.{service,timer}` to
+`~/.config/systemd/user/`, then
+`systemctl --user enable --now labexp-registry-sync.timer`.
+
+**`lint`** never opens the store. With no arguments it lints the whole labext
+folder; with manifest arguments, just those (V10 then runs against an
+`artifact.yaml` in the same folder, and V11 is skipped). Exit 0 when clean,
+1 on errors; warnings fail only with `--strict`. It also prints each item's
+conformance level, L0, L1 or L2 ([INTERFACE.md section 2](../INTERFACE.md#2-conformance-levels)).
+
+| ID | Severity | Check |
+| --- | --- | --- |
+| V1 | error | The manifest parses and validates as `exp apply` would. |
+| V2 | warning | `range`/`loop` without `seeded-sweep`/`property`; a seeded item without `replay-line`. |
+| V4 | warning | `go test` argv without `-timeout`, or with one not below `resources.timeoutSec`. |
+| V7 | error | A `LABEXP_*` key in `command.env` (also refused by `exp apply`). |
+| V8 | error | A YAML anchor, alias or merge key in a manifest, `queue.yaml` or `artifact.yaml` (also refused by the parsers). |
+| V10 | error | Each manifest experiment matches an entrypoint in its `artifact.yaml`: same argv apart from labexp-templated seed and diagnostics flags; seed mode (`range`=range, `loop`=single, `none`=none, `duration`=duration); parser reads the results format (`go-test-json`, `go-fuzz`, `custom-json` for `summary-json`, `exit-code` for `exit-code` or `pass-fail-lines`); assertions mode (and env or flag lists) equal; every env or flag the wrapper binds to `{{.Seed}}`, `{{.SeedBase}}`, `{{.SeedCount}}` or `{{.ArtifactDir}}` is the one the entrypoint declares, and a range or loop item binds all it needs. |
+| V11 | error / warning | Every queue item exists in the manifest and in the artifact definition (error); a manifest experiment that is not listed is not registered (warning); a folder with an `artifact.yaml` that is not in the queue (warning). |
 
 ## Adding a new harness artifact
 
@@ -281,5 +340,5 @@ read `LABEXP_*` variables. The wrapper stays here.
 | `labext` builder and store | **working** (B11 source form, B12). Built and tested against throwaway repos and the two real repos. Not installed as a timer. |
 | `artifact.yaml` `build` blocks | **documentation.** The recipe is fixed in code. |
 | `repo.artifact` in the wrappers | **working** (B13). `object-store` and `mini-gateway` bind to their artifacts, not to the working checkouts in `~/Software/` (mini-gateway's was 12 commits behind `origin/main` on 2026-12-03). The wrappers are not applied to the live daemon, which still holds `repo.localPath` revisions. |
-| `queue.yaml` | **definition only.** Nothing reads it (B1). |
+| `queue.yaml` | **working.** Read by `labexp registry sync` and `labexp lint` (B1). The timer is not installed. |
 | `template/` | ready to copy. `template/labexp.yaml` shows `artifact` and `localPath` side by side, both commented: uncomment exactly one (a `local` item with neither is rejected at apply), then it parses with labexp from main. |

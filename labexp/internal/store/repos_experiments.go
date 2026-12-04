@@ -52,36 +52,43 @@ func (s *Store) UpsertRepo(ctx context.Context, repo domain.Repo) (domain.Repo, 
 
 	var out domain.Repo
 	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		now := s.now()
-		ts := domain.FormatTime(now)
-		_, err := tx.ExecContext(ctx, `
-			INSERT INTO repos(slug, git_url, local_path, default_ref, metadata_json, created_at, updated_at, artifact, artifact_store)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(slug) DO UPDATE SET
-				git_url       = excluded.git_url,
-				local_path    = excluded.local_path,
-				default_ref   = excluded.default_ref,
-				metadata_json = excluded.metadata_json,
-				artifact      = excluded.artifact,
-				artifact_store = excluded.artifact_store,
-				updated_at    = excluded.updated_at`,
-			repo.Slug.String(), repo.GitURL, repo.LocalPath, repo.DefaultRef,
-			normalizeJSONObject(repo.MetadataJSON), ts, ts, repo.Artifact, repo.ArtifactStore,
-		)
-		if err != nil {
-			return err
-		}
-		out, err = scanRepo(tx.QueryRowContext(ctx, `SELECT `+repoCols+` FROM repos WHERE slug = ?`, repo.Slug.String()))
-		if err != nil {
-			return err
-		}
-		id := out.ID
-		_, err = s.appendEventTx(ctx, tx, "repo", &id, "repo.upserted", map[string]any{
-			"slug":        out.Slug.String(),
-			"local_path":  out.LocalPath,
-			"default_ref": out.DefaultRef,
-		})
+		var err error
+		out, err = s.upsertRepoTx(ctx, tx, repo)
 		return err
+	})
+	return out, err
+}
+
+// upsertRepoTx is UpsertRepo inside a caller's write transaction. repo must
+// already be validated and defaulted.
+func (s *Store) upsertRepoTx(ctx context.Context, tx *sql.Tx, repo domain.Repo) (domain.Repo, error) {
+	ts := domain.FormatTime(s.now())
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO repos(slug, git_url, local_path, default_ref, metadata_json, created_at, updated_at, artifact, artifact_store)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(slug) DO UPDATE SET
+			git_url        = excluded.git_url,
+			local_path     = excluded.local_path,
+			default_ref    = excluded.default_ref,
+			metadata_json  = excluded.metadata_json,
+			artifact       = excluded.artifact,
+			artifact_store = excluded.artifact_store,
+			updated_at     = excluded.updated_at`,
+		repo.Slug.String(), repo.GitURL, repo.LocalPath, repo.DefaultRef,
+		normalizeJSONObject(repo.MetadataJSON), ts, ts, repo.Artifact, repo.ArtifactStore,
+	)
+	if err != nil {
+		return domain.Repo{}, err
+	}
+	out, err := scanRepo(tx.QueryRowContext(ctx, `SELECT `+repoCols+` FROM repos WHERE slug = ?`, repo.Slug.String()))
+	if err != nil {
+		return domain.Repo{}, err
+	}
+	id := out.ID
+	_, err = s.appendEventTx(ctx, tx, "repo", &id, "repo.upserted", map[string]any{
+		"slug":        out.Slug.String(),
+		"local_path":  out.LocalPath,
+		"default_ref": out.DefaultRef,
 	})
 	return out, err
 }
@@ -265,51 +272,60 @@ func (s *Store) UpsertExperiment(ctx context.Context, exp domain.Experiment) (do
 
 	var out domain.Experiment
 	err = s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		now := s.now()
-		ts := domain.FormatTime(now)
-		_, err := tx.ExecContext(ctx, `
-			INSERT INTO experiments(
-				repo_id, slug, kind, backend, seed_mode, spec_json,
-				enabled, priority, exclusive, seed_cursor, seed_target,
-				created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(repo_id, slug) DO UPDATE SET
-				kind        = excluded.kind,
-				backend     = excluded.backend,
-				seed_mode   = excluded.seed_mode,
-				spec_json   = excluded.spec_json,
-				enabled     = excluded.enabled,
-				priority    = excluded.priority,
-				exclusive   = excluded.exclusive,
-				seed_cursor = MAX(experiments.seed_cursor, excluded.seed_cursor),
-				seed_target = excluded.seed_target,
-				updated_at  = excluded.updated_at`,
-			exp.RepoID, exp.Slug.String(), string(exp.Kind), string(exp.Backend), string(exp.SeedMode),
-			string(specBytes), boolToInt(exp.Enabled), exp.Priority, boolToInt(exp.Exclusive),
-			exp.SeedCursor, exp.SeedTarget, ts, ts,
-		)
-		if isForeignKeyErr(err) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		out, err = scanExperiment(tx.QueryRowContext(ctx,
-			`SELECT `+expJoinCols+` FROM experiments e JOIN repos r ON r.id = e.repo_id WHERE e.repo_id = ? AND e.slug = ?`,
-			exp.RepoID, exp.Slug.String(),
-		))
-		if err != nil {
-			return err
-		}
-		domain.Assert(out.SeedCursor >= exp.SeedCursor, "UpsertExperiment must never decrease seed_cursor")
-		id := out.ID
-		_, err = s.appendEventTx(ctx, tx, "experiment", &id, "experiment.upserted", map[string]any{
-			"repo_slug": out.RepoSlug.String(),
-			"slug":      out.Slug.String(),
-			"kind":      string(out.Kind),
-			"backend":   string(out.Backend),
-		})
+		var err error
+		out, err = s.upsertExperimentTx(ctx, tx, exp, specBytes, DisabledByForApply(exp.Enabled))
 		return err
+	})
+	return out, err
+}
+
+// upsertExperimentTx is UpsertExperiment inside a caller's write transaction.
+// exp must be validated and specBytes its marshalled spec. disabledBy is
+// recorded in experiments.disabled_by (see DisabledBy*).
+func (s *Store) upsertExperimentTx(ctx context.Context, tx *sql.Tx, exp domain.Experiment, specBytes []byte, disabledBy string) (domain.Experiment, error) {
+	ts := domain.FormatTime(s.now())
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO experiments(
+			repo_id, slug, kind, backend, seed_mode, spec_json,
+			enabled, priority, exclusive, seed_cursor, seed_target,
+			created_at, updated_at, disabled_by
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(repo_id, slug) DO UPDATE SET
+			kind        = excluded.kind,
+			backend     = excluded.backend,
+			seed_mode   = excluded.seed_mode,
+			spec_json   = excluded.spec_json,
+			enabled     = excluded.enabled,
+			disabled_by = excluded.disabled_by,
+			priority    = excluded.priority,
+			exclusive   = excluded.exclusive,
+			seed_cursor = MAX(experiments.seed_cursor, excluded.seed_cursor),
+			seed_target = excluded.seed_target,
+			updated_at  = excluded.updated_at`,
+		exp.RepoID, exp.Slug.String(), string(exp.Kind), string(exp.Backend), string(exp.SeedMode),
+		string(specBytes), boolToInt(exp.Enabled), exp.Priority, boolToInt(exp.Exclusive),
+		exp.SeedCursor, exp.SeedTarget, ts, ts, disabledBy,
+	)
+	if isForeignKeyErr(err) {
+		return domain.Experiment{}, ErrNotFound
+	}
+	if err != nil {
+		return domain.Experiment{}, err
+	}
+	out, err := scanExperiment(tx.QueryRowContext(ctx,
+		`SELECT `+expJoinCols+` FROM experiments e JOIN repos r ON r.id = e.repo_id WHERE e.repo_id = ? AND e.slug = ?`,
+		exp.RepoID, exp.Slug.String(),
+	))
+	if err != nil {
+		return domain.Experiment{}, err
+	}
+	domain.Assert(out.SeedCursor >= exp.SeedCursor, "UpsertExperiment must never decrease seed_cursor")
+	id := out.ID
+	_, err = s.appendEventTx(ctx, tx, "experiment", &id, "experiment.upserted", map[string]any{
+		"repo_slug": out.RepoSlug.String(),
+		"slug":      out.Slug.String(),
+		"kind":      string(out.Kind),
+		"backend":   string(out.Backend),
 	})
 	return out, err
 }
@@ -416,8 +432,8 @@ func (s *Store) SetExperimentEnabled(ctx context.Context, id int64, enabled bool
 	}
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`UPDATE experiments SET enabled = ?, updated_at = ? WHERE id = ?`,
-			boolToInt(enabled), domain.FormatTime(s.now()), id,
+			`UPDATE experiments SET enabled = ?, disabled_by = ?, updated_at = ? WHERE id = ?`,
+			boolToInt(enabled), DisabledByForApply(enabled), domain.FormatTime(s.now()), id,
 		)
 		if err != nil {
 			return err

@@ -31,6 +31,10 @@ func (c *command) prepare(name string, args []string) (action, error) {
 		return c.prepareExperiment(name, args)
 	case "exp quarantine", "exp release":
 		return c.prepareQuarantine(name, args)
+	case "registry sync":
+		return c.prepareRegistrySync(args)
+	case "lint":
+		return nil, c.prepareLint(args)
 	case "campaign create":
 		return c.prepareCampaign(args)
 	case "campaign list", "campaign status", "campaign pause", "campaign resume", "campaign cancel":

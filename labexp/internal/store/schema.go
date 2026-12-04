@@ -207,6 +207,12 @@ var migrations = [][]string{
 		`ALTER TABLE runs ADD COLUMN git_status_digest TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN labexp_version TEXT NOT NULL DEFAULT ''`,
 	},
+	{ // registry sync (plan B1): queue order, and who disabled an item
+		`ALTER TABLE experiments ADD COLUMN queue_position INTEGER CHECK (queue_position IS NULL OR queue_position > 0)`,
+		`ALTER TABLE experiments ADD COLUMN disabled_by TEXT NOT NULL DEFAULT '' CHECK (disabled_by IN ('','operator','registry-sync'))`,
+		// Every item disabled before this migration was disabled by a person: a sync never re-enables it.
+		`UPDATE experiments SET disabled_by = 'operator' WHERE enabled = 0`,
+	},
 }
 
 // SchemaLatest returns the highest schema version known to this binary.

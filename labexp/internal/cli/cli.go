@@ -26,7 +26,7 @@ import (
 	"github.com/nickstrad/lab-tools/labexp/internal/telemetry"
 )
 
-const usage = "usage: labexp <init|repo|exp|run|campaign|queue|runs|fingerprint|replay|query|daemon|gc|version> [flags] [arguments]"
+const usage = "usage: labexp <init|repo|exp|registry|lint|run|campaign|queue|runs|fingerprint|replay|query|daemon|gc|version> [flags] [arguments]"
 
 type action func(context.Context, *engine.Engine) (any, error)
 type command struct {
@@ -41,6 +41,9 @@ type command struct {
 	cgroups   bool
 	budget    domain.Budget
 	stderr    io.Writer
+	// direct, when set by prepare, replaces the engine action: the command
+	// needs no store (labexp lint). It returns the output and the exit code.
+	direct func() (any, int)
 }
 
 var errUnsuccessfulRun = errors.New("experiment did not pass")
@@ -97,7 +100,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return output(versionInfo().String(), nil, 0)
 	}
 	switch name {
-	case "repo", "exp", "campaign", "queue", "runs", "fingerprint":
+	case "repo", "exp", "registry", "campaign", "queue", "runs", "fingerprint":
 		group := flag.NewFlagSet(name, flag.ContinueOnError)
 		group.SetOutput(io.Discard)
 		c.addGlobalFlags(group, c.db, c.artifacts, c.json)
@@ -132,6 +135,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return output(nil, err, 2)
 	}
 
+	if c.direct != nil {
+		value, code := c.direct()
+		return output(value, nil, code)
+	}
 	ctx = store.WithActor(ctx, "cli")
 	value, err := c.execute(ctx, name, do)
 	return output(value, err, exitCode(err))
@@ -158,7 +165,7 @@ func (c *command) addGlobalFlags(fs *flag.FlagSet, db, artifacts string, jsonMod
 
 func groupUsage(name string) string {
 	groups := map[string]string{
-		"repo": "add|list|sync", "exp": "apply|list|show|enable|disable|quarantine|release",
+		"repo": "add|list|sync", "exp": "apply|list|show|enable|disable|quarantine|release", "registry": "sync",
 		"campaign": "create|list|status|pause|resume|cancel", "queue": "list|plan|cancel",
 		"runs": "list|show|logs", "fingerprint": "list|note",
 	}

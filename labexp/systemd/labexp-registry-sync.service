@@ -1,0 +1,9 @@
+[Unit]
+Description=Sync the labexp registry from labexp/labext/queue.yaml
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Exit 3 means the database was busy: the next run retries.
+SuccessExitStatus=3
+ExecStart=%h/.local/bin/labexp registry sync --labext-dir %h/Software/lab-tools/labexp/labext

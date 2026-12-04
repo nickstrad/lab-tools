@@ -1,15 +1,20 @@
 # The labext queue: which wrappers labexp's queue consumes, in cycle order.
 # "Update labext's queue" means editing this file and the wrapper folders it lists.
 #
-# STATUS: DEFINITION ONLY. Nothing reads this file yet. `labexp registry sync` (plan B1)
-# will apply each listed manifest and disable registered items that are no longer listed.
-# Until then, registration is by hand: `labexp exp apply labexp/labext/<wrapper>/labexp.yaml`.
+# STATUS: WORKING (plan B1). `labexp registry sync` reads this file and applies each listed
+# manifest; `labexp lint` checks it. The sync replaces hand `labexp exp apply`. Install the
+# timer by hand (labexp/systemd/labexp-registry-sync.{service,timer}); it is not installed yet.
 #
-# Rules for the sync (B1) and for `labext lint` (V10, V11):
+# Rules for the sync and for `labexp lint` (V10, V11):
 #   - every `items` entry must be an experiment slug in that wrapper's labexp.yaml and an
 #     entrypoint name in its artifact.yaml;
 #   - an experiment in a manifest that is not listed here is not registered;
-#   - per-item switches (enabled, priority, later rotation) stay in labexp.yaml.
+#   - per-item switches (enabled, priority, later rotation) stay in labexp.yaml;
+#   - the order of the items below is the cycle order: the sync stores each item's 1-based
+#     position (experiments.queue_position) and the rotation scheduler orders cycles by it;
+#   - an item the sync once disabled (it left this file) comes back when listed again and its
+#     manifest says enabled; an item an operator disabled (`labexp exp disable`) is never
+#     re-enabled by the sync; quarantine is never touched.
 #
 # `state` is a note for readers, not a switch:
 #   live     an earlier revision of this item is registered in the live daemon (2026-12-03)

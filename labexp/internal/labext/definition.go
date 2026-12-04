@@ -17,6 +17,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/nickstrad/lab-tools/labexp/internal/yamlcheck"
 )
 
 // ErrInvalid is wrapped by every validation failure on external input.
@@ -391,6 +393,9 @@ type Definition struct {
 // ParseDefinition decodes artifact.yaml strictly (unknown fields are
 // rejected) and validates it.
 func ParseDefinition(data []byte) (Definition, error) {
+	if err := yamlcheck.RejectAnchors(data); err != nil {
+		return Definition{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
 	var d Definition
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)

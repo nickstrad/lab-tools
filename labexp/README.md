@@ -19,7 +19,8 @@ To use a persistent configuration:
 ```sh
 GOBIN="$HOME/.local/bin" CGO_ENABLED=0 go install ./cmd/labexp
 labexp init
-labexp exp apply labext/object-store/labexp.yaml
+labexp lint                     # check labext/ (queue.yaml, wrappers, artifact definitions)
+labexp registry sync            # register the items listed in labext/queue.yaml
 labexp exp list --json
 labexp run --seed 42 object-store/erasure-roundtrip
 labexp runs list --json

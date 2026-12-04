@@ -16,6 +16,7 @@ import (
 
 	"github.com/nickstrad/lab-tools/labexp/internal/domain"
 	"github.com/nickstrad/lab-tools/labexp/internal/labext"
+	"github.com/nickstrad/lab-tools/labexp/internal/yamlcheck"
 )
 
 // Manifest schema version, size limits, and defaults.
@@ -350,6 +351,9 @@ func decodeJSONStrict(data []byte, dst *Manifest) error {
 }
 
 func decodeYAMLStrict(data []byte, dst *Manifest) error {
+	if err := yamlcheck.RejectAnchors(data); err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrInvalid, err)
+	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(dst); err != nil {
@@ -541,6 +545,11 @@ func convertExperiment(in ExperimentInput, repoID int64, repoSlug domain.Slug) (
 			WritableWorkspace: in.Command.WritableWorkspace,
 			ExportPaths:       cloneStrings(in.Command.ExportPaths),
 			Image:             in.Command.Image,
+		}
+		for k := range in.Command.Env {
+			if strings.HasPrefix(k, "LABEXP_") {
+				return domain.Experiment{}, fmt.Errorf("%w: command.env key %q uses the reserved LABEXP_ prefix (labexp sets these itself)", domain.ErrInvalid, k)
+			}
 		}
 	}
 

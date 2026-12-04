@@ -98,8 +98,8 @@ registration.
   `.labexp.yaml` at each repo's root. That is withdrawn: labexp doesn't read
   target repositories to find out what to run.
 - **Strict parsing:** labexp rejects unknown fields and documents larger
-  than 1 MiB. YAML anchors and aliases are accepted. Don't rely on them: a
-  later check may reject them.
+  than 1 MiB. YAML anchors, aliases and merge keys are rejected (V8), in
+  manifests, `queue.yaml` and `artifact.yaml`.
 
 ### 3.1 Repository block
 
@@ -465,7 +465,8 @@ interface:
 - argv is non-empty, and its template variables are known and well formed
   (for example a `range` item can't use `{{.Seed}}`). labexp never wraps
   argv in a shell, but an argv that itself starts `sh -c` is accepted;
-- env keys;
+- env keys, and no `LABEXP_*` key in `command.env` (V7);
+- YAML anchors, aliases and merge keys are refused (V8);
 - resource bounds, chunk-size ordering, priority range;
 - backend-specific requirements (image, scenario);
 - scenario faults and assertions.
@@ -489,17 +490,17 @@ interface:
 
 | ID | Check | Size |
 | --- | --- | --- |
-| V1 | A `labexp lint <manifest>` dry run that prints the conformance level (§2) and warnings, without touching the store. | S |
-| V2 | Warn when `seedMode` is `range`/`loop` but `seeded-sweep`/`property` isn't declared, or an L1 item lacks `replay-line`. | S |
+| V1 | A `labexp lint <manifest>` dry run that prints the conformance level (§2) and warnings, without touching the store. | built, B1 |
+| V2 | Warn when `seedMode` is `range`/`loop` but `seeded-sweep`/`property` isn't declared, or an L1 item lacks `replay-line`. | built, B1 |
 | V3 | `pinned-seeds`: check `testdata/seeds.txt` syntax in the artifact. The builder runs it (B11). | S |
-| V4 | Harness `-timeout` below `resources.timeoutSec` (for `go test` argv). | S |
+| V4 | Harness `-timeout` below `resources.timeoutSec` (for `go test` argv). | built, B1 |
 | V5 | Knob references (`{{.Knob.x}}`) resolve to declared knobs (with B6). | S |
 | V6 | `assertions` switch effectiveness: run once with "on" and confirm the run records it (with B4). | M |
-| V7 | Refuse `LABEXP_*` keys in `command.env`. Today only scenario drivers' `LABEXP_STOP_FILE` is refused. | S |
-| V8 | Reject YAML anchors and aliases (§3). | S |
+| V7 | Refuse `LABEXP_*` keys in `command.env`. | built, B1 |
+| V8 | Reject YAML anchors and aliases (§3). | built, B1 |
 | V9 | **Done (B13).** A `backend: local` item requires exactly one of `repo.artifact` or `repo.localPath`, enforced at `exp apply`. Whether the artifact resolves is checked per run (unavailable: turn skipped, `artifact.unavailable`). | S |
-| V10 | `labext lint`: every experiment in a wrapper's `labexp.yaml` matches an entrypoint in its `artifact.yaml` (argv, seed mode, results format, assertions mode), and every name it binds is one the entrypoint declares. | S |
-| V11 | `labext lint`: every item in `labexp/labext/queue.yaml` exists in the manifest and the artifact definition it names, and no manifest item is unlisted. | S |
+| V10 | `labexp lint`: every experiment in a wrapper's `labexp.yaml` matches an entrypoint in its `artifact.yaml` (argv, seed mode, results format, assertions mode), and every name it binds is one the entrypoint declares. | built, B1 |
+| V11 | `labexp lint`: every item in `labexp/labext/queue.yaml` exists in the manifest and the artifact definition it names, and no manifest item is unlisted. | built, B1 |
 | V12 | Descriptor check: a built bundle's `artifact.json` is valid against the artifact contract and agrees with `artifact.yaml` (with B11). | S |
 
 ## 9. Capability registry (interface v1)

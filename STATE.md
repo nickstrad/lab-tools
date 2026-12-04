@@ -23,13 +23,13 @@ Update this at every change of state. Details and verdicts are in
 - **Seats** (Nick's seat change, 2026-12-04): Sonnet agents build; the Opus
   orchestrator reviews and lands. No Fable, Neon or Astra review for this
   build.
-- **Running now:** Sonnet builders for B2 and B11+B12. B5 landed.
+- **Running now:** Sonnet builders for B2, B11+B12 and B3. B5 landed (98de4ca).
 
 | Item | State |
 | --- | --- |
 | B1 registry sync and lint | not started |
 | B2 fingerprints and capture | building (`sonnet/s1-b2-capture`) |
-| B3 cycle scheduler | not started |
+| B3 cycle scheduler | building (`sonnet/s1-b3-rotation`) |
 | B4 assertions enforcement | not started |
 | B5 quarantine and probation | landed (98de4ca) |
 | B7 run identity | not started (with B13) |

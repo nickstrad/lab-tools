@@ -2,6 +2,26 @@
 
 Use the DuckDB CLI when a report needs to turn raw observations into typed data, calculate summaries, and show the results in tables. The shell gathers the inputs and starts DuckDB. SQL handles parsing, joins, aggregation, and display. An in-memory run gives each report a fresh database.
 
+## Report layout: explain, show the command, show the data
+
+This is the norm for reports that teach or inspect. Split the report into one section per topic, and give each section these parts in order:
+
+1. A heading.
+2. A few `.print` lines of plain text saying what the data means and how to read it, including any caveats.
+3. A `Command:` line showing what was run to collect it.
+4. A table holding only that section's data.
+
+```sql
+.print ''
+.print 'Kernel'
+.print 'The kernel handles scheduling, memory, networking and filesystems.'
+.print 'Command: uname -r'
+SELECT field AS "Field", value AS "Value"
+FROM facts WHERE layer = 'kernel' ORDER BY position;
+```
+
+Avoid collecting unrelated facts into one large table with the explanations bunched underneath; the reader has to match each note to its row. Keep commands out of table columns. The `Command:` line should match what the script runs, or be an equivalent the reader can paste into a shell. [`learn/os-layers.sh`](learn/os-layers.sh) is a short example.
+
 ## The Object Store approach
 
 The reference implementation lives in `~/Software/object-store/deploy/observability/`.
@@ -16,7 +36,7 @@ That structure lets an ad hoc query and the default report share the same calcul
 
 [`view-fingerprint.sh`](view-fingerprint.sh) collects live Linux command output and passes the small results as quoted SQL values in one DuckDB session. A quoted heredoc holds the SQL. The script doubles apostrophes when building SQL string literals from collected values. Use application parameters for bound values when calling DuckDB through a client library, and use the appropriate DuckDB reader for data already stored in files.
 
-The report uses `.print` to explain each section and a separate `SELECT` to choose its columns. For example, the filesystem table turns byte counts into readable binary sizes at display time. The tools table shows each command with its resolved path and wraps long version output onto continuation rows. The built-in box mode renders both tables, and explicit aliases and `ORDER BY` clauses control their labels and row order.
+The report follows the layout above, with a separate `SELECT` choosing each table's columns. For example, the filesystem table turns byte counts into readable binary sizes at display time. The tools table shows each command with its resolved path and wraps long version output onto continuation rows. The built-in box mode renders both tables, and explicit aliases and `ORDER BY` clauses control their labels and row order.
 
 ## A small starting point
 
@@ -33,6 +53,7 @@ FROM samples;
 
 .print 'Disk utilization'
 .print 'Sizes use binary units. Used % is used bytes divided by capacity.'
+.print 'Command: none; these are sample rows inserted by the script.'
 SELECT device AS "Device",
        format_bytes(used_bytes) AS "Used",
        format_bytes(capacity_bytes) AS "Capacity",

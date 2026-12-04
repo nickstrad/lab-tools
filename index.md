@@ -10,6 +10,7 @@ The [README](README.md) has install and usage examples. For lab operations, star
 | [labext](labexp/labext/README.md) | Bridges repo artifacts to the labexp queue. It holds the generic artifact contract, one wrapper folder per artifact and the queue list. |
 | [disk-usage.sh](disk-usage.sh) | Reports filesystem capacity and the size of immediate directory entries. `--docker` adds local Docker disk usage. |
 | [view-fingerprint.sh](view-fingerprint.sh) | Reports the current user and shell, OS and kernel, noninteractive sudo availability, tool versions, Docker group membership, disk space, and memory. |
+| [learn](learn/README.md) | Holds one-off, read-only scripts for learning how the lab host works. |
 | [install-shell-tools.sh](install-shell-tools.sh) | Installs Ubuntu terminal utilities such as ripgrep, fzf, and jq. `--dry-run` previews the packages. |
 | [install-lab-dependencies.sh](install-lab-dependencies.sh) | Installs Docker, Go, PostgreSQL, and Mosh on Ubuntu. Sets Docker and PostgreSQL to start on demand. |
 | [.zshrc](.zshrc) | Configures interactive Zsh, including history, aliases, the lab K3s shortcut, and integrations for Starship, zoxide, and fzf. |

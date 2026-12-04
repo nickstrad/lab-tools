@@ -26,11 +26,11 @@ Update this at every change of state. Details and verdicts are in
   landed and before rollout, Opus does one final pass over the whole Stage 1
   diff and may change code itself. No Fable, Neon or Astra review for this
   build.
-- **Running now:** Sonnet builders for B2, B3 and B13+B7. Landed: B5, B11+B12.
+- **Running now:** Sonnet builders for B2, B3, B13+B7 and B1. Landed: B5, B11+B12.
 
 | Item | State |
 | --- | --- |
-| B1 registry sync and lint | not started |
+| B1 registry sync and lint | building (`sonnet/s1-b1-registry`) |
 | B2 fingerprints and capture | building (`sonnet/s1-b2-capture`) |
 | B3 cycle scheduler | building (`sonnet/s1-b3-rotation`) |
 | B4 assertions enforcement | not started |

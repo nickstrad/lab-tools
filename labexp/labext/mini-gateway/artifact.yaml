@@ -4,7 +4,8 @@
 #
 # STATUS
 #   entrypoints  WORKING  runs today exactly as written, from a source checkout
-#   build        STUB     no builder exists (plan B11-B13); nothing reads this file yet
+#   build        WORKING  `labext build` builds the source form from this file (plan B11);
+#                         the recipe is fixed in code, the `build:` block below is documentation only
 apiVersion: labext/v1
 kind: ArtifactDefinition
 contract: 1
@@ -14,12 +15,14 @@ source:
   repo: https://github.com/nickstrad/mini-gateway.git
   ref: main                       # artifacts are built from pushed origin/main only
 
-build:                            # STUB (B11). The recipe the builder will run per new commit.
-  status: stub
+build:                            # documentation only: the recipe is fixed in code (labext, B11)
+  status: working
   steps:
-    - export the commit into the artifact store (B12)
-    - go build ./... && go vet ./...          # the tree must compile before it is queued
-    - write artifact.json from this file plus commit, toolchain and tree digest
+    - git archive the pushed commit into a scratch tree
+    - go build ./... && go vet ./...          # GOFLAGS=-mod=readonly; the tree must compile before it is queued
+    - check testdata/seeds.txt files (V3)
+    - write artifact.json from this file plus commit, toolchain and tree digest, check it (V12)
+    - make the tree read-only and store it under artifacts/<name>/<commit>/ (B12)
 
 entrypoints:
   - name: loadgen-conservation    # load generator conservation check

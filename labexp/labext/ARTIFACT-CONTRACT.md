@@ -109,6 +109,34 @@ Rules:
 An input binding is always one of `{"env": "NAME"}`, `{"flag": "-name"}`
 (rendered as `-name=<value>`) or `{"arg": true}` (a bare positional value).
 
+### Digest
+
+`digest` is `sha256:` followed by the hex sha256 of a canonical listing of
+the bundle tree. The algorithm is fixed, so any tool can recompute it:
+
+1. Walk the tree without following symlinks. Skip the root `artifact.json`
+   and directories (a directory exists through the files under it; empty
+   directories do not count).
+2. Make one line per entry, newline-terminated:
+   - regular file: `file <mode> <sha256 of contents, hex> <path>`
+   - symlink: `symlink <target> <path>`
+
+   `<path>` is the slash-separated path relative to the bundle root.
+   `<path>` and `<target>` are written with Go's `strconv.Quote`.
+   `<mode>` is the permission bits with every write bit cleared, as four
+   octal digits (`0444`, `0555`), so a read-only bundle and a fresh
+   extraction digest the same.
+3. Sort the lines by path (byte order) and hash their concatenation.
+
+Any other file type (device, socket, pipe) makes a bundle invalid. The
+reference implementation is `labexp/internal/labext/digest.go`
+(`TreeDigest`, `VerifyDigest`).
+
+For `source` form the builder exports the tree with `git archive`, which
+carries exactly two file modes. Extraction normalises them to `0644` and
+`0755`. The builder checks that its build and vet steps leave the tree
+unchanged before it takes the digest.
+
 ## 3. Entrypoints
 
 - **Exact argv.** `argv` runs as written, from `workdir` (relative to the
@@ -266,6 +294,7 @@ already printed.
 
 ## 12. Changelog
 
+- **v1 (2026-12-04):** the tree digest algorithm is now specified in §2.
 - **v1 (2026-12-03):** first definition. It replaces the repo-facing half of
   `labexp/INTERFACE.md` v1 as first landed, which asked repos to carry a
   `.labexp.yaml` and to read `LABEXP_*` variables.

@@ -1,0 +1,11 @@
+[Unit]
+Description=Build labext artifacts from pushed origin/main
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Exit 3 means a commit failed to build: recorded in the store, not a unit failure.
+SuccessExitStatus=3
+ExecStart=%h/.local/bin/labext build --all --labext-dir %h/Software/lab-tools/labexp/labext

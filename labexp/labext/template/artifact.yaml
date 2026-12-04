@@ -4,7 +4,8 @@
 #
 # STATUS (keep this block honest)
 #   entrypoints  WORKING | STUB   does each argv run today as written?
-#   build        WORKING | STUB   does a builder produce this artifact per commit? (plan B11)
+#   build        WORKING          `labext build` builds the source form from this file (plan B11);
+#                                 the recipe is fixed in code and the `build:` block is documentation
 apiVersion: labext/v1
 kind: ArtifactDefinition
 contract: 1                       # ARTIFACT-CONTRACT.md version
@@ -14,12 +15,12 @@ source:
   repo: https://example.invalid/example-repo.git
   ref: main                       # built from the pushed ref only
 
-build:
-  status: stub
+build:                            # documentation only: the recipe is fixed in code
+  status: working
   steps:
-    - export the commit into the artifact store
+    - git archive the pushed commit into a scratch tree
     - go build ./... && go vet ./...
-    - write artifact.json from this file plus commit, toolchain and tree digest
+    - check testdata/seeds.txt files, write and check artifact.json, store the read-only bundle
 
 entrypoints:
   - name: dst-scenario            # one runnable harness; becomes one queue item

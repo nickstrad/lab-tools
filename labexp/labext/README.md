@@ -11,8 +11,11 @@ is the bridge between the two sides, and the only place that knows both.
 - **What works today:** the three wrapper manifests parse with a labexp built
   from this main. An earlier revision of each item is registered in the live
   daemon and passed acceptance.
-- **What is a stub:** building artifacts, the artifact store, and anything
-  that reads `queue.yaml` or `artifact.yaml`. See [Status](#status).
+- **What is built (Stage 1, items B11 source form and B12):** `labext`, the
+  builder and artifact store that reads each `artifact.yaml`. See
+  [The labext builder](#the-labext-builder).
+- **What is a stub:** anything that reads `queue.yaml` (B1), and the queue
+  picking an artifact per commit (B13). See [Status](#status).
 
 ## The two sides
 
@@ -26,11 +29,11 @@ into an artifact of that shape. It is the builder's and the wrapper's job to
 make that artifact run in the queue, not labexp's job to look inside a repo
 and work out what it can do.
 
-**Artifacts will be built from these repos.** A later build step in
-lab-tools, triggered by new commits on each repo's `origin/main`, builds the
-runnable artifacts from object-store and mini-gateway (plan items B11–B13).
-That pipeline doesn't exist yet. Until it does, a wrapper points at a source
-checkout, which is the `source` form of an artifact without the versioning.
+**Artifacts are built from these repos.** `labext build` (plan B11, B12)
+builds one immutable bundle per commit from each repo's pushed `origin/main`.
+The queue does not use the bundles yet (B13). Until it does, a wrapper's
+`repo.localPath` points at a source checkout, which is the `source` form of
+an artifact without the versioning.
 
 ## Layout
 
@@ -88,6 +91,76 @@ plus the experiment in `labexp.yaml` that binds it. The three seeded here:
 | object-store DST put/get | `dst-e1-put-get` | `object-store/dst-e1-put-get` |
 | object-store erasure property | `erasure-roundtrip` | `object-store/erasure-roundtrip` |
 | mini-gateway loadgen conservation | `loadgen-conservation` | `mini-gateway/loadgen-conservation` |
+
+## The labext builder
+
+`labexp/cmd/labext` (package `labexp/internal/labext`) builds and stores
+artifacts. It knows nothing about labexp's queue and the repos know nothing
+about it: any repo with a Go module and an `artifact.yaml` here can be built.
+
+```sh
+labext build [--labext-dir DIR] [--store DIR] [--retry-failed] [--json] (--all | NAME...)
+labext list [--json]
+labext show NAME[@COMMIT] [--json]
+labext rebuild NAME@COMMIT [--json]
+labext gc [--keep N] [--keep-commit NAME@COMMIT ...] [--dry-run] [--json]
+```
+
+The store defaults to `~/.local/share/labext/` (`LABEXT_STORE`), the
+definitions to `~/Software/lab-tools/labexp/labext` (`LABEXT_DIR`). Exit
+codes: 0 ok, 1 runtime error, 2 usage, 3 blocked (a commit failed to build,
+or another labext holds the store lock).
+
+**Per artifact, `labext build`:**
+
+1. Keeps a builder-owned bare clone at `<store>/clones/<name>.git` and
+   fetches `source.ref` from `source.repo` into it. Only the pushed ref
+   counts: it never looks at a working checkout.
+2. Resolves the ref to a commit. If that commit has a bundle, it only moves
+   the `current` pointer when needed. If it has a recorded failed build, it
+   skips it unless `--retry-failed`.
+3. Otherwise builds it: `git archive` into a scratch tree on the same
+   filesystem, then `go build -o /dev/null ./...` and `go vet ./...` with
+   `GOFLAGS=-mod=readonly` (`-o /dev/null` keeps a lone main package from
+   writing its binary into the bundle), then the V3 check (every
+   `testdata/seeds.txt` parses: `<int64> [note]` lines, `#` comments and
+   blanks; the build fails naming `file:line`), then `artifact.json` (the
+   definition plus `source.commit`, `built.{at,by,toolchain}` and `digest`),
+   then the V12 check (it validates against the contract, agrees with
+   `artifact.yaml`, and the digest verifies). The tree is made read-only and
+   renamed into `<store>/artifacts/<name>/<commit>/`.
+4. Appends a record (ok or failed, commit, duration, log path) to
+   `<store>/artifacts/<name>/builds.jsonl` and keeps the log in
+   `<store>/artifacts/<name>/logs/`. A failed commit gets no bundle and the
+   pointer stays where it was.
+
+The recipe for the `source` form is fixed in code. The `build:` block in
+`artifact.yaml` is documentation and is not executed. Forms `binary` and
+`image` are rejected as Stage 3 work.
+
+**The store** (`<store>/artifacts/<name>/`):
+
+| Path | What |
+| --- | --- |
+| `<commit>/` | the immutable bundle, read-only, with `artifact.json` |
+| `current` | `{commit, digest, built_at}`, the newest good commit, replaced atomically |
+| `builds.jsonl` | one line per build attempt |
+| `logs/` | build logs |
+| `descriptors/<commit>.json` | descriptor copy kept after GC so the bundle can be rebuilt |
+
+`labext gc` keeps, per artifact, the newest `--keep` good commits (default
+5), the current one and every `--keep-commit`, and deletes the other
+bundles. `labext rebuild NAME@COMMIT` recreates a collected bundle from the
+clone and checks it has the original digest (the build is deterministic).
+
+The Go API for the queue (B13) is `store.Open(root)`, `Resolve(name)`,
+`Lookup(name, commit)`, `List(name)`, `Rebuild(ctx, name, commit)` and
+`labext.VerifyDigest(dir)`. `Resolve` and `Lookup` do not re-hash a bundle.
+
+**Timer:** `labexp/systemd/labext-build.{service,timer}` run
+`labext build --all` every 15 minutes. They are not installed. Install by
+hand: copy both to `~/.config/systemd/user/`, build the binary to
+`~/.local/bin/labext`, then `systemctl --user enable --now labext-build.timer`.
 
 ## How the queue consumes it
 
@@ -169,7 +242,8 @@ read `LABEXP_*` variables. The wrapper stays here.
 | `ARTIFACT-CONTRACT.md` | written, v1, proposed |
 | `object-store/labexp.yaml`, `mini-gateway/labexp.yaml` | **working definitions.** They parse with labexp from main (checked in a throwaway store, 2026-12-03). The live daemon holds an earlier revision of the same three items, without the `interface:` block and the `go test -timeout` flag. These files have not been applied to it. |
 | `artifact.yaml` entrypoints | **working.** Each argv runs today from a source checkout. |
-| `artifact.yaml` `build` blocks | **stub.** No builder exists (B11). |
+| `labext` builder and store | **working** (B11 source form, B12). Built and tested against throwaway repos and the two real repos. Not installed as a timer. |
+| `artifact.yaml` `build` blocks | **documentation.** The recipe is fixed in code. |
 | `repo.localPath` in the wrappers | **stub for the artifact binding.** It points at the working checkouts in `~/Software/`, not at a built artifact (B12, B13). mini-gateway's working checkout was 12 commits behind `origin/main` on 2026-12-03. |
 | `queue.yaml` | **definition only.** Nothing reads it (B1). |
 | `template/` | ready to copy. `template/labexp.yaml` parses with labexp from main. |

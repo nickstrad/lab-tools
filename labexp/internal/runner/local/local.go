@@ -172,7 +172,10 @@ func (r *Runner) Execute(ctx context.Context, req runner.Request) (runner.Result
 		return runner.Result{}, fmt.Errorf("resolve manifest env: %w", err)
 	}
 
-	gitCommit := probeGitCommit(ctx, req.Repo.LocalPath)
+	gitCommit := req.Identity.ArtifactCommit
+	if gitCommit == "" {
+		gitCommit = probeGitCommit(ctx, req.Repo.LocalPath)
+	}
 	toolchain := probeToolchain(ctx)
 
 	manifest := runner.ArtifactManifest{
@@ -191,6 +194,7 @@ func (r *Runner) Execute(ctx context.Context, req runner.Request) (runner.Result
 		Argv:          slices.Clone(resolvedManifestArgv),
 		Spec:          req.Experiment.Spec.Clone(),
 		StartedAt:     domain.FormatTime(startedAt),
+		RunIdentity:   req.Identity,
 	}
 	if err := runner.WriteAtomicJSON(filepath.Join(req.ArtifactDir, "manifest.json"), manifest); err != nil {
 		return runner.Result{}, fmt.Errorf("write manifest.json: %w", err)
@@ -316,6 +320,7 @@ func (r *Runner) Execute(ctx context.Context, req runner.Request) (runner.Result
 		StdoutTruncated:    stdoutBuf.Truncated() || stdoutBuf.FileTruncated(),
 		StderrTruncated:    stderrBuf.Truncated() || stderrBuf.FileTruncated(),
 		Error:              execRes.errDetail,
+		RunIdentity:        req.Identity,
 	}
 	if err := runner.WriteAtomicJSON(filepath.Join(req.ArtifactDir, "result.json"), artResult); err != nil {
 		return res, fmt.Errorf("write result.json: %w", err)

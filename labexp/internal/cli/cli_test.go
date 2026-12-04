@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -32,6 +33,8 @@ func TestJSONCommandContract(t *testing.T) {
 		{[]string{"fingerprint", "note", "a/b", "fp", "--state", "bogus", "--json"}, 2, false},
 		{[]string{"fingerprint", "note", "a/b", "fp", "--state", "fixed-in", "--json"}, 2, false},
 		{[]string{"fingerprint", "note", "a/b", "fp", "--state", "wontfix", "--json"}, 1, false},
+		{[]string{"version", "--json"}, 0, false},
+		{[]string{"--json", "version"}, 0, false},
 		{[]string{"--json", "unknown-command"}, 2, false},
 		{[]string{"runs", "show", "--json", "999"}, 1, false},
 	} {
@@ -43,5 +46,20 @@ func TestJSONCommandContract(t *testing.T) {
 		if tc.emptyList && out.String() != "[]\n" {
 			t.Errorf("%v: empty collection encoded as %q", tc.args, out.String())
 		}
+	}
+}
+
+func TestVersionText(t *testing.T) {
+	var out, diag bytes.Buffer
+	if code := Run(t.Context(), []string{"version"}, &out, &diag); code != 0 || !strings.HasPrefix(out.String(), "labexp ") {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out.String(), diag.String())
+	}
+	out.Reset()
+	if code := Run(t.Context(), []string{"version", "--json"}, &out, &diag); code != 0 {
+		t.Fatal(code)
+	}
+	var v struct{ Version string }
+	if err := json.Unmarshal(out.Bytes(), &v); err != nil || v.Version == "" {
+		t.Fatalf("version json %q: %v", out.String(), err)
 	}
 }

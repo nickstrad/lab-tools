@@ -42,9 +42,23 @@ Use `labexp runs show` for the recorded result, `labexp runs logs` for output,
 and `labexp replay` to repeat a recorded invocation. Each run preserves its
 resolved manifest and result alongside the logs in its artifact directory.
 Replay uses the recorded manifest, backend, duration, and seed selection for
-new runs. Local execution uses the current checkout. Compare its revision with
-the recorded Git commit when reproducing results after a code change. Runs
-from a database that predates manifest snapshots use the registered manifest.
+new runs. **For an artifact-bound item (`repo.artifact`) replay is exact:** it
+runs the bundle of the recorded artifact commit (`--at-commit`, the default),
+rebuilding it with the labext store if it was collected, and refuses to run if
+the rebuilt digest differs from the recorded one. `labexp replay --current`
+runs the newest bundle instead. For a `repo.localPath` item, local execution
+uses the current checkout and logs a warning when its HEAD is not the recorded
+Git commit; compare revisions when reproducing results after a code change.
+Runs from a database that predates manifest snapshots use the registered
+manifest.
+
+Every run records which labexp built it (`runs.labexp_version`, also in
+`manifest.json` and `result.json`). `labexp version` prints the same value; it
+is set by `make build`/`make install` (`-ldflags`), and a plain `go build`
+falls back to the embedded VCS revision (`+dirty` when the tree had edits).
+Runs of a `repo.localPath` item also record `git_dirty` and a digest of
+`git status --porcelain`; the daemon refuses to run a dirty checkout
+(`infra/dirty_checkout`), a foreground `labexp run` only warns.
 Use `labexp query` with the examples in `agent_work/queries/` for read-only
 reporting.
 

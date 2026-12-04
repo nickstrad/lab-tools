@@ -14,8 +14,11 @@ is the bridge between the two sides, and the only place that knows both.
 - **What is built (Stage 1, items B11 source form and B12):** `labext`, the
   builder and artifact store that reads each `artifact.yaml`. See
   [The labext builder](#the-labext-builder).
-- **What is a stub:** anything that reads `queue.yaml` (B1), and the queue
-  picking an artifact per commit (B13). See [Status](#status).
+- **What is built (Stage 1, items B13 and B7):** the queue runs each item
+  inside the artifact bundle for a commit, and records the run's identity.
+  See [How a wrapper binds to an artifact](#how-a-wrapper-binds-to-an-artifact).
+- **What is a stub:** anything that reads `queue.yaml` (B1). See
+  [Status](#status).
 
 ## The two sides
 
@@ -31,9 +34,42 @@ and work out what it can do.
 
 **Artifacts are built from these repos.** `labext build` (plan B11, B12)
 builds one immutable bundle per commit from each repo's pushed `origin/main`.
-The queue does not use the bundles yet (B13). Until it does, a wrapper's
-`repo.localPath` points at a source checkout, which is the `source` form of
-an artifact without the versioning.
+The queue runs items inside those bundles (B13): a wrapper's `repo.artifact`
+names the artifact. `repo.localPath`, a source checkout, remains for toy and
+back-compat items.
+
+## How a wrapper binds to an artifact
+
+In `labexp.yaml`, set exactly one of these under `repo:` (a `backend: local`
+item needs one; both is an error):
+
+```yaml
+repo:
+  slug: object-store
+  artifact: object-store          # the `name` in artifact.yaml
+  # artifactStore: /abs/path      # optional; default $LABEXT_STORE or ~/.local/share/labext
+  # localPath: /abs/checkout      # the alternative, for toy and back-compat items
+```
+
+When the daemon dispatches a run of an artifact-bound item, labexp:
+
+1. reads the store's `current` pointer once and recomputes the bundle's tree
+   digest (a mismatch is `infra_error`, fingerprint `infra/artifact_mismatch`,
+   and nothing runs);
+2. runs with the working directory set to the bundle joined with
+   `command.workDir`. The bundle is read-only: `writableWorkspace` copies it
+   as it does a checkout, and `{{.ArtifactDir}}` is still the run's own
+   directory;
+3. records `artifact_name`, `artifact_commit` and `artifact_digest` on the
+   run (`runs` columns, `manifest.json`, `result.json`), and sets `git_commit`
+   to the artifact commit. Quarantine probation and `rotation.perCommit` key
+   on that commit.
+
+If the store has no good bundle for the artifact yet, the turn is skipped (no
+run is created) and an `artifact.unavailable` event is written on the repo,
+at most every 10 minutes. `labexp replay <run>` runs the recorded commit's
+bundle, rebuilding it first if `labext gc` collected it, and refuses to run if
+the rebuilt digest is not the recorded one; `--current` uses the newest bundle.
 
 ## Layout
 
@@ -170,8 +206,8 @@ hand: copy both to `~/.config/systemd/user/`, build the binary to
    `labexp.yaml` to labexp's registry. Changed items are updated. Items no
    longer listed are disabled, never deleted.
 3. The daemon cycles the registry as the plan describes.
-4. With plan B13, each turn resolves the wrapper's artifact for the newest
-   built commit and runs inside that immutable bundle.
+4. Each turn resolves the wrapper's artifact for the newest built commit and
+   runs inside that immutable bundle (B13, built).
 
 labexp never reads the source repositories for registration. It reads only
 this folder.
@@ -244,6 +280,6 @@ read `LABEXP_*` variables. The wrapper stays here.
 | `artifact.yaml` entrypoints | **working.** Each argv runs today from a source checkout. |
 | `labext` builder and store | **working** (B11 source form, B12). Built and tested against throwaway repos and the two real repos. Not installed as a timer. |
 | `artifact.yaml` `build` blocks | **documentation.** The recipe is fixed in code. |
-| `repo.localPath` in the wrappers | **stub for the artifact binding.** It points at the working checkouts in `~/Software/`, not at a built artifact (B12, B13). mini-gateway's working checkout was 12 commits behind `origin/main` on 2026-12-03. |
+| `repo.artifact` in the wrappers | **working** (B13). `object-store` and `mini-gateway` bind to their artifacts, not to the working checkouts in `~/Software/` (mini-gateway's was 12 commits behind `origin/main` on 2026-12-03). The wrappers are not applied to the live daemon, which still holds `repo.localPath` revisions. |
 | `queue.yaml` | **definition only.** Nothing reads it (B1). |
-| `template/` | ready to copy. `template/labexp.yaml` parses with labexp from main. |
+| `template/` | ready to copy. `template/labexp.yaml` shows `artifact` and `localPath` side by side, both commented: uncomment exactly one (a `local` item with neither is rejected at apply), then it parses with labexp from main. |

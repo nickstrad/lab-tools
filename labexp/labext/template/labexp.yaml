@@ -6,8 +6,12 @@
 apiVersion: labexp/v1                         # §3: manifest format version
 repo:
   slug: example-repo                          # §3.1: stable id; history hangs off it — never rename
-  localPath: /home/nick/Software/example-repo # §3.1: where the artifact is on disk. Today: a source
-                                              #   checkout. With plan B12/B13: the artifact store.
+  # Uncomment EXACTLY ONE of artifact / localPath: a backend: local item needs one (V9, §3.1).
+  # artifact: example-repo                     # §3.1: the labext artifact (its artifact.yaml `name`); each run
+                                              #   resolves the store's current bundle and runs inside it.
+  # artifactStore: /home/nick/.local/share/labext  # optional; default $LABEXT_STORE or ~/.local/share/labext
+  # localPath: /home/nick/Software/example-repo    # §3.1: a source checkout instead of an artifact (toy and
+                                              #   back-compat items only: no versioning, not replayable at a commit)
   defaultRef: main                            # §3.1: the ref the artifact is built from (recorded only)
 experiments:
   # ---------------------------------------------------------------------------------

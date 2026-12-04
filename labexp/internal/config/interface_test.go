@@ -17,6 +17,7 @@ const interfaceManifestYAML = `
 apiVersion: labexp/v1
 repo:
   slug: demo
+  localPath: /home/nick/Software/demo
 experiments:
   - slug: sweep
     kind: dst
@@ -156,6 +157,7 @@ func TestParseInterfaceBlockRejects(t *testing.T) {
 const minimalManifest = `apiVersion: labexp/v1
 repo:
   slug: demo
+  localPath: /home/nick/Software/demo
 experiments:
   - slug: e1
     kind: dst

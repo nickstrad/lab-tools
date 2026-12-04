@@ -40,18 +40,27 @@ var (
 
 // itemCommit returns the code commit an item's run executed. It is the single
 // place that defines "the commit of an item's code" for quarantine purposes:
-// today it is the commit recorded on the run (runs.git_commit); the artifact
-// builder item will switch it to the artifact commit.
-func itemCommit(run domain.Run) string { return run.GitCommit }
+// the run's artifact commit for artifact-bound items, else the commit recorded
+// on the run (runs.git_commit, the checkout's HEAD).
+func itemCommit(run domain.Run) string {
+	if run.ArtifactCommit != "" {
+		return run.ArtifactCommit
+	}
+	return run.GitCommit
+}
 
 // currentItemCommit returns the commit an item would run on right now, or ""
-// when it cannot be determined. Like itemCommit it is the one function to
-// switch to the artifact commit later. Today it is the HEAD of the repo's
-// local checkout, the same value the local runner records on a run.
+// when it cannot be determined. Like itemCommit it is the one place that
+// defines it: the store's current artifact commit for artifact-bound items,
+// else the HEAD of the repo's local checkout, the same value the local runner
+// records on a run.
 func (e *Engine) currentItemCommit(ctx context.Context, exp domain.Experiment) string {
 	repo, err := e.st.GetRepoByID(ctx, exp.RepoID)
 	if err != nil {
 		return ""
+	}
+	if repo.Artifact != "" {
+		return currentArtifactCommit(repo)
 	}
 	e.mu.Lock()
 	probe := e.commitProbe

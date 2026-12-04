@@ -20,11 +20,13 @@ import (
 const runCols = `id, queue_item_id, campaign_id, experiment_id, attempt, backend,
 	git_commit, image_digest, toolchain, argv_json, seed_base, seed_count,
 	seeds_passed, seeds_failed, seeds_skipped, status, exit_code, signal,
-	failure_fingerprint, replay_cmd, artifact_dir, started_at, finished_at, duration_ms, failure_class`
+	failure_fingerprint, replay_cmd, artifact_dir, started_at, finished_at, duration_ms, failure_class,
+	artifact_name, artifact_commit, artifact_digest, git_dirty, git_status_digest, labexp_version`
 
 func scanRun(sc interface{ Scan(...any) error }) (domain.Run, error) {
 	var r domain.Run
 	var queueID, campaignID, seedBase, seedCount, exitCode, durMS sql.NullInt64
+	var gitDirty int
 	var backend, argvJSON, status, started, class string
 	var signal, finished sql.NullString
 	if err := sc.Scan(
@@ -32,6 +34,7 @@ func scanRun(sc interface{ Scan(...any) error }) (domain.Run, error) {
 		&r.GitCommit, &r.ImageDigest, &r.Toolchain, &argvJSON, &seedBase, &seedCount,
 		&r.SeedsPassed, &r.SeedsFailed, &r.SeedsSkipped, &status, &exitCode, &signal,
 		&r.FailureFingerprint, &r.ReplayCmd, &r.ArtifactDir, &started, &finished, &durMS, &class,
+		&r.ArtifactName, &r.ArtifactCommit, &r.ArtifactDigest, &gitDirty, &r.GitStatusDigest, &r.LabexpVersion,
 	); err != nil {
 		return r, err
 	}
@@ -64,6 +67,7 @@ func scanRun(sc interface{ Scan(...any) error }) (domain.Run, error) {
 		return r, corrupt("run", err)
 	}
 	r.DurationMS = scanOptionalInt64(durMS)
+	r.GitDirty = gitDirty != 0
 	if err := r.Validate(); err != nil || r.ID <= 0 {
 		return r, corrupt("run", errors.Join(err, errors.New("id")))
 	}
@@ -244,6 +248,15 @@ func (s *Store) createRun(ctx context.Context, run domain.Run, inputs *ReplayInp
 		id, err := res.LastInsertId()
 		if err != nil {
 			return err
+		}
+		if run.ArtifactName != "" || run.ArtifactCommit != "" || run.ArtifactDigest != "" || run.GitDirty ||
+			run.GitStatusDigest != "" || run.LabexpVersion != "" {
+			if _, err := tx.ExecContext(ctx, `UPDATE runs SET artifact_name = ?, artifact_commit = ?, artifact_digest = ?,
+				git_dirty = ?, git_status_digest = ?, labexp_version = ? WHERE id = ?`,
+				run.ArtifactName, run.ArtifactCommit, run.ArtifactDigest, boolToInt(run.GitDirty),
+				run.GitStatusDigest, run.LabexpVersion, id); err != nil {
+				return err
+			}
 		}
 		if inputs != nil {
 			raw, err := json.Marshal(inputs)

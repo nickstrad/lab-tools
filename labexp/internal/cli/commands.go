@@ -290,9 +290,11 @@ func (c *command) prepareRunsList(args []string) (action, error) {
 
 func (c *command) prepareRunByID(name string, args []string) (action, error) {
 	var seed int64
-	var follow bool
+	var follow, atCommit, current bool
 	var tail int
 	if name == "replay" {
+		c.flags.BoolVar(&atCommit, "at-commit", false, "replay artifact-bound runs at the recorded artifact commit (the default)")
+		c.flags.BoolVar(&current, "current", false, "replay artifact-bound runs against the newest bundle instead of the recorded commit")
 		c.flags.Int64Var(&seed, "seed", 0, "override recorded seed")
 		c.flags.BoolVar(&follow, "follow", false, "stream live output to stderr")
 		c.flags.BoolVar(&c.cgroups, "systemd-cgroups", false, "run local workloads in systemd user scopes")
@@ -309,12 +311,15 @@ func (c *command) prepareRunByID(name string, args []string) (action, error) {
 	}
 	switch name {
 	case "replay":
+		if atCommit && current {
+			return nil, fmt.Errorf("replay: --at-commit and --current are mutually exclusive")
+		}
 		override := explicitFlag(c.flags, "seed", seed)
 		if override != nil && *override <= 0 {
 			return nil, fmt.Errorf("seed must be positive")
 		}
 		return func(ctx context.Context, e *engine.Engine) (any, error) {
-			return runResult(e.Replay(ctx, id, override, c.follow(follow)))
+			return runResult(e.ReplayWith(ctx, id, override, c.follow(follow), engine.ReplayOptions{Current: current}))
 		}, nil
 	case "runs logs":
 		if tail < 1 {

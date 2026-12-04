@@ -197,6 +197,16 @@ var migrations = [][]string{
 			PRIMARY KEY (experiment_id, fingerprint)
 		)`,
 	},
+	{ // artifact binding and run identity (plan B13, B7)
+		`ALTER TABLE repos ADD COLUMN artifact TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE repos ADD COLUMN artifact_store TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN artifact_name TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN artifact_commit TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN artifact_digest TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN git_dirty INTEGER NOT NULL DEFAULT 0 CHECK (git_dirty IN (0,1))`,
+		`ALTER TABLE runs ADD COLUMN git_status_digest TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN labexp_version TEXT NOT NULL DEFAULT ''`,
+	},
 }
 
 // SchemaLatest returns the highest schema version known to this binary.

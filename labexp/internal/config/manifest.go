@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nickstrad/lab-tools/labexp/internal/domain"
+	"github.com/nickstrad/lab-tools/labexp/internal/labext"
 )
 
 // Manifest schema version, size limits, and defaults.
@@ -42,10 +43,14 @@ type Manifest struct {
 
 // RepoInput is the declarative repository block in a labexp/v1 manifest.
 type RepoInput struct {
-	Slug       string `yaml:"slug" json:"slug"`
-	GitURL     string `yaml:"gitUrl,omitempty" json:"gitUrl,omitempty"`
-	LocalPath  string `yaml:"localPath,omitempty" json:"localPath,omitempty"`
-	DefaultRef string `yaml:"defaultRef,omitempty" json:"defaultRef,omitempty"`
+	Slug      string `yaml:"slug" json:"slug"`
+	GitURL    string `yaml:"gitUrl,omitempty" json:"gitUrl,omitempty"`
+	LocalPath string `yaml:"localPath,omitempty" json:"localPath,omitempty"`
+	// Artifact binds the repo's items to a labext artifact (plan B13) instead
+	// of a checkout. ArtifactStore is its store root ("" = default).
+	Artifact      string `yaml:"artifact,omitempty" json:"artifact,omitempty"`
+	ArtifactStore string `yaml:"artifactStore,omitempty" json:"artifactStore,omitempty"`
+	DefaultRef    string `yaml:"defaultRef,omitempty" json:"defaultRef,omitempty"`
 }
 
 // ExperimentInput is one declarative experiment entry in a labexp/v1 manifest.
@@ -453,15 +458,23 @@ func (m Manifest) convert(repoID int64) (domain.Repo, []domain.Experiment, error
 		defaultRef = DefaultGitRef
 	}
 	repo := domain.Repo{
-		ID:           repoID,
-		Slug:         repoSlug,
-		GitURL:       m.Repo.GitURL,
-		LocalPath:    m.Repo.LocalPath,
-		DefaultRef:   defaultRef,
-		MetadataJSON: json.RawMessage(`{}`),
+		ID:            repoID,
+		Slug:          repoSlug,
+		GitURL:        m.Repo.GitURL,
+		LocalPath:     m.Repo.LocalPath,
+		Artifact:      m.Repo.Artifact,
+		ArtifactStore: m.Repo.ArtifactStore,
+		DefaultRef:    defaultRef,
+		MetadataJSON:  json.RawMessage(`{}`),
 	}
 	if err := repo.Validate(); err != nil {
 		return domain.Repo{}, nil, fmt.Errorf("repo: %w", err)
+	}
+	if repo.Artifact != "" && !labext.ValidName(repo.Artifact) {
+		return domain.Repo{}, nil, fmt.Errorf("%w: repo.artifact %q is not a valid artifact name", domain.ErrInvalid, repo.Artifact)
+	}
+	if repo.Artifact != "" && repo.ArtifactStore != "" && !filepath.IsAbs(repo.ArtifactStore) {
+		return domain.Repo{}, nil, fmt.Errorf("%w: repo.artifactStore %q must be an absolute path", domain.ErrInvalid, repo.ArtifactStore)
 	}
 
 	if len(m.Experiments) == 0 {
@@ -484,6 +497,10 @@ func (m Manifest) convert(repoID int64) (domain.Repo, []domain.Experiment, error
 		}
 		seen[key] = struct{}{}
 		exps = append(exps, exp)
+		// V9: a local item runs from exactly one of an artifact or a checkout.
+		if exp.Backend == domain.BackendLocal && repo.Artifact == "" && repo.LocalPath == "" {
+			return domain.Repo{}, nil, fmt.Errorf("%w: experiments[%d] (%q) uses backend local: set exactly one of repo.artifact or repo.localPath", domain.ErrInvalid, i, in.Slug)
+		}
 	}
 	return repo, exps, nil
 }

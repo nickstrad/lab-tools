@@ -428,7 +428,8 @@ func TestToDomainDeepCopyIsolationAndDefaults(t *testing.T) {
 	m := config.Manifest{
 		APIVersion: config.APIVersionV1,
 		Repo: config.RepoInput{
-			Slug: "demo",
+			Slug:      "demo",
+			LocalPath: "/home/nick/Software/demo",
 		},
 		Experiments: []config.ExperimentInput{
 			{

@@ -11,6 +11,10 @@ BIN_NAME ?= labexp
 INSTALL_DIR ?= $(HOME)/.local/bin
 BUILD_DIR ?= $(CURDIR)/.build
 FUZZTIME ?= 3s
+# Version stamped into the binary (labexp version); falls back to the embedded
+# vcs.revision when empty.
+VERSION ?= $(shell git describe --always --dirty --abbrev=12 2>/dev/null)
+LDFLAGS := -X github.com/nickstrad/lab-tools/labexp/internal/version.Version=$(VERSION)
 
 .PHONY: help build install test test-race test-adversarial vet fuzz cross-build check quickstart clean
 
@@ -30,11 +34,11 @@ help:
 
 build:
 	@mkdir -p "$(BUILD_DIR)"
-	CGO_ENABLED=0 go build -o "$(BUILD_DIR)/$(BIN_NAME)" ./cmd/labexp
+	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o "$(BUILD_DIR)/$(BIN_NAME)" ./cmd/labexp
 
 install:
 	@mkdir -p "$(INSTALL_DIR)"
-	CGO_ENABLED=0 go build -o "$(INSTALL_DIR)/$(BIN_NAME)" ./cmd/labexp
+	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o "$(INSTALL_DIR)/$(BIN_NAME)" ./cmd/labexp
 	@echo "Installed $(INSTALL_DIR)/$(BIN_NAME)"
 
 test:

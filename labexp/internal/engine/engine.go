@@ -762,6 +762,13 @@ func (e *Engine) RunNow(ctx context.Context, opts RunNowOpts) (domain.Run, domai
 // range (or single overridden seed), links traceability via Attempt = prev+1
 // and a run.replayed event, and persists the new Run and RunResource.
 func (e *Engine) Replay(ctx context.Context, runID int64, seedOverride *int64, logStream io.Writer) (domain.Run, domain.RunResource, error) {
+	return e.ReplayWith(ctx, runID, seedOverride, logStream, ReplayOptions{})
+}
+
+// ReplayWith is Replay with options. For an artifact-bound run it defaults to
+// the bundle of the recorded artifact commit (rebuilt if it was collected,
+// refused if the rebuilt digest differs); opts.Current runs the newest bundle.
+func (e *Engine) ReplayWith(ctx context.Context, runID int64, seedOverride *int64, logStream io.Writer, opts ReplayOptions) (domain.Run, domain.RunResource, error) {
 	prevRun, err := e.st.GetRun(ctx, runID)
 	if err != nil {
 		return domain.Run{}, domain.RunResource{}, err
@@ -817,6 +824,11 @@ func (e *Engine) Replay(ctx context.Context, runID int64, seedOverride *int64, l
 		backend = exp.Backend
 	}
 
+	pin, err := e.replayPin(ctx, prevRun, repo, opts)
+	if err != nil {
+		return domain.Run{}, domain.RunResource{}, err
+	}
+
 	runCtx, slotKey, release, err := e.reserveForegroundSlot(ctx, repo, exp, backend)
 	if err != nil {
 		return domain.Run{}, domain.RunResource{}, err
@@ -836,6 +848,7 @@ func (e *Engine) Replay(ctx context.Context, runID int64, seedOverride *int64, l
 		duration:           duration,
 		stopOnFirstFailure: stopOnFailure,
 		logStream:          logStream,
+		pin:                pin,
 	})
 	if newRun.ID > 0 {
 		rid := newRun.ID
@@ -932,6 +945,7 @@ type runExecParams struct {
 	duration           time.Duration
 	stopOnFirstFailure bool
 	logStream          io.Writer
+	pin                *artifactPin // replay: run this artifact commit, not the current one
 }
 
 func (e *Engine) executeRun(ctx context.Context, p runExecParams) (domain.Run, domain.RunResource, error) {
@@ -944,6 +958,15 @@ func (e *Engine) executeRun(ctx context.Context, p runExecParams) (domain.Run, d
 		p.attempt = 1
 	}
 
+	// Resolve the code this run executes and its identity (plan B13, B7)
+	// before any row exists: an artifact-bound item with nothing to run skips
+	// its turn instead of burning a run.
+	tn, err := e.resolveTurn(ctx, p.repo, p.leaseHolder != "", p.pin)
+	if err != nil {
+		return domain.Run{}, domain.RunResource{}, err
+	}
+	p.repo = tn.repo
+
 	// Capture host metrics at run start if guard is configured (best effort).
 	var hostLoadStart float64
 	var hostMemAvailMB int64
@@ -955,7 +978,7 @@ func (e *Engine) executeRun(ctx context.Context, p runExecParams) (domain.Run, d
 	}
 
 	startedAt := e.now()
-	createdRun, err := e.createRunWithArtifactDir(ctx, p, startedAt)
+	createdRun, err := e.createRunWithArtifactDir(ctx, p, tn, startedAt)
 	if err != nil {
 		return domain.Run{}, domain.RunResource{}, err
 	}
@@ -977,9 +1000,16 @@ func (e *Engine) executeRun(ctx context.Context, p runExecParams) (domain.Run, d
 		ArtifactDir:        createdRun.ArtifactDir,
 		StopOnFirstFailure: p.stopOnFirstFailure,
 		LogStream:          p.logStream,
+		Identity:           tn.identity,
 	}
 
-	res, execErr := r.Execute(ctx, req)
+	var res runner.Result
+	var execErr error
+	if tn.refusal != nil {
+		res, execErr = refuseRun(req, expCopy.Spec.Command.Argv, tn.refusal, startedAt, e.now())
+	} else {
+		res, execErr = r.Execute(ctx, req)
+	}
 
 	// Always finalize the run row using a bounded non-canceled cleanup context
 	// so shutdown/cancellation never leaves orphaned "running" rows.
@@ -1082,7 +1112,7 @@ func (e *Engine) executeRun(ctx context.Context, p runExecParams) (domain.Run, d
 	return finishedRun, resource, nil
 }
 
-func (e *Engine) createRunWithArtifactDir(ctx context.Context, p runExecParams, startedAt time.Time) (domain.Run, error) {
+func (e *Engine) createRunWithArtifactDir(ctx context.Context, p runExecParams, tn turn, startedAt time.Time) (domain.Run, error) {
 	baseDir := filepath.Join(e.cfg.ArtifactRoot, p.repo.Slug.String(), p.exp.Slug.String())
 	run := domain.Run{
 		QueueItemID:  p.queueItemID,
@@ -1097,6 +1127,7 @@ func (e *Engine) createRunWithArtifactDir(ctx context.Context, p runExecParams, 
 		ArtifactDir:  baseDir,
 		StartedAt:    startedAt,
 	}
+	tn.applyTo(&run)
 	inputs := store.ReplayInputs{
 		Kind: p.exp.Kind, SeedMode: p.exp.SeedMode, Spec: p.exp.Spec,
 		Duration: p.duration, StopOnFirstFailure: p.stopOnFirstFailure,

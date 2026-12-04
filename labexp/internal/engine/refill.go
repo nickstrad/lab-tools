@@ -95,6 +95,11 @@ func (e *Engine) RefillContinuous(ctx context.Context) (RefillReport, error) {
 			}
 		}
 
+		// 2b. An artifact-bound item with no good bundle skips its turn.
+		if !e.itemArtifactAvailable(ctx, t.exp) {
+			continue
+		}
+
 		// 3. Load rolling profile for chunk sizing & resource estimation.
 		prof, profErr := e.st.GetResourceProfile(ctx, t.exp.ID)
 		hasProf := profErr == nil

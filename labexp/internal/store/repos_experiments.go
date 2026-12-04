@@ -13,12 +13,12 @@ import (
 
 // ---- Repos ----
 
-const repoCols = `id, slug, git_url, local_path, default_ref, metadata_json, created_at, updated_at`
+const repoCols = `id, slug, git_url, local_path, default_ref, metadata_json, created_at, updated_at, artifact, artifact_store`
 
 func scanRepo(sc interface{ Scan(...any) error }) (domain.Repo, error) {
 	var r domain.Repo
 	var slug, meta, created, updated string
-	if err := sc.Scan(&r.ID, &slug, &r.GitURL, &r.LocalPath, &r.DefaultRef, &meta, &created, &updated); err != nil {
+	if err := sc.Scan(&r.ID, &slug, &r.GitURL, &r.LocalPath, &r.DefaultRef, &meta, &created, &updated, &r.Artifact, &r.ArtifactStore); err != nil {
 		return r, err
 	}
 	var err error
@@ -55,16 +55,18 @@ func (s *Store) UpsertRepo(ctx context.Context, repo domain.Repo) (domain.Repo, 
 		now := s.now()
 		ts := domain.FormatTime(now)
 		_, err := tx.ExecContext(ctx, `
-			INSERT INTO repos(slug, git_url, local_path, default_ref, metadata_json, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			INSERT INTO repos(slug, git_url, local_path, default_ref, metadata_json, created_at, updated_at, artifact, artifact_store)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(slug) DO UPDATE SET
 				git_url       = excluded.git_url,
 				local_path    = excluded.local_path,
 				default_ref   = excluded.default_ref,
 				metadata_json = excluded.metadata_json,
+				artifact      = excluded.artifact,
+				artifact_store = excluded.artifact_store,
 				updated_at    = excluded.updated_at`,
 			repo.Slug.String(), repo.GitURL, repo.LocalPath, repo.DefaultRef,
-			normalizeJSONObject(repo.MetadataJSON), ts, ts,
+			normalizeJSONObject(repo.MetadataJSON), ts, ts, repo.Artifact, repo.ArtifactStore,
 		)
 		if err != nil {
 			return err

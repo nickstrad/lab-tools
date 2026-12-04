@@ -37,6 +37,10 @@ type Request struct {
 	ArtifactDir        string
 	StopOnFirstFailure bool
 	LogStream          io.Writer
+	// Identity is what the engine resolved about the code and labexp build
+	// behind this run (plan B7, B13). Runners record it; they do not probe it.
+	// When Identity.ArtifactCommit is set, Repo.LocalPath is the bundle dir.
+	Identity RunIdentity
 }
 
 // Validate checks that req is well-formed and matches expectedBackend (when

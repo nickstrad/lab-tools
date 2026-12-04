@@ -11,14 +11,20 @@ import (
 
 // Repo represents a registered source repository containing experiments.
 type Repo struct {
-	ID           int64           `json:"id"`
-	Slug         Slug            `json:"slug"`
-	GitURL       string          `json:"git_url"`
-	LocalPath    string          `json:"local_path"`
-	DefaultRef   string          `json:"default_ref"`
-	MetadataJSON json.RawMessage `json:"metadata_json"`
-	CreatedAt    time.Time       `json:"created_at"`
-	UpdatedAt    time.Time       `json:"updated_at"`
+	ID        int64  `json:"id"`
+	Slug      Slug   `json:"slug"`
+	GitURL    string `json:"git_url"`
+	LocalPath string `json:"local_path"`
+	// Artifact names a labext artifact the repo's items run from (plan B13).
+	// It is the alternative to LocalPath: the daemon resolves the artifact
+	// store's current pointer once per run. ArtifactStore is the store root
+	// ("" means the default).
+	Artifact      string          `json:"artifact,omitempty"`
+	ArtifactStore string          `json:"artifact_store,omitempty"`
+	DefaultRef    string          `json:"default_ref"`
+	MetadataJSON  json.RawMessage `json:"metadata_json"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
 }
 
 // Validate checks Repo invariants. ID == 0 means not yet persisted.
@@ -37,6 +43,18 @@ func (r Repo) Validate() error {
 	}
 	if _, err := CleanLine("repo.default_ref", r.DefaultRef, MaxLineLen); err != nil {
 		return err
+	}
+	if _, err := CleanLine("repo.artifact", r.Artifact, MaxLineLen); err != nil {
+		return err
+	}
+	if _, err := CleanLine("repo.artifact_store", r.ArtifactStore, MaxPathLen); err != nil {
+		return err
+	}
+	if r.Artifact != "" && r.LocalPath != "" {
+		return invalid("repo %s sets both artifact and local_path; use exactly one", r.Slug)
+	}
+	if r.Artifact == "" && r.ArtifactStore != "" {
+		return invalid("repo.artifact_store requires repo.artifact")
 	}
 	if err := validateJSONObject("repo.metadata_json", r.MetadataJSON); err != nil {
 		return err
@@ -289,6 +307,13 @@ type Run struct {
 	StartedAt          time.Time    `json:"started_at"`
 	FinishedAt         *time.Time   `json:"finished_at,omitempty"`
 	DurationMS         *int64       `json:"duration_ms,omitempty"`
+	// Run identity (plan B7, B13): which code and which labexp produced it.
+	ArtifactName    string `json:"artifact_name,omitempty"`
+	ArtifactCommit  string `json:"artifact_commit,omitempty"`
+	ArtifactDigest  string `json:"artifact_digest,omitempty"`
+	GitDirty        bool   `json:"git_dirty,omitempty"`
+	GitStatusDigest string `json:"git_status_digest,omitempty"`
+	LabexpVersion   string `json:"labexp_version,omitempty"`
 }
 
 // Validate checks Run invariants.
@@ -353,6 +378,11 @@ func (r Run) Validate() error {
 		{"run.signal", r.Signal, MaxLineLen},
 		{"run.failure_fingerprint", r.FailureFingerprint, MaxLineLen},
 		{"run.replay_cmd", r.ReplayCmd, MaxTextLen},
+		{"run.artifact_name", r.ArtifactName, MaxLineLen},
+		{"run.artifact_commit", r.ArtifactCommit, MaxLineLen},
+		{"run.artifact_digest", r.ArtifactDigest, MaxLineLen},
+		{"run.git_status_digest", r.GitStatusDigest, MaxLineLen},
+		{"run.labexp_version", r.LabexpVersion, MaxLineLen},
 	} {
 		if _, err := CleanLine(field.name, field.value, field.limit); err != nil {
 			return err

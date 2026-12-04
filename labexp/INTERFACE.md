@@ -107,12 +107,50 @@ registration.
 | --- | --- | --- |
 | `apiVersion` | yes | `labexp/v1` |
 | `repo.slug` | yes | Stable lowercase id of the artifact (today the same as the source repo's name). History hangs off it, so never rename it. |
-| `repo.localPath` | yes in practice for `local` (not enforced at apply; a local run without it fails) | Absolute path of the artifact on disk. Today that is a source checkout. With plan B12 and B13 it is the artifact store's bundle for the commit being tested, never a working checkout. |
+| `repo.artifact` | one of `artifact`/`localPath` for `local` (V9, enforced at apply) | The name of a labext artifact (the `name` in its `artifact.yaml`). Each run resolves the artifact store's current pointer once, verifies the bundle digest, and runs inside that read-only bundle (§3.4). |
+| `repo.artifactStore` | no | Absolute path of the labext store. Default: `$LABEXT_STORE`, else `~/.local/share/labext`. Only with `repo.artifact`. |
+| `repo.localPath` | one of `artifact`/`localPath` for `local` (V9, enforced at apply) | Absolute path of a source checkout. Kept for toy and back-compat items. It has no commit versioning: the run records the checkout's HEAD, `git_dirty` and a status digest, and the daemon refuses a dirty checkout (§3.4). Setting both `artifact` and `localPath` is rejected. |
 | `repo.defaultRef` | no | The ref the artifact is built from. Recorded only. |
 | `repo.gitUrl` | no | Recorded for provenance. |
 
 The block is still called `repo` because that is the field name in the code.
 It describes the artifact the wrapper points at.
+
+### 3.4 Where a run's code comes from (plan B13, B7)
+
+**Artifact-bound item (`repo.artifact`):**
+1. When a run is dispatched, labexp resolves the store's `current` pointer
+   **once** and recomputes the bundle's digest. A digest that differs from
+   the descriptor makes the run `infra_error` with fingerprint
+   `infra/artifact_mismatch`. Nothing executes.
+2. The working directory is the bundle directory joined with
+   `command.workDir`. The bundle is read-only: `writableWorkspace` copies it
+   as for any checkout, and `{{.ArtifactDir}}` stays the run's own artifact
+   directory.
+3. If the store has no good bundle yet, labexp does not burn a run. It skips
+   the item's turn and writes an `artifact.unavailable` event on the repo,
+   at most once per 10 minutes.
+4. The run records `artifact_name`, `artifact_commit` and `artifact_digest`
+   in `runs`, in `manifest.json` and in `result.json`, and `runs.git_commit`
+   is the artifact commit. Quarantine probation and `rotation.perCommit` key
+   on that commit; "the commit it would run now" is the store's current
+   pointer.
+
+**Checkout-bound item (`repo.localPath`):** the run records `git_dirty` and
+`git_status_digest` (sha256 of `git status --porcelain`). A daemon run of a
+dirty checkout is `infra_error` with fingerprint `infra/dirty_checkout`; a
+foreground `labexp run` only warns.
+
+**Every run** records `labexp_version` (`runs.labexp_version`, `manifest.json`,
+`result.json`); `labexp version` prints it.
+
+**Replay.** For an artifact-bound run, `labexp replay <run>` runs against the
+bundle of the recorded commit. That is `--at-commit`, the default (the flag
+is accepted and means the same). If the bundle was collected, labexp rebuilds
+it (`labext rebuild` semantics) and refuses to run if the rebuilt digest
+differs from the one the run recorded. `labexp replay --current <run>` runs
+the newest bundle instead. A checkout-bound replay runs whatever is checked
+out and warns when HEAD is not the commit the original run recorded.
 
 ### 3.2 Experiment block (one per registered item)
 
@@ -145,7 +183,7 @@ It describes the artifact the wrapper points at.
 | **Seed cursor.** For each item, seeds advance monotonically and are never repeated or skipped. Chunk size adapts toward `targetDurationSec`. | supported |
 | **Run bundle.** `<artifacts>/<repo>/<slug>/<run-id>/` contains: <ul><li>`manifest.json`: the resolved spec, rendered argv, seeds, commit, toolchain and interface declaration</li><li>`result.json`: status, exit code, signal, seed counts, fingerprint, failure class, replay command, `failed_seeds`, metrics and resources</li><li>`stdout.log`, `stderr.log`</li><li>`artifacts/`</li><li>`summary.json` for `custom-json`</li><li>`REPRO.md` and `context.json` for every `failed`, `incomplete` or `infra_error` run: the replay command for every failing seed, the raw `REPLAY:`/`PIN:` lines, the assertions declaration, files worth opening and the first 40 failure lines</li></ul>All of it is written atomically. | supported |
 | **Run record.** Rows in the `runs`, `run_resources` and `events` tables, queryable read-only with `labexp query`. The run's inputs are snapshotted for replay. | supported |
-| **Replay.** `labexp replay [--seed N] <run>` repeats the recorded inputs. | supported, but it uses whatever is at `repo.localPath` now. Replaying against the recorded commit's artifact is **B13**. |
+| **Replay.** `labexp replay [--seed N] [--current] <run>` repeats the recorded inputs. | supported. **Exact for artifact-bound items**: it runs the recorded commit's bundle (rebuilt if collected, refused on a digest mismatch). For `repo.localPath` items it uses whatever is checked out now and warns when HEAD differs from the recorded commit. |
 | **Fingerprint and dedup.** Every failure is hashed from normalized output. | supported (B2). Seeds are normalized out of the text before hashing and `REPLAY:`/`PIN:` lines are never hashed. Each failure has a **class** (`test`, `panic`, `crash`, `exit`, `timeout`, `timeout-hard`, `oom`, `infra/<reason>`) that is part of the hash, so two classes never share a fingerprint. `labexp fingerprint list` groups them and `labexp fingerprint note` triages them. |
 | **Quarantine.** An item that keeps failing the same way stops getting turns, and the other items keep cycling. | supported (**B5**). A quarantine state separate from `enabled` and automatic probation; see the README section "Quarantine and probation". |
 | **Retention.** Passed runs are kept 14 days and failed runs 90 days, under a 10 GiB cap. The newest run for each fingerprint is never deleted. Rows and `result.json` are kept forever. | supported by `labexp gc`. The daily timer is **B8**. |
@@ -459,7 +497,7 @@ interface:
 | V6 | `assertions` switch effectiveness: run once with "on" and confirm the run records it (with B4). | M |
 | V7 | Refuse `LABEXP_*` keys in `command.env`. Today only scenario drivers' `LABEXP_STOP_FILE` is refused. | S |
 | V8 | Reject YAML anchors and aliases (§3). | S |
-| V9 | Require `repo.localPath` when any item uses `backend: local`. Becomes "resolves to an artifact" with B13. | S |
+| V9 | **Done (B13).** A `backend: local` item requires exactly one of `repo.artifact` or `repo.localPath`, enforced at `exp apply`. Whether the artifact resolves is checked per run (unavailable: turn skipped, `artifact.unavailable`). | S |
 | V10 | `labext lint`: every experiment in a wrapper's `labexp.yaml` matches an entrypoint in its `artifact.yaml` (argv, seed mode, results format, assertions mode), and every name it binds is one the entrypoint declares. | S |
 | V11 | `labext lint`: every item in `labexp/labext/queue.yaml` exists in the manifest and the artifact definition it names, and no manifest item is unlisted. | S |
 | V12 | Descriptor check: a built bundle's `artifact.json` is valid against the artifact contract and agrees with `artifact.yaml` (with B11). | S |

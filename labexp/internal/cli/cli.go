@@ -26,7 +26,7 @@ import (
 	"github.com/nickstrad/lab-tools/labexp/internal/telemetry"
 )
 
-const usage = "usage: labexp <init|repo|exp|run|campaign|queue|runs|fingerprint|replay|query|daemon|gc> [flags] [arguments]"
+const usage = "usage: labexp <init|repo|exp|run|campaign|queue|runs|fingerprint|replay|query|daemon|gc|version> [flags] [arguments]"
 
 type action func(context.Context, *engine.Engine) (any, error)
 type command struct {
@@ -89,6 +89,13 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	name := args[0]
 	args = args[1:]
+	if name == "version" {
+		jsonMode = requestedJSON(global, args, jsonMode)
+		if jsonMode {
+			return output(versionInfo(), nil, 0)
+		}
+		return output(versionInfo().String(), nil, 0)
+	}
 	switch name {
 	case "repo", "exp", "campaign", "queue", "runs", "fingerprint":
 		group := flag.NewFlagSet(name, flag.ContinueOnError)

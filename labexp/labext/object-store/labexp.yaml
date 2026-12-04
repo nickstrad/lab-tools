@@ -8,13 +8,16 @@
 #   erasure-roundtrip  WORKING  acceptance on 2026-12-03. This file adds a go test -timeout and the
 #                               interface block; it parses with labexp built from main and has not
 #                               been applied to the live daemon.
-#   artifact binding   STUB     repo.localPath is a source checkout, not a built artifact (plan B11-B13)
+#   artifact binding   WORKING  repo.artifact names the labext artifact; each run resolves the store's
+#                               current bundle (labext build, plan B11-B13), verifies its digest and runs
+#                               inside it. Not applied to the live daemon; needs a labexp with B13 and
+#                               a built bundle in the store (~/.local/share/labext, or LABEXT_STORE).
 #
 # Editing this file changes nothing live until someone runs `labexp exp apply` on it.
 apiVersion: labexp/v1
 repo:
   slug: object-store
-  localPath: /home/nick/Software/object-store
+  artifact: object-store          # labext artifact; replaces repo.localPath (set exactly one)
   defaultRef: main
 experiments:
   - slug: dst-e1-put-get

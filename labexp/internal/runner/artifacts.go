@@ -23,6 +23,17 @@ const (
 	DefaultMaxLogFileBytes int64 = 32 << 20 // 32 MiB on disk per stream
 )
 
+// RunIdentity names the exact code and labexp build behind a run. Its fields
+// are flattened into manifest.json and result.json.
+type RunIdentity struct {
+	ArtifactName    string `json:"artifact_name,omitempty"`
+	ArtifactCommit  string `json:"artifact_commit,omitempty"`
+	ArtifactDigest  string `json:"artifact_digest,omitempty"`
+	GitDirty        bool   `json:"git_dirty,omitempty"`
+	GitStatusDigest string `json:"git_status_digest,omitempty"`
+	LabexpVersion   string `json:"labexp_version,omitempty"`
+}
+
 // ArtifactManifest is persisted atomically to <artifactDir>/manifest.json
 // before starting execution.
 type ArtifactManifest struct {
@@ -42,6 +53,7 @@ type ArtifactManifest struct {
 	Argv          []string              `json:"argv"`
 	Spec          domain.ExperimentSpec `json:"spec"`
 	StartedAt     string                `json:"started_at"`
+	RunIdentity
 }
 
 // ArtifactResult is persisted atomically to <artifactDir>/result.json upon run
@@ -67,6 +79,7 @@ type ArtifactResult struct {
 	StdoutTruncated    bool                `json:"stdout_truncated,omitempty"`
 	StderrTruncated    bool                `json:"stderr_truncated,omitempty"`
 	Error              string              `json:"error,omitempty"`
+	RunIdentity
 }
 
 // WriteAtomicJSON encodes v as formatted JSON and writes it atomically to path

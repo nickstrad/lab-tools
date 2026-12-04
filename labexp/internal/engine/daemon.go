@@ -172,6 +172,9 @@ func (e *Engine) pollOnce(daemonCtx, workerCtx context.Context, wg *sync.WaitGro
 				"queue_item_id", candidate.Item.ID, "backend", exp.Backend)
 			continue
 		}
+		if !e.itemArtifactAvailable(daemonCtx, exp) {
+			continue // queued turn waits until the artifact has a good bundle
+		}
 		dispatchable = append(dispatchable, candidate)
 	}
 	plan := PlanBatch(

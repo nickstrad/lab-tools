@@ -101,9 +101,15 @@ func genValidManifest(
 		Repo: config.RepoInput{
 			Slug:       genSlug(rng, fmt.Sprintf("repo-%d", iter)),
 			GitURL:     maybeString(rng, "https://github.com/nickstrad/demo"),
-			LocalPath:  maybeString(rng, "/home/nick/Software/demo"),
 			DefaultRef: maybeString(rng, "main"),
 		},
+	}
+	// V9: exactly one of an artifact or a checkout (generated local items need one).
+	if rng.IntN(2) == 0 {
+		m.Repo.LocalPath = "/home/nick/Software/demo"
+	} else {
+		m.Repo.Artifact = "demo-artifact"
+		m.Repo.ArtifactStore = maybeString(rng, "/home/nick/.local/share/labext")
 	}
 
 	nExps := 1 + rng.IntN(4)

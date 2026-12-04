@@ -2001,8 +2001,41 @@ func (e *Engine) writeRepro(p runExecParams, run domain.Run, failedSeeds []domai
 	}
 	if c.Artifact != nil && p.repo.Artifact != "" {
 		c.Artifact.Store = artifactStoreRoot(p.repo)
+		c.HarnessDir = filepath.Join(c.Artifact.Store, "artifacts", c.Artifact.Name, c.Artifact.Commit, p.exp.Spec.Command.WorkDir)
+	} else if p.repo.LocalPath != "" {
+		c.HarnessDir = filepath.Join(p.repo.LocalPath, p.exp.Spec.Command.WorkDir)
+	}
+	// Name this run's store in every labexp command (Stage 1 fresh-agent
+	// reproduction: a bare `labexp replay` would use the default store).
+	c.DB, c.ArtifactRoot = e.st.Path(), e.cfg.ArtifactRoot
+	if c.DB != "" {
+		prefix := "LABEXP_DB=" + shellQuote(c.DB) + " LABEXP_ARTIFACTS=" + shellQuote(c.ArtifactRoot) + " "
+		if c.Artifact != nil && c.Artifact.Store != "" {
+			prefix += "LABEXT_STORE=" + shellQuote(c.Artifact.Store) + " "
+		}
+		c.ReplayAll = prefix + c.ReplayAll
+		for i := range c.FailedSeeds {
+			c.FailedSeeds[i].LabexpReplay = prefix + c.FailedSeeds[i].LabexpReplay
+		}
 	}
 	if err := runner.WriteRepro(run.ArtifactDir, c); err != nil {
 		e.logger.Warn("failed to write REPRO.md", "run_id", run.ID, "err", err)
 	}
+}
+
+// shellQuote single-quotes s for a POSIX shell when it holds anything but
+// plain path characters.
+func shellQuote(s string) string {
+	safe := s != ""
+	for _, r := range s {
+		if !(r == '/' || r == '.' || r == '_' || r == '-' || r == '+' || r == ':' || r == '@' ||
+			(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+			safe = false
+			break
+		}
+	}
+	if safe {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }

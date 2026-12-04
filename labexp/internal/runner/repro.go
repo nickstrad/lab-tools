@@ -63,10 +63,17 @@ type ReproContext struct {
 	FinishedAt    string                 `json:"finished_at,omitempty"`
 
 	// Optional, filled by later items; omitted while unknown.
-	Artifact      *ArtifactIdentity `json:"artifact,omitempty"`       // B12/B13: name, commit, digest
-	Cycle         *int64            `json:"cycle,omitempty"`          // B3: cycle number
-	AssertionsOn  *bool             `json:"assertions_on,omitempty"`  // B4: assertions on or off; absent when unknown
-	LabexpVersion string            `json:"labexp_version,omitempty"` // B7
+	Artifact *ArtifactIdentity `json:"artifact,omitempty"` // B12/B13: name, commit, digest
+	// DB and ArtifactRoot name the labexp store this run belongs to, so the
+	// replay commands below cannot hit a different (e.g. the live) store.
+	DB           string `json:"db,omitempty"`
+	ArtifactRoot string `json:"artifact_root,omitempty"`
+	// HarnessDir is where the raw harness commands run: the recorded
+	// bundle (plus the command's workDir) for artifact-bound items.
+	HarnessDir    string `json:"harness_dir,omitempty"`
+	Cycle         *int64 `json:"cycle,omitempty"`          // B3: cycle number
+	AssertionsOn  *bool  `json:"assertions_on,omitempty"`  // B4: assertions on or off; absent when unknown
+	LabexpVersion string `json:"labexp_version,omitempty"` // B7
 
 	AssertionsMode domain.AssertionMode `json:"assertions_mode,omitempty"` // B4: declared mode
 }
@@ -221,6 +228,14 @@ func RenderRepro(c ReproContext) string {
 	line("")
 	if c.Artifact != nil {
 		line("Replay runs the recorded artifact commit's bundle (rebuilt if it was collected), so it is exact; add `--current` to run the newest bundle instead.")
+		line("")
+	}
+	if c.DB != "" {
+		line("The labexp commands below carry this run's store (`LABEXP_DB`, `LABEXP_ARTIFACTS`).")
+		line("")
+	}
+	if c.HarnessDir != "" {
+		line("Run the raw harness commands from `%s` (the recorded source, read-only).", c.HarnessDir)
 		line("")
 	}
 	line("Whole chunk, as recorded:")

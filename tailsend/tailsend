@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+# tailsend: send files and folders between tailnet hosts.
+#
+# Uses rsync over SSH when SSH works, otherwise Taildrop (tailscale file cp).
+# Host aliases live in hosts.conf next to this script.
+# Written for Bash 3.2 (macOS) and Bash 5 (Linux).
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+HOSTS_FILE=${TAILSEND_HOSTS:-$SCRIPT_DIR/hosts.conf}
+DEFAULT_DEST=${TAILSEND_DEST:-Downloads}   # relative to the remote home
+SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=5)
+
+usage() {
+  cat <<EOF
+Usage:
+  tailsend hosts                         List aliases and whether each peer is online
+  tailsend check <host>                  Test ping, Taildrop and SSH/rsync to a host
+  tailsend send [opts] <host> <path>...  Send files or folders
+  tailsend get [--wait] [dir]            Collect Taildrop files (default dir: ~/Downloads)
+
+send options:
+  --to <dir>    Remote folder for rsync (default: ~/$DEFAULT_DEST). Ignored by Taildrop.
+  --rsync       Force rsync over SSH
+  --drop        Force Taildrop (folders are sent as .tar.gz)
+  -n            Dry run: print what would be done
+
+<host> is an alias from $HOSTS_FILE or any Tailscale machine name.
+EOF
+}
+
+die() { printf 'tailsend: %s\n' "$*" >&2; exit 1; }
+info() { printf '==> %s\n' "$*" >&2; }
+
+find_tailscale() {
+  if command -v tailscale >/dev/null 2>&1; then
+    command -v tailscale
+  elif [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then
+    echo /Applications/Tailscale.app/Contents/MacOS/Tailscale
+  else
+    die "tailscale CLI not found"
+  fi
+}
+TS=$(find_tailscale)
+
+# resolve <alias> -> sets TS_NAME and SSH_USER
+resolve() {
+  local want=$1 alias name user
+  TS_NAME=$want
+  SSH_USER=
+  if [ -f "$HOSTS_FILE" ]; then
+    while read -r alias name user _; do
+      case $alias in ''|'#'*) continue ;; esac
+      if [ "$alias" = "$want" ]; then
+        TS_NAME=$name
+        SSH_USER=${user:-}
+        [ "$SSH_USER" = - ] && SSH_USER=
+        break
+      fi
+    done <"$HOSTS_FILE"
+  fi
+  # Accept a full MagicDNS name such as vm-1.tail1234.ts.net
+  TS_NAME=${TS_NAME%%.*}
+}
+
+self_name() { "$TS" status 2>/dev/null | awk 'NR==1 {print $2}'; }
+
+ssh_target() {
+  if [ -n "$SSH_USER" ]; then echo "$SSH_USER@$TS_NAME"; else echo "$TS_NAME"; fi
+}
+
+ssh_ok() { ssh "${SSH_OPTS[@]}" "$(ssh_target)" 'command -v rsync >/dev/null' 2>/dev/null; }
+
+drop_ok() { "$TS" file cp --targets 2>/dev/null | awk '{print $2}' | grep -qx "$TS_NAME"; }
+
+guard_not_self() {
+  [ "$TS_NAME" != "$(self_name)" ] || die "$TS_NAME is this machine"
+}
+
+cmd_hosts() {
+  local status alias name user state
+  status=$("$TS" status 2>/dev/null) || die "tailscale is not running"
+  printf '%-14s %-26s %-6s %s\n' ALIAS TAILSCALE-NAME USER STATE
+  while read -r alias name user _; do
+    case $alias in ''|'#'*) continue ;; esac
+    state=$(printf '%s\n' "$status" | awk -v n="$name" '
+      $2 == n { if (NR == 1) print "this machine"; else if ($0 ~ /offline/) print "offline"; else print "online"; f = 1 }
+      END { if (!f) print "not in tailnet" }')
+    printf '%-14s %-26s %-6s %s\n' "$alias" "$name" "${user:--}" "$state"
+  done <"$HOSTS_FILE"
+}
+
+cmd_check() {
+  [ $# -eq 1 ] || die "usage: tailsend check <host>"
+  resolve "$1"
+  guard_not_self
+  local ok_ping=no ok_drop=no ok_ssh=no
+  info "checking $TS_NAME from $(self_name)"
+
+  if "$TS" ping -c 1 --until-direct=false --timeout 5s "$TS_NAME" >/dev/null 2>&1; then ok_ping=yes; fi
+  printf '  tailscale ping      %s\n' "$ok_ping"
+
+  if drop_ok; then ok_drop=yes; fi
+  printf '  taildrop target     %s\n' "$ok_drop"
+
+  if [ -n "$SSH_USER" ] && ssh_ok; then ok_ssh=yes; fi
+  printf '  ssh+rsync as %-6s %s\n' "${SSH_USER:--}" "$ok_ssh"
+
+  if [ $ok_ssh = yes ]; then
+    echo "  send will use: rsync to $(ssh_target):~/$DEFAULT_DEST"
+  elif [ $ok_drop = yes ]; then
+    echo "  send will use: Taildrop (Mac: lands in ~/Downloads; Linux: run 'tailsend get' there)"
+  else
+    echo "  send will fail: no working transport"
+    return 1
+  fi
+}
+
+send_rsync() {
+  local dest=$1; shift
+  local target; target=$(ssh_target)
+  local cmd=(rsync -avz --partial "$@" "$target:$dest/")
+  info "rsync -> $target:$dest/"
+  if [ "$DRY_RUN" = 1 ]; then
+    echo "ssh ${SSH_OPTS[*]} $target mkdir -p '$dest'"
+    echo "${cmd[*]}"
+    return
+  fi
+  # shellcheck disable=SC2029  # $dest is meant to expand on the remote side
+  ssh "${SSH_OPTS[@]}" "$target" "mkdir -p '$dest'"
+  RSYNC_RSH="ssh ${SSH_OPTS[*]}" "${cmd[@]}"
+}
+
+send_drop() {
+  local tmp="" files=() p base
+  for p in "$@"; do
+    if [ -d "$p" ]; then
+      [ -n "$tmp" ] || tmp=$(mktemp -d)
+      base=$(basename "$(cd "$p" && pwd -P)")
+      info "packing folder $p -> $base.tar.gz"
+      if [ "$DRY_RUN" != 1 ]; then
+        COPYFILE_DISABLE=1 tar --no-xattrs -czf "$tmp/$base.tar.gz" -C "$(dirname "$p")" "$(basename "$p")"
+      fi
+      files+=("$tmp/$base.tar.gz")
+    else
+      files+=("$p")
+    fi
+  done
+  info "taildrop -> $TS_NAME (${#files[@]} file(s))"
+  local f rc=0
+  for f in "${files[@]}"; do
+    if [ "$DRY_RUN" = 1 ]; then
+      echo "$TS file cp --name $(basename "$f") - $TS_NAME: < $f"
+    else
+      drop_one "$f" || { rc=1; break; }
+    fi
+  done
+  [ -z "$tmp" ] || rm -rf "$tmp"
+  [ $rc = 0 ] || return 1
+  info "done. On $TS_NAME: macOS drops into ~/Downloads; Linux needs 'tailsend get'"
+}
+
+# Send one file through stdin. The macOS GUI build of the CLI is sandboxed
+# and cannot open paths itself, so stdin works on every platform.
+drop_one() {
+  local f=$1 out name
+  name=$(basename "$f")
+  echo "  $name"
+  if out=$("$TS" file cp --name "$name" - "$TS_NAME:" <"$f" 2>&1); then
+    return 0
+  fi
+  case $out in
+    *"Access denied"*)
+      # Linux: only root or the Tailscale operator may use Taildrop.
+      info "Taildrop needs root here; using sudo (one-time fix: sudo tailscale set --operator=\$USER)"
+      sudo "$TS" file cp --name "$name" - "$TS_NAME:" <"$f" ;;
+    *) printf '%s\n' "$out" >&2; return 1 ;;
+  esac
+}
+
+cmd_send() {
+  local mode=auto dest=$DEFAULT_DEST host="" paths=()
+  DRY_RUN=0
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --to) [ $# -ge 2 ] || die "--to needs a folder"; dest=$2; shift 2 ;;
+      --rsync) mode=rsync; shift ;;
+      --drop) mode=drop; shift ;;
+      -n|--dry-run) DRY_RUN=1; shift ;;
+      -h|--help) usage; exit 0 ;;
+      --) shift; paths+=("$@"); break ;;
+      -*) die "unknown option $1" ;;
+      *) if [ -z "$host" ]; then host=$1; else paths+=("$1"); fi; shift ;;
+    esac
+  done
+  [ -n "$host" ] || die "missing host"
+  [ ${#paths[@]} -gt 0 ] || die "nothing to send"
+  local p
+  for p in "${paths[@]}"; do
+    [ -e "$p" ] || die "no such file: $p"
+    # Trailing slash on a folder would make rsync copy its contents only
+    case $p in */) [ "$p" = / ] || die "drop the trailing slash: $p" ;; esac
+  done
+
+  resolve "$host"
+  guard_not_self
+
+  if [ $mode = auto ]; then
+    if [ -n "$SSH_USER" ] && ssh_ok; then mode=rsync; else mode=drop; fi
+  fi
+  case $mode in
+    rsync)
+      [ -n "$SSH_USER" ] || die "no ssh user for $host in $HOSTS_FILE"
+      send_rsync "$dest" "${paths[@]}" ;;
+    drop)
+      [ "$dest" = "$DEFAULT_DEST" ] || info "note: --to is ignored by Taildrop"
+      drop_ok || die "$TS_NAME is not a Taildrop target (see 'tailscale file cp --targets')"
+      send_drop "${paths[@]}" ;;
+  esac
+}
+
+cmd_get() {
+  local wait=false dir="$HOME/Downloads"
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --wait) wait=true; shift ;;
+      -*) die "unknown option $1" ;;
+      *) dir=$1; shift ;;
+    esac
+  done
+  mkdir -p "$dir"
+  if [ "$(uname -s)" = Darwin ]; then
+    info "macOS saves Taildrop files to ~/Downloads automatically"
+    return 0
+  fi
+  local out
+  if out=$("$TS" file get --wait=$wait --conflict=rename --verbose "$dir" 2>&1); then
+    printf '%s\n' "$out"
+    return 0
+  fi
+  case $out in
+    *"Access denied"*) ;;
+    *) printf '%s\n' "$out" >&2; return 1 ;;
+  esac
+  # Not a Tailscale operator: fetch as root into a staging folder, then hand
+  # the files to this user. 'sudo tailscale set --operator=$USER' removes the
+  # need for sudo next time.
+  info "file inbox needs root; using sudo (tip: sudo tailscale set --operator=\$USER)"
+  local stage; stage=$(mktemp -d)
+  sudo "$TS" file get --wait=$wait --conflict=rename --verbose "$stage"
+  sudo chown -R "$(id -u):$(id -g)" "$stage"
+  local f name stem ext target n
+  for f in "$stage"/* "$stage"/.[!.]*; do
+    [ -e "$f" ] || continue
+    name=$(basename "$f")
+    case $name in ?*.*) stem=${name%.*} ext=.${name##*.} ;; *) stem=$name ext= ;; esac
+    target="$dir/$name" n=1
+    while [ -e "$target" ]; do target="$dir/$stem ($n)$ext"; n=$((n + 1)); done
+    mv "$f" "$target"
+    echo "saved $target"
+  done
+  rmdir "$stage"
+}
+
+[ $# -gt 0 ] || { usage; exit 2; }
+sub=$1; shift
+case $sub in
+  hosts) cmd_hosts ;;
+  check) cmd_check "$@" ;;
+  send) cmd_send "$@" ;;
+  get) cmd_get "$@" ;;
+  -h|--help|help) usage ;;
+  *) usage; exit 2 ;;
+esac

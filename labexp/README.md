@@ -97,6 +97,26 @@ To inspect resource profiles and failure counts, run the saved SQLite query.
 labexp query --json -- "$(cat agent_work/queries/sqlite-profiles-and-failures.sql)"
 ```
 
+## Rotation (explicit cycles)
+
+An experiment with `rotation: {enabled: true}` is a member of the daemon's cycle
+(field reference: `INTERFACE.md` §3.2). A cycle gives every member `weight` turns in
+(repo, experiment) order; when every member has had its turns (or was skipped, or is
+quarantined) the cycle number increments and the loop continues forever. A turn is the next
+seed chunk, one time box, or one run. `perCommit` / `minIntervalSec` skip a seedless item
+whose commit is unchanged. A slow member delays only the cycle boundary. A member that fails
+simply completes its turn; B5 quarantine removes it from the cycle.
+
+```sh
+labexp daemon --rotation-order round-robin            # default
+labexp daemon --rotation-order shuffle --rotation-seed 42   # permutation per cycle from H(seed, cycle)
+labexp query --json -- "SELECT ts, event_type, payload_json FROM events WHERE event_type LIKE 'rotation.%'"
+```
+
+`queue_items` and `runs` carry `cycle` and `cycle_position`; the state is in `rotation_state`
+and survives a restart. `labexp_rotation_cycle` is the OTel gauge. Items with
+`continuous.enabled` keep the old per-item refill; setting both is rejected.
+
 ## Quarantine and probation
 
 An item that keeps failing leaves the rotation without being disabled. The

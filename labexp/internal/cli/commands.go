@@ -68,6 +68,8 @@ func (c *command) prepare(name string, args []string) (action, error) {
 	case "daemon":
 		c.flags.StringVar(&c.httpAddr, "http-addr", setting("LABEXP_HTTP_ADDR", ""), "optional numeric loopback address")
 		c.flags.BoolVar(&c.cgroups, "systemd-cgroups", false, "run local workloads in systemd user scopes")
+		c.flags.StringVar(&c.rotationOrder, "rotation-order", domain.RotationOrderRoundRobin, "cycle order for rotation items: round-robin or shuffle")
+		c.flags.Int64Var(&c.rotationSeed, "rotation-seed", 0, "seed for --rotation-order shuffle (0 draws and records a random seed)")
 		return c.daemon, c.parseBudget(args)
 	case "gc":
 		opts := engine.GCOpts{}

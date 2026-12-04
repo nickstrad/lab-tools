@@ -246,20 +246,21 @@ func (s *Store) UpdateCampaignStatus(ctx context.Context, id int64, status domai
 
 const queueCols = `id, campaign_id, experiment_id, priority, seed_base, seed_count, duration_sec,
 	params_json, est_cpu_millis, est_mem_mb, est_duration_sec, status,
-	lease_holder, lease_expires_at, not_before, created_at, updated_at`
+	lease_holder, lease_expires_at, not_before, created_at, updated_at, cycle, cycle_position`
 
 func scanQueueItem(sc interface{ Scan(...any) error }) (domain.QueueItem, error) {
 	var q domain.QueueItem
-	var campaignID, seedBase, seedCount, durSec sql.NullInt64
+	var campaignID, seedBase, seedCount, durSec, cycle, cyclePos sql.NullInt64
 	var params, status, created, updated string
 	var leaseHolder, leaseExp, notBefore sql.NullString
 	if err := sc.Scan(
 		&q.ID, &campaignID, &q.ExperimentID, &q.Priority, &seedBase, &seedCount, &durSec,
 		&params, &q.EstCPUMillis, &q.EstMemMB, &q.EstDurationSec, &status,
-		&leaseHolder, &leaseExp, &notBefore, &created, &updated,
+		&leaseHolder, &leaseExp, &notBefore, &created, &updated, &cycle, &cyclePos,
 	); err != nil {
 		return q, err
 	}
+	q.Cycle, q.CyclePosition = cycle.Int64, int(cyclePos.Int64)
 	var err error
 	q.CampaignID = scanOptionalInt64(campaignID)
 	q.SeedBase = scanOptionalInt64(seedBase)
@@ -333,12 +334,14 @@ func (w *QueueWriter) EnqueueItem(ctx context.Context, item domain.QueueItem) (d
 		INSERT INTO queue_items(
 			campaign_id, experiment_id, priority, seed_base, seed_count, duration_sec,
 			params_json, est_cpu_millis, est_mem_mb, est_duration_sec, status,
-			lease_holder, lease_expires_at, not_before, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', NULL, NULL, ?, ?, ?)`,
+			lease_holder, lease_expires_at, not_before, created_at, updated_at,
+			cycle, cycle_position
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', NULL, NULL, ?, ?, ?, ?, ?)`,
 		nullInt64(item.CampaignID), item.ExperimentID, item.Priority,
 		nullInt64(item.SeedBase), nullInt64(item.SeedCount), nullInt(item.DurationSec),
 		normalizeJSONObject(item.ParamsJSON), item.EstCPUMillis, item.EstMemMB, item.EstDurationSec,
 		nullTime(item.NotBefore), ts, ts,
+		nullPositive(item.Cycle), nullPositive(int64(item.CyclePosition)),
 	)
 	if isForeignKeyErr(err) {
 		return domain.QueueItem{}, ErrNotFound

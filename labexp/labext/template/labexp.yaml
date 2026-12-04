@@ -35,6 +35,15 @@ experiments:
     interface:                                # §1/§9: the contract this item meets
       version: 1
       capabilities: [run]
+    # rotation (§3.2, plan B3): opt this item into the daemon's cycle. Each cycle gives it
+    # `weight` turns (1..10, default 1). For seedMode none (and duration) the turn runs only
+    # when the item's commit changed since its last run (perCommit) or when minIntervalSec
+    # has elapsed since it. Both are rejected on seeded items. Not combinable with `continuous`.
+    # rotation:
+    #   enabled: true
+    #   weight: 1
+    #   perCommit: true
+    #   minIntervalSec: 0
 
   # ---------------------------------------------------------------------------------
   # L2 "regression-grade" seeded DST item (§2), shaped like object-store E1 /

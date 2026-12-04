@@ -87,6 +87,10 @@ type Config struct {
 	ProfileWindow           int
 	InstanceID              string
 	AgingWeightPerMin       float64
+	// RotationOrder is "round-robin" (default) or "shuffle"; RotationSeed seeds
+	// the shuffle (0 draws and records a random one).
+	RotationOrder string
+	RotationSeed  int64
 }
 
 func (c Config) withDefaults() (Config, error) {
@@ -178,6 +182,12 @@ func (c Config) withDefaults() (Config, error) {
 		c.AgingWeightPerMin = DefaultAgingWeightPerMin
 	}
 
+	order, err := domain.ParseRotationOrder(c.RotationOrder)
+	if err != nil {
+		return Config{}, fmt.Errorf("%w: %v", ErrInvalidConfig, err)
+	}
+	c.RotationOrder = order
+
 	return c, nil
 }
 
@@ -209,6 +219,7 @@ type StatusSnapshot struct {
 	QueueRunning      int                        `json:"queue_running"`
 	PausedExperiments int                        `json:"paused_experiments"` // items in the quarantined state
 	QuarantineGauges  []telemetry.ItemQuarantine `json:"-"`
+	RotationCycle     int64                      `json:"rotation_cycle"` // 0 until the cycle scheduler has run
 	HostDecision      hostguard.Decision         `json:"host_decision"`
 	Accepted          int64                      `json:"accepted"`
 	Processed         int64                      `json:"processed"`
@@ -234,6 +245,7 @@ func (s StatusSnapshot) ToTelemetrySnapshot() telemetry.SchedulerSnapshot {
 		Running:        max(0, running),
 		PausedFailures: max(0, s.PausedExperiments),
 		Quarantine:     slices.Clone(s.QuarantineGauges),
+		RotationCycle:  max(0, s.RotationCycle),
 		CPUBudgetRatio: cpuRatio,
 		MemBudgetRatio: memRatio,
 		Accepted:       max(0, s.Accepted),
@@ -317,6 +329,7 @@ type Engine struct {
 	failed    atomic.Int64
 
 	daemonRunning atomic.Bool
+	rotationCycle atomic.Int64 // current rotation cycle, 0 until the scheduler has run
 }
 
 // New constructs a validated Engine with injected dependencies and safe defaults.
@@ -449,6 +462,7 @@ func (e *Engine) Snapshot() StatusSnapshot {
 		QueueRunning:      running,
 		PausedExperiments: paused,
 		QuarantineGauges:  gauges,
+		RotationCycle:     e.rotationCycle.Load(),
 		HostDecision:      hostDec,
 		Accepted:          e.accepted.Load(),
 		Processed:         e.processed.Load(),
@@ -946,6 +960,8 @@ type runExecParams struct {
 	stopOnFirstFailure bool
 	logStream          io.Writer
 	pin                *artifactPin // replay: run this artifact commit, not the current one
+	cycle              int64
+	cyclePosition      int
 }
 
 func (e *Engine) executeRun(ctx context.Context, p runExecParams) (domain.Run, domain.RunResource, error) {
@@ -1001,6 +1017,8 @@ func (e *Engine) executeRun(ctx context.Context, p runExecParams) (domain.Run, d
 		StopOnFirstFailure: p.stopOnFirstFailure,
 		LogStream:          p.logStream,
 		Identity:           tn.identity,
+		Cycle:              p.cycle,
+		CyclePosition:      p.cyclePosition,
 	}
 
 	var res runner.Result
@@ -1115,17 +1133,19 @@ func (e *Engine) executeRun(ctx context.Context, p runExecParams) (domain.Run, d
 func (e *Engine) createRunWithArtifactDir(ctx context.Context, p runExecParams, tn turn, startedAt time.Time) (domain.Run, error) {
 	baseDir := filepath.Join(e.cfg.ArtifactRoot, p.repo.Slug.String(), p.exp.Slug.String())
 	run := domain.Run{
-		QueueItemID:  p.queueItemID,
-		CampaignID:   p.campaignID,
-		ExperimentID: p.exp.ID,
-		Attempt:      p.attempt,
-		Backend:      p.backend,
-		Argv:         p.exp.Spec.Command.Argv,
-		SeedBase:     p.seedBase,
-		SeedCount:    p.seedCount,
-		Status:       domain.RunRunning,
-		ArtifactDir:  baseDir,
-		StartedAt:    startedAt,
+		QueueItemID:   p.queueItemID,
+		CampaignID:    p.campaignID,
+		ExperimentID:  p.exp.ID,
+		Attempt:       p.attempt,
+		Backend:       p.backend,
+		Argv:          p.exp.Spec.Command.Argv,
+		SeedBase:      p.seedBase,
+		SeedCount:     p.seedCount,
+		Status:        domain.RunRunning,
+		ArtifactDir:   baseDir,
+		StartedAt:     startedAt,
+		Cycle:         p.cycle,
+		CyclePosition: p.cyclePosition,
 	}
 	tn.applyTo(&run)
 	// B4: the run row carries the assertions state the runner will apply.

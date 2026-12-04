@@ -277,17 +277,19 @@ func (e *Engine) runQueuedWorker(
 
 	qid := item.ID
 	_, _, runErr := e.executeRun(runCtx, runExecParams{
-		slotKey:     item.ID,
-		leaseHolder: item.LeaseHolder,
-		repo:        repo,
-		exp:         exp,
-		backend:     exp.Backend,
-		queueItemID: &qid,
-		campaignID:  item.CampaignID,
-		attempt:     1,
-		seedBase:    item.SeedBase,
-		seedCount:   item.SeedCount,
-		duration:    duration,
+		slotKey:       item.ID,
+		leaseHolder:   item.LeaseHolder,
+		repo:          repo,
+		exp:           exp,
+		backend:       exp.Backend,
+		queueItemID:   &qid,
+		campaignID:    item.CampaignID,
+		attempt:       1,
+		seedBase:      item.SeedBase,
+		seedCount:     item.SeedCount,
+		duration:      duration,
+		cycle:         item.Cycle,
+		cyclePosition: item.CyclePosition,
 	})
 	lostLease := stopRenewal()
 	finalizeCtx, cancelFinalize := context.WithTimeout(context.Background(), finalizeGraceTimeout)

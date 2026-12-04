@@ -156,6 +156,8 @@ func (r *Runner) Execute(ctx context.Context, req runner.Request) (runner.Result
 	manifest := runner.ArtifactManifest{
 		SchemaVersion: runner.EvidenceSchemaVersion,
 		RunID:         req.RunID,
+		Cycle:         req.Cycle,
+		CyclePosition: req.CyclePosition,
 		RepoSlug:      req.Repo.Slug.String(),
 		Experiment:    req.Experiment.Slug.String(),
 		Kind:          req.Experiment.Kind,
@@ -276,7 +278,7 @@ func writeResult(req runner.Request, start time.Time, state runState, truncated 
 	}
 	finalAssert := domain.AssertionsStateFor(req.Experiment.Spec, domain.BackendK8sScenario)
 	resultErr := runner.WriteAtomicJSON(filepath.Join(req.ArtifactDir, "result.json"), runner.ArtifactResult{
-		SchemaVersion: runner.EvidenceSchemaVersion, RunID: req.RunID, Status: status,
+		SchemaVersion: runner.EvidenceSchemaVersion, RunID: req.RunID, Cycle: req.Cycle, CyclePosition: req.CyclePosition, Status: status,
 		SeedsPassed: parsed.SeedsPassed, SeedsFailed: parsed.SeedsFailed,
 		FailureFingerprint: parsed.FailureFingerprint, Resources: resource,
 		StartedAt: start.UTC().Format(time.RFC3339Nano), FinishedAt: finish.UTC().Format(time.RFC3339Nano),

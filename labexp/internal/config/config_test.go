@@ -595,3 +595,55 @@ func TestRenderArgvAndEnv(t *testing.T) {
 		t.Fatalf("expected ErrInvalidTemplate for template in env key, got %v", err)
 	}
 }
+
+const rotationManifestYAML = `
+apiVersion: labexp/v1
+repo: {slug: toy, localPath: /tmp/toy}
+experiments:
+  - slug: seedless
+    kind: script
+    backend: local
+    seedMode: none
+    command: {argv: ["true"], parser: exit-code}
+    resources: {estCpuMillis: 100, estMemoryMb: 64, maxMemoryMb: 128, timeoutSec: 60}
+    rotation: {enabled: true, weight: 2, perCommit: true, minIntervalSec: 30}
+`
+
+func TestRotationManifestParsesAndRejectsInvalid(t *testing.T) {
+	m, err := config.Parse([]byte(rotationManifestYAML), "yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, exps, err := m.ToDomain()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := exps[0].Spec.Rotation
+	if r == nil || !r.Enabled || r.Weight != 2 || !r.PerCommit || r.MinIntervalSec != 30 {
+		t.Fatalf("rotation = %+v", r)
+	}
+	for name, mutate := range map[string]func(string) string{
+		"perCommit on seeded": func(s string) string { return strings.Replace(s, "seedMode: none", "seedMode: range", 1) },
+		"both enabled":        func(s string) string { return s + "    continuous: {enabled: true}\n" },
+		"weight 11":           func(s string) string { return strings.Replace(s, "weight: 2", "weight: 11", 1) },
+		"unknown field":       func(s string) string { return strings.Replace(s, "weight: 2", "weigth: 2", 1) },
+	} {
+		bad, err := config.Parse([]byte(mutate(rotationManifestYAML)), "yaml")
+		if err == nil {
+			_, _, err = bad.ToDomain()
+		}
+		if err == nil {
+			t.Errorf("%s: want error", name)
+		}
+	}
+	// A manifest without rotation leaves the spec unchanged (nil block).
+	plain := strings.Replace(rotationManifestYAML, "    rotation: {enabled: true, weight: 2, perCommit: true, minIntervalSec: 30}\n", "", 1)
+	pm, err := config.Parse([]byte(plain), "yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, pe, err := pm.ToDomain()
+	if err != nil || pe[0].Spec.Rotation != nil {
+		t.Fatalf("plain spec rotation = %v err=%v", pe[0].Spec.Rotation, err)
+	}
+}

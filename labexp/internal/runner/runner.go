@@ -41,6 +41,10 @@ type Request struct {
 	// behind this run (plan B7, B13). Runners record it; they do not probe it.
 	// When Identity.ArtifactCommit is set, Repo.LocalPath is the bundle dir.
 	Identity RunIdentity
+	// Cycle and CyclePosition identify the rotation turn (0 when the run is
+	// not a rotation turn); they are recorded in manifest.json and result.json.
+	Cycle         int64
+	CyclePosition int
 }
 
 // Validate checks that req is well-formed and matches expectedBackend (when

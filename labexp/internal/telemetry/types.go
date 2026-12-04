@@ -194,7 +194,10 @@ type SchedulerSnapshot struct {
 	PausedFailures int
 	// Quarantine lists one 0/1 sample per registered item for
 	// labexp_item_quarantined{repo,experiment}.
-	Quarantine     []ItemQuarantine
+	Quarantine []ItemQuarantine
+	// RotationCycle is the current rotation cycle number for the
+	// labexp_rotation_cycle gauge (no labels); 0 means not yet started and is not emitted.
+	RotationCycle  int64
 	CPUBudgetRatio float64
 	MemBudgetRatio float64
 	Accepted       int64
@@ -216,6 +219,9 @@ type ItemQuarantine struct {
 func (s SchedulerSnapshot) Validate() error {
 	if s.Queued < 0 || s.Running < 0 || s.PausedFailures < 0 {
 		return fmt.Errorf("%w: queue depth counts must be >= 0", ErrInvalidRecord)
+	}
+	if s.RotationCycle < 0 {
+		return fmt.Errorf("%w: rotation_cycle must be >= 0", ErrInvalidRecord)
 	}
 	for _, q := range s.Quarantine {
 		if err := validateAttrValue(AttrRepo, q.Repo); err != nil {

@@ -22,11 +22,11 @@ const runCols = `id, queue_item_id, campaign_id, experiment_id, attempt, backend
 	seeds_passed, seeds_failed, seeds_skipped, status, exit_code, signal,
 	failure_fingerprint, replay_cmd, artifact_dir, started_at, finished_at, duration_ms, failure_class,
 	artifact_name, artifact_commit, artifact_digest, git_dirty, git_status_digest, labexp_version,
-	assertions_mode, assertions_on`
+	assertions_mode, assertions_on, cycle, cycle_position`
 
 func scanRun(sc interface{ Scan(...any) error }) (domain.Run, error) {
 	var r domain.Run
-	var queueID, campaignID, seedBase, seedCount, exitCode, durMS sql.NullInt64
+	var queueID, campaignID, seedBase, seedCount, exitCode, durMS, cycle, cyclePos sql.NullInt64
 	var gitDirty int
 	var backend, argvJSON, status, started, class, assertMode string
 	var assertOn sql.NullInt64
@@ -38,9 +38,11 @@ func scanRun(sc interface{ Scan(...any) error }) (domain.Run, error) {
 		&r.FailureFingerprint, &r.ReplayCmd, &r.ArtifactDir, &started, &finished, &durMS, &class,
 		&r.ArtifactName, &r.ArtifactCommit, &r.ArtifactDigest, &gitDirty, &r.GitStatusDigest, &r.LabexpVersion,
 		&assertMode, &assertOn,
+		&cycle, &cyclePos,
 	); err != nil {
 		return r, err
 	}
+	r.Cycle, r.CyclePosition = cycle.Int64, int(cyclePos.Int64)
 	var err error
 	if r.FailureClass, err = domain.ParseFailureClass(class); err != nil {
 		return r, corrupt("run", err)
@@ -240,14 +242,15 @@ func (s *Store) createRun(ctx context.Context, run domain.Run, inputs *ReplayInp
 				git_commit, image_digest, toolchain, argv_json, seed_base, seed_count,
 				seeds_passed, seeds_failed, seeds_skipped, status, exit_code, signal,
 				failure_fingerprint, replay_cmd, artifact_dir, started_at, finished_at, duration_ms,
-				assertions_mode, assertions_on
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				assertions_mode, assertions_on, cycle, cycle_position
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			nullInt64(run.QueueItemID), nullInt64(run.CampaignID), run.ExperimentID, run.Attempt, string(run.Backend),
 			run.GitCommit, run.ImageDigest, run.Toolchain, string(argvBytes), nullInt64(run.SeedBase), nullInt64(run.SeedCount),
 			run.SeedsPassed, run.SeedsFailed, run.SeedsSkipped, string(run.Status), nullInt(run.ExitCode), nullString(run.Signal),
 			run.FailureFingerprint, run.ReplayCmd, run.ArtifactDir,
 			domain.FormatTime(run.StartedAt), nullTime(run.FinishedAt), nullInt64(run.DurationMS),
 			string(run.AssertionsMode), nullBool(run.AssertionsOn),
+			nullPositive(run.Cycle), nullPositive(int64(run.CyclePosition)),
 		)
 		if isForeignKeyErr(err) {
 			return ErrNotFound

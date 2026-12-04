@@ -39,6 +39,8 @@ type RunIdentity struct {
 type ArtifactManifest struct {
 	SchemaVersion string                `json:"schema_version"`
 	RunID         int64                 `json:"run_id"`
+	Cycle         int64                 `json:"cycle,omitempty"`
+	CyclePosition int                   `json:"cycle_position,omitempty"`
 	RepoSlug      string                `json:"repo_slug"`
 	Experiment    string                `json:"experiment"`
 	Kind          domain.ExperimentKind `json:"kind"`
@@ -66,6 +68,8 @@ type ArtifactManifest struct {
 type ArtifactResult struct {
 	SchemaVersion      string              `json:"schema_version"`
 	RunID              int64               `json:"run_id"`
+	Cycle              int64               `json:"cycle,omitempty"`
+	CyclePosition      int                 `json:"cycle_position,omitempty"`
 	Status             domain.RunStatus    `json:"status"`
 	ExitCode           *int                `json:"exit_code,omitempty"`
 	Signal             string              `json:"signal,omitempty"`

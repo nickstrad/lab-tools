@@ -69,6 +69,7 @@ type ExperimentInput struct {
 	Command           *CommandInput   `yaml:"command,omitempty" json:"command,omitempty"`
 	Resources         ResourceInput   `yaml:"resources" json:"resources"`
 	Continuous        ContinuousInput `yaml:"continuous,omitempty" json:"continuous,omitempty"`
+	Rotation          *RotationInput  `yaml:"rotation,omitempty" json:"rotation,omitempty"`
 	Scenario          *ScenarioInput  `yaml:"scenario,omitempty" json:"scenario,omitempty"`
 	Interface         *InterfaceInput `yaml:"interface,omitempty" json:"interface,omitempty"`
 }
@@ -98,6 +99,14 @@ type ContinuousInput struct {
 	Enabled     bool  `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 	Priority    int   `yaml:"priority,omitempty" json:"priority,omitempty"`
 	TargetSeeds int64 `yaml:"targetSeeds,omitempty" json:"targetSeeds,omitempty"`
+}
+
+// RotationInput opts an item into the daemon's cycle scheduler.
+type RotationInput struct {
+	Enabled        bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	Weight         int  `yaml:"weight,omitempty" json:"weight,omitempty"`
+	PerCommit      bool `yaml:"perCommit,omitempty" json:"perCommit,omitempty"`
+	MinIntervalSec int  `yaml:"minIntervalSec,omitempty" json:"minIntervalSec,omitempty"`
 }
 
 // ScenarioSetupInput configures SUT deployment for a k8s-scenario experiment.
@@ -578,6 +587,9 @@ func convertExperiment(in ExperimentInput, repoID int64, repoSlug domain.Slug) (
 		},
 		Scenario:  scen,
 		Interface: convertInterface(in.Interface),
+	}
+	if r := in.Rotation; r != nil {
+		spec.Rotation = &domain.RotationSpec{Enabled: r.Enabled, Weight: r.Weight, PerCommit: r.PerCommit, MinIntervalSec: r.MinIntervalSec}
 	}
 
 	if err := spec.Validate(kind, backend, seedMode); err != nil {

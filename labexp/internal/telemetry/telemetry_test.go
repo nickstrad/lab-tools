@@ -1289,3 +1289,29 @@ func TestOTELEmitterItemQuarantinedGauge(t *testing.T) {
 		t.Fatal("invalid label value must be rejected")
 	}
 }
+
+func TestOTELEmitterRotationCycleGauge(t *testing.T) {
+	ctx := context.Background()
+	reader := sdkmetric.NewManualReader(sdkmetric.WithTemporalitySelector(cumulativeTemporality))
+	em, err := newOTELEmitterWithManualReader(reader, "labexp-test", time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := em.RecordScheduler(ctx, SchedulerSnapshot{RotationCycle: 7}); err != nil {
+		t.Fatal(err)
+	}
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(ctx, &rm); err != nil {
+		t.Fatal(err)
+	}
+	g, ok := indexMetrics(rm)[MetricRotationCycle].Data.(metricdata.Gauge[int64])
+	if !ok || len(g.DataPoints) != 1 || g.DataPoints[0].Value != 7 {
+		t.Fatalf("rotation gauge = %+v ok=%v", g, ok)
+	}
+	if n := len(attrMap(g.DataPoints[0].Attributes)); n != 0 {
+		t.Fatalf("rotation gauge must have no labels, got %d", n)
+	}
+	if err := (SchedulerSnapshot{RotationCycle: -1}).Validate(); err == nil {
+		t.Fatal("negative cycle must be rejected")
+	}
+}

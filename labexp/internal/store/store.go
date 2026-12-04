@@ -377,6 +377,14 @@ func nullInt64(v *int64) any {
 	return *v
 }
 
+// nullPositive stores 0 (and below) as NULL.
+func nullPositive(v int64) any {
+	if v <= 0 {
+		return nil
+	}
+	return v
+}
+
 func nullInt(v *int) any {
 	if v == nil {
 		return nil

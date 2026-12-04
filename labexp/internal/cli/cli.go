@@ -30,17 +30,19 @@ const usage = "usage: labexp <init|repo|exp|registry|lint|run|campaign|queue|run
 
 type action func(context.Context, *engine.Engine) (any, error)
 type command struct {
-	flags     *flag.FlagSet
-	positions []string
-	json      bool
-	db        string
-	artifacts string
-	otlp      string
-	csvDir    string
-	httpAddr  string
-	cgroups   bool
-	budget    domain.Budget
-	stderr    io.Writer
+	flags         *flag.FlagSet
+	positions     []string
+	json          bool
+	db            string
+	artifacts     string
+	otlp          string
+	csvDir        string
+	httpAddr      string
+	cgroups       bool
+	rotationOrder string
+	rotationSeed  int64
+	budget        domain.Budget
+	stderr        io.Writer
 	// direct, when set by prepare, replaces the engine action: the command
 	// needs no store (labexp lint). It returns the output and the exit code.
 	direct func() (any, int)
@@ -309,7 +311,7 @@ func (c *command) execute(ctx context.Context, name string, do action) (result a
 		}
 		runners[domain.BackendK8sScenario] = scenario.New(scenario.Options{Backend: backend})
 	}
-	e, err := engine.New(engine.Config{ArtifactRoot: root, Budget: c.budget}, st, runners, emitter, guard, logger)
+	e, err := engine.New(engine.Config{ArtifactRoot: root, Budget: c.budget, RotationOrder: c.rotationOrder, RotationSeed: c.rotationSeed}, st, runners, emitter, guard, logger)
 	if err != nil {
 		return nil, err
 	}

@@ -194,6 +194,8 @@ func (r *Runner) Execute(ctx context.Context, req runner.Request) (runner.Result
 	manifest := runner.ArtifactManifest{
 		SchemaVersion: runner.EvidenceSchemaVersion,
 		RunID:         req.RunID,
+		Cycle:         req.Cycle,
+		CyclePosition: req.CyclePosition,
 		RepoSlug:      req.Repo.Slug.String(),
 		Experiment:    req.Experiment.Slug.String(),
 		Kind:          req.Experiment.Kind,
@@ -300,6 +302,8 @@ func (r *Runner) Execute(ctx context.Context, req runner.Request) (runner.Result
 	artResult := runner.ArtifactResult{
 		SchemaVersion:      runner.EvidenceSchemaVersion,
 		RunID:              req.RunID,
+		Cycle:              req.Cycle,
+		CyclePosition:      req.CyclePosition,
 		Status:             res.Status,
 		ExitCode:           cloneIntPtr(res.ExitCode),
 		Signal:             res.Signal,

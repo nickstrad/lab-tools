@@ -171,6 +171,51 @@ func (c ContinuousSpec) Validate() error {
 	return nil
 }
 
+// Rotation weight bounds (plan section 4).
+const (
+	DefaultRotationWeight = 1
+	MaxRotationWeight     = 10
+)
+
+// RotationSpec opts an item into the daemon's explicit cycle scheduler. An item
+// with Enabled set is driven by the cycle, not by ContinuousSpec's refill.
+type RotationSpec struct {
+	Enabled        bool `json:"enabled,omitempty"`
+	Weight         int  `json:"weight,omitempty"` // turns per cycle; 0 means DefaultRotationWeight
+	PerCommit      bool `json:"per_commit,omitempty"`
+	MinIntervalSec int  `json:"min_interval_sec,omitempty"`
+}
+
+// Active reports whether r is non-nil and enabled; it is safe on a nil receiver.
+func (r *RotationSpec) Active() bool { return r != nil && r.Enabled }
+
+// EffectiveWeight resolves an omitted weight to the default.
+func (r RotationSpec) EffectiveWeight() int {
+	if r.Weight <= 0 {
+		return DefaultRotationWeight
+	}
+	return r.Weight
+}
+
+// Validate checks rotation settings against the item's seed mode and its
+// continuous block. perCommit and minIntervalSec pace seedless and
+// time-boxed turns only; a seeded item always takes the next chunk.
+func (r RotationSpec) Validate(seedMode SeedMode, c ContinuousSpec) error {
+	if r.Weight < 0 || r.Weight > MaxRotationWeight {
+		return invalid("rotation.weight %d outside [1, %d] (0 selects the default %d)", r.Weight, MaxRotationWeight, DefaultRotationWeight)
+	}
+	if r.MinIntervalSec < 0 {
+		return invalid("rotation.min_interval_sec must be >= 0, got %d", r.MinIntervalSec)
+	}
+	if seedMode.UsesSeeds() && (r.PerCommit || r.MinIntervalSec > 0) {
+		return invalid("rotation.perCommit and rotation.minIntervalSec are only valid for seedMode none or duration, not %q", seedMode)
+	}
+	if r.Enabled && c.Enabled {
+		return invalid("rotation.enabled and continuous.enabled are mutually exclusive: a rotation item is driven by the cycle")
+	}
+	return nil
+}
+
 // Scenario teardown policies.
 const (
 	TeardownAlways    = "always"
@@ -424,6 +469,7 @@ type ExperimentSpec struct {
 	Command           CommandSpec    `json:"command"`
 	Resources         ResourceSpec   `json:"resources"`
 	Continuous        ContinuousSpec `json:"continuous,omitempty"`
+	Rotation          *RotationSpec  `json:"rotation,omitempty"`
 	Scenario          *ScenarioSpec  `json:"scenario,omitempty"`
 	Interface         *InterfaceSpec `json:"interface,omitempty"`
 }
@@ -434,6 +480,10 @@ func (s ExperimentSpec) Clone() ExperimentSpec {
 	out.Command = s.Command.Clone()
 	out.Scenario = s.Scenario.Clone()
 	out.Interface = s.Interface.Clone()
+	if s.Rotation != nil {
+		r := *s.Rotation
+		out.Rotation = &r
+	}
 	return out
 }
 
@@ -502,6 +552,11 @@ func (s ExperimentSpec) Validate(kind ExperimentKind, backend Backend, seedMode 
 	}
 	if err := s.Continuous.Validate(); err != nil {
 		return err
+	}
+	if s.Rotation != nil {
+		if err := s.Rotation.Validate(seedMode, s.Continuous); err != nil {
+			return err
+		}
 	}
 	switch backend {
 	case BackendLocal, BackendK8s:

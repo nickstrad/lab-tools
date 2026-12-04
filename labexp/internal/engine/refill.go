@@ -100,82 +100,26 @@ func (e *Engine) RefillContinuous(ctx context.Context) (RefillReport, error) {
 			continue
 		}
 
-		// 3. Load rolling profile for chunk sizing & resource estimation.
-		prof, profErr := e.st.GetResourceProfile(ctx, t.exp.ID)
-		hasProf := profErr == nil
-		if profErr != nil && !errors.Is(profErr, store.ErrNotFound) {
-			return report, fmt.Errorf("refill profile for exp %d: %w", t.exp.ID, profErr)
-		}
-
+				// 3. Size the next turn from the rolling profile (shared with the
+		// rotation scheduler).
 		var campID *int64
 		if t.campaign != nil {
 			id := t.campaign.ID
 			campID = &id
 		}
-
-		var item domain.QueueItem
-		if t.exp.SeedMode.UsesSeeds() {
-			// Check whether target seed frontier has been reached.
-			// SeedCursor starts at 1, so covering target N seeds advances cursor to N+1.
-			if t.seedTarget > 0 && t.exp.SeedCursor > t.seedTarget {
-				if t.campaign != nil {
-					if err := e.st.UpdateCampaignStatus(ctx, t.campaign.ID, domain.CampaignCompleted); err != nil {
-						e.logger.Warn("failed to complete continuous campaign at seed target",
-							"campaign_id", t.campaign.ID, "err", err)
-					}
-				}
-				report.CompletedExpIDs = append(report.CompletedExpIDs, t.exp.ID)
-				continue
-			}
-
-			chunkSize := resolveChunkSize(t.exp, prof, hasProf, t.chunkSize)
-			count := int64(chunkSize)
-			if t.seedTarget > 0 {
-				rem := t.seedTarget - t.exp.SeedCursor + 1
-				if rem <= 0 {
-					report.CompletedExpIDs = append(report.CompletedExpIDs, t.exp.ID)
-					continue
-				}
-				if count > rem {
-					count = rem
+		item, built, err := e.buildTurnItem(ctx, t)
+		if err != nil {
+			return report, err
+		}
+		if built == turnExhausted {
+			if t.campaign != nil {
+				if err := e.st.UpdateCampaignStatus(ctx, t.campaign.ID, domain.CampaignCompleted); err != nil {
+					e.logger.Warn("failed to complete continuous campaign at seed target",
+						"campaign_id", t.campaign.ID, "err", err)
 				}
 			}
-
-			estCPU, estMem, estDur := estimateQueueResources(t.exp, prof, hasProf, nil)
-			base, cnt := t.exp.SeedCursor, count
-			item = domain.QueueItem{
-				CampaignID:     campID,
-				ExperimentID:   t.exp.ID,
-				Priority:       t.priority,
-				SeedBase:       &base,
-				SeedCount:      &cnt,
-				EstCPUMillis:   estCPU,
-				EstMemMB:       estMem,
-				EstDurationSec: estDur,
-				Status:         domain.QueueQueued,
-			}
-		} else {
-			var durSec *int
-			if t.exp.SeedMode == domain.SeedModeDuration {
-				if t.durationSec != nil && *t.durationSec > 0 {
-					d := *t.durationSec
-					durSec = &d
-				} else {
-					d := resolveDurationSec(t.exp, 0)
-					durSec = &d
-				}
-			}
-			estCPU, estMem, estDur := estimateQueueResources(t.exp, prof, hasProf, durSec)
-			item = domain.QueueItem{
-				CampaignID:     campID,
-				ExperimentID:   t.exp.ID,
-				Priority:       t.priority,
-				DurationSec:    durSec,
-				EstCPUMillis:   estCPU,
-				EstMemMB:       estMem,
-				EstDurationSec: estDur,
-				Status:         domain.QueueQueued,
-			}
+			report.CompletedExpIDs = append(report.CompletedExpIDs, t.exp.ID)
+			continue
 		}
 
 		var enqueued domain.QueueItem
@@ -203,10 +147,89 @@ func (e *Engine) RefillContinuous(ctx context.Context) (RefillReport, error) {
 		report.Enqueued = append(report.Enqueued, enqueued)
 	}
 
+	if err := e.rotationPass(ctx, &report); err != nil {
+		return report, err
+	}
+
 	if len(report.Enqueued) > 0 {
 		e.refreshCachedCounts(ctx)
 	}
 	return report, nil
+}
+
+type turnBuild int
+
+const (
+	turnReady turnBuild = iota
+	// turnExhausted means a seeded item has covered its seed target.
+	turnExhausted
+)
+
+// buildTurnItem sizes the next unit of work for t: for seeded items the next
+// chunk from the seed cursor (adaptive size), for duration items one time
+// box, for seedless items one run. It does not write anything.
+func (e *Engine) buildTurnItem(ctx context.Context, t continuousTarget) (domain.QueueItem, turnBuild, error) {
+	prof, profErr := e.st.GetResourceProfile(ctx, t.exp.ID)
+	hasProf := profErr == nil
+	if profErr != nil && !errors.Is(profErr, store.ErrNotFound) {
+		return domain.QueueItem{}, turnReady, fmt.Errorf("refill profile for exp %d: %w", t.exp.ID, profErr)
+	}
+	var campID *int64
+	if t.campaign != nil {
+		id := t.campaign.ID
+		campID = &id
+	}
+	if t.exp.SeedMode.UsesSeeds() {
+		// SeedCursor starts at 1, so covering target N seeds advances cursor to N+1.
+		if t.seedTarget > 0 && t.exp.SeedCursor > t.seedTarget {
+			return domain.QueueItem{}, turnExhausted, nil
+		}
+		chunkSize := resolveChunkSize(t.exp, prof, hasProf, t.chunkSize)
+		count := int64(chunkSize)
+		if t.seedTarget > 0 {
+			rem := t.seedTarget - t.exp.SeedCursor + 1
+			if rem <= 0 {
+				return domain.QueueItem{}, turnExhausted, nil
+			}
+			if count > rem {
+				count = rem
+			}
+		}
+		estCPU, estMem, estDur := estimateQueueResources(t.exp, prof, hasProf, nil)
+		base, cnt := t.exp.SeedCursor, count
+		return domain.QueueItem{
+			CampaignID:     campID,
+			ExperimentID:   t.exp.ID,
+			Priority:       t.priority,
+			SeedBase:       &base,
+			SeedCount:      &cnt,
+			EstCPUMillis:   estCPU,
+			EstMemMB:       estMem,
+			EstDurationSec: estDur,
+			Status:         domain.QueueQueued,
+		}, turnReady, nil
+	}
+	var durSec *int
+	if t.exp.SeedMode == domain.SeedModeDuration {
+		if t.durationSec != nil && *t.durationSec > 0 {
+			d := *t.durationSec
+			durSec = &d
+		} else {
+			d := resolveDurationSec(t.exp, 0)
+			durSec = &d
+		}
+	}
+	estCPU, estMem, estDur := estimateQueueResources(t.exp, prof, hasProf, durSec)
+	return domain.QueueItem{
+		CampaignID:     campID,
+		ExperimentID:   t.exp.ID,
+		Priority:       t.priority,
+		DurationSec:    durSec,
+		EstCPUMillis:   estCPU,
+		EstMemMB:       estMem,
+		EstDurationSec: estDur,
+		Status:         domain.QueueQueued,
+	}, turnReady, nil
 }
 
 func (e *Engine) collectContinuousTargets(ctx context.Context) ([]continuousTarget, error) {
@@ -269,8 +292,8 @@ func (e *Engine) collectContinuousTargets(ctx context.Context) ([]continuousTarg
 
 	// 2. Enabled experiments with spec.continuous.enabled = true.
 	for _, ex := range enabledExps {
-		if !ex.Spec.Continuous.Enabled {
-			continue
+		if !ex.Spec.Continuous.Enabled || ex.Spec.Rotation.Active() {
+			continue // rotation items are driven by the cycle (rotation.go)
 		}
 		if _, exists := targetsByExp[ex.ID]; exists {
 			continue

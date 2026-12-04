@@ -208,6 +208,8 @@ type QueueItem struct {
 	LeaseHolder    string          `json:"lease_holder,omitempty"`
 	LeaseExpiresAt *time.Time      `json:"lease_expires_at,omitempty"`
 	NotBefore      *time.Time      `json:"not_before,omitempty"`
+	Cycle          int64           `json:"cycle,omitempty"`          // rotation cycle that issued the turn; 0 = none
+	CyclePosition  int             `json:"cycle_position,omitempty"` // 1-based turn index within the cycle
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
 }
@@ -222,6 +224,9 @@ func (q QueueItem) Validate() error {
 	}
 	if q.ExperimentID <= 0 {
 		return invalid("queue_item.experiment_id must be > 0")
+	}
+	if q.Cycle < 0 || q.CyclePosition < 0 || (q.Cycle == 0) != (q.CyclePosition == 0) {
+		return invalid("queue_item.cycle and cycle_position must both be > 0 or both be 0")
 	}
 	if q.Priority < 0 || q.Priority > MaxPriority {
 		return invalid("queue_item.priority %d outside [0, %d]", q.Priority, MaxPriority)
@@ -317,6 +322,9 @@ type Run struct {
 
 	AssertionsMode AssertionMode `json:"assertions_mode,omitempty"`
 	AssertionsOn   *bool         `json:"assertions_on,omitempty"` // nil: unknown
+
+	Cycle         int64 `json:"cycle,omitempty"`
+	CyclePosition int   `json:"cycle_position,omitempty"`
 }
 
 // Validate checks Run invariants.
@@ -338,6 +346,9 @@ func (r Run) Validate() error {
 	}
 	if r.ExperimentID <= 0 {
 		return invalid("run.experiment_id must be > 0")
+	}
+	if r.Cycle < 0 || r.CyclePosition < 0 || (r.Cycle == 0) != (r.CyclePosition == 0) {
+		return invalid("run.cycle and cycle_position must both be > 0 or both be 0")
 	}
 	if r.Attempt <= 0 {
 		return invalid("run.attempt must be > 0")

@@ -39,6 +39,7 @@
 //	labexp_experiment_seed_cursor                | Int64Gauge       | labexp_experiment_seed_cursor                                                              | repo, experiment
 //	labexp_queue_depth                           | Int64Gauge       | labexp_queue_depth                                                                         | state (queued, running, paused_failures = items in the quarantined state)
 //	labexp_item_quarantined                      | Int64Gauge       | labexp_item_quarantined (1 while quarantined or on probation)                              | repo, experiment
+//	labexp_rotation_cycle                        | Int64Gauge       | labexp_rotation_cycle (current cycle number, no labels)                                    | (none)
 //	labexp_budget_utilization_ratio              | Float64Gauge     | labexp_budget_utilization_ratio                                                            | resource (cpu, memory)
 //	labexp_daemon_heartbeat                      | Int64Gauge       | labexp_daemon_heartbeat (always 1)                                                         | instance
 package telemetry

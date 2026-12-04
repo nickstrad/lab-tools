@@ -35,6 +35,7 @@ const (
 	MetricExperimentSeedCursor       = "labexp_experiment_seed_cursor"
 	MetricQueueDepth                 = "labexp_queue_depth"
 	MetricItemQuarantined            = "labexp_item_quarantined"
+	MetricRotationCycle              = "labexp_rotation_cycle"
 	MetricBudgetUtilizationRatio     = "labexp_budget_utilization_ratio"
 	MetricDaemonHeartbeat            = "labexp_daemon_heartbeat"
 )
@@ -154,6 +155,7 @@ type OTELEmitter struct {
 	seedCursorGauge       otelmetric.Int64Gauge
 	queueDepthGauge       otelmetric.Int64Gauge
 	itemQuarantinedGauge  otelmetric.Int64Gauge
+	rotationCycleGauge    otelmetric.Int64Gauge
 	budgetUtilGauge       otelmetric.Float64Gauge
 	heartbeatGauge        otelmetric.Int64Gauge
 }
@@ -352,6 +354,13 @@ func newOTELEmitter(
 	if err != nil {
 		return nil, fmt.Errorf("create %s: %w", MetricItemQuarantined, err)
 	}
+	rotationCycleGauge, err := meter.Int64Gauge(
+		MetricRotationCycle,
+		otelmetric.WithDescription("Current rotation cycle number of the cycle scheduler"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create %s: %w", MetricRotationCycle, err)
+	}
 	budgetUtilGauge, err := meter.Float64Gauge(
 		MetricBudgetUtilizationRatio,
 		otelmetric.WithDescription("Scheduler budget utilization ratio by resource"),
@@ -384,6 +393,7 @@ func newOTELEmitter(
 		seedCursorGauge:       seedCursorGauge,
 		queueDepthGauge:       queueDepthGauge,
 		itemQuarantinedGauge:  itemQuarantinedGauge,
+		rotationCycleGauge:    rotationCycleGauge,
 		budgetUtilGauge:       budgetUtilGauge,
 		heartbeatGauge:        heartbeatGauge,
 	}, nil
@@ -523,6 +533,10 @@ func (e *OTELEmitter) RecordScheduler(ctx context.Context, snap SchedulerSnapsho
 		e.itemQuarantinedGauge.Record(ctx, v, otelmetric.WithAttributes(
 			buildAllowedAttributes(attrPair{AttrRepo, strings.TrimSpace(q.Repo)}, attrPair{AttrExperiment, strings.TrimSpace(q.Experiment)})...,
 		))
+	}
+
+	if snap.RotationCycle > 0 {
+		e.rotationCycleGauge.Record(ctx, snap.RotationCycle)
 	}
 
 	e.budgetUtilGauge.Record(ctx, snap.CPUBudgetRatio, otelmetric.WithAttributes(

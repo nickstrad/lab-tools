@@ -217,6 +217,18 @@ var migrations = [][]string{
 		`ALTER TABLE runs ADD COLUMN assertions_mode TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE runs ADD COLUMN assertions_on INTEGER CHECK (assertions_on IN (0, 1))`,
 	},
+	{ // explicit cycle scheduler (plan section 4, build item B3)
+		`ALTER TABLE queue_items ADD COLUMN cycle INTEGER CHECK (cycle IS NULL OR cycle > 0)`,
+		`ALTER TABLE queue_items ADD COLUMN cycle_position INTEGER CHECK (cycle_position IS NULL OR cycle_position > 0)`,
+		`ALTER TABLE runs ADD COLUMN cycle INTEGER CHECK (cycle IS NULL OR cycle > 0)`,
+		`ALTER TABLE runs ADD COLUMN cycle_position INTEGER CHECK (cycle_position IS NULL OR cycle_position > 0)`,
+		`CREATE TABLE rotation_state (
+			id          INTEGER PRIMARY KEY CHECK (id = 1),
+			cycle       INTEGER NOT NULL CHECK (cycle > 0),
+			state_json  TEXT NOT NULL CHECK (json_valid(state_json)),
+			updated_at  TEXT NOT NULL
+		)`,
+	},
 }
 
 // SchemaLatest returns the highest schema version known to this binary.

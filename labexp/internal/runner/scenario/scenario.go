@@ -151,6 +151,8 @@ func (r *Runner) Execute(ctx context.Context, req runner.Request) (runner.Result
 	spec.Setup.ManifestPath = setupPath(req.Repo.LocalPath, spec.Setup.ManifestPath)
 	spec.Setup.KustomizeRef = setupPath(req.Repo.LocalPath, spec.Setup.KustomizeRef)
 	start := time.Now()
+	// Scenario drivers are not rewritten, so only always/none are known here.
+	assertState := domain.AssertionsStateFor(req.Experiment.Spec, r.Backend())
 	manifest := runner.ArtifactManifest{
 		SchemaVersion: runner.EvidenceSchemaVersion,
 		RunID:         req.RunID,
@@ -165,6 +167,9 @@ func (r *Runner) Execute(ctx context.Context, req runner.Request) (runner.Result
 		Argv:          []string{},
 		Spec:          req.Experiment.Spec,
 		StartedAt:     start.UTC().Format(time.RFC3339Nano),
+
+		AssertionsMode: assertState.Mode,
+		AssertionsOn:   assertState.On,
 	}
 	if err := runner.WriteAtomicJSON(filepath.Join(req.ArtifactDir, "manifest.json"), manifest); err != nil {
 		return runner.Result{}, fmt.Errorf("write scenario manifest: %w", err)
@@ -269,12 +274,14 @@ func writeResult(req runner.Request, start time.Time, state runState, truncated 
 		Status: status, Parsed: parsed, Resource: resource,
 		StartedAt: start.UTC(), FinishedAt: finish.UTC(),
 	}
+	finalAssert := domain.AssertionsStateFor(req.Experiment.Spec, domain.BackendK8sScenario)
 	resultErr := runner.WriteAtomicJSON(filepath.Join(req.ArtifactDir, "result.json"), runner.ArtifactResult{
 		SchemaVersion: runner.EvidenceSchemaVersion, RunID: req.RunID, Status: status,
 		SeedsPassed: parsed.SeedsPassed, SeedsFailed: parsed.SeedsFailed,
 		FailureFingerprint: parsed.FailureFingerprint, Resources: resource,
 		StartedAt: start.UTC().Format(time.RFC3339Nano), FinishedAt: finish.UTC().Format(time.RFC3339Nano),
 		DurationMS: resource.WallMS, StdoutTruncated: truncated, Error: state.report.Error,
+		AssertionsMode: finalAssert.Mode, AssertionsOn: finalAssert.On,
 	})
 	if err := errors.Join(incidentErr, resultErr); err != nil {
 		return result, fmt.Errorf("persist scenario evidence: %w", err)

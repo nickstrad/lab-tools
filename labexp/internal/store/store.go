@@ -384,6 +384,13 @@ func nullInt(v *int) any {
 	return *v
 }
 
+func nullBool(b *bool) any {
+	if b == nil {
+		return nil
+	}
+	return boolToInt(*b)
+}
+
 func nullString(s string) any {
 	if s == "" {
 		return nil

@@ -47,8 +47,8 @@ var (
 )
 
 // InterfaceSpec is the optional repo-interface contract an experiment
-// declares. It is validated and persisted only; labexp does not yet change
-// runtime behaviour based on it.
+// declares. Capabilities and knobs are validated and persisted only; the
+// assertions switch is applied to every run (ApplyAssertions).
 type InterfaceSpec struct {
 	Version      int             `json:"version"`
 	Capabilities []Capability    `json:"capabilities"`
@@ -198,6 +198,11 @@ func (s InterfaceSpec) Validate(backend Backend, seedMode SeedMode, cmd CommandS
 		if err := s.Assertions.Validate(); err != nil {
 			return err
 		}
+		if backend != BackendK8sScenario {
+			if err := s.Assertions.ValidateAgainstArgv(cmd.Argv); err != nil {
+				return err
+			}
+		}
 	}
 
 	switch {
@@ -274,6 +279,11 @@ func (a AssertionsSpec) Validate() error {
 		if a.Tag.On == a.Tag.Off {
 			return invalid("interface.assertions.tag.on and off must differ")
 		}
+		for _, tag := range splitTags(a.Tag.On) {
+			if slices.Contains(splitTags(a.Tag.Off), tag) {
+				return invalid("interface.assertions.tag %q is in both on and off", tag)
+			}
+		}
 	case AssertionModeFlag:
 		if a.Flag == nil {
 			return invalid("interface.assertions mode flag requires a flag block")
@@ -289,6 +299,11 @@ func (a AssertionsSpec) Validate() error {
 		}
 		if slices.Equal(a.Flag.On, a.Flag.Off) {
 			return invalid("interface.assertions.flag.on and off must differ")
+		}
+		for _, flag := range a.Flag.On {
+			if slices.Contains(a.Flag.Off, flag) {
+				return invalid("interface.assertions.flag %q is in both on and off", flag)
+			}
 		}
 	case AssertionModeAlways, AssertionModeNone:
 		// No sub-block allowed; enforced above.

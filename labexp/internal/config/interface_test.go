@@ -41,7 +41,7 @@ experiments:
     backend: local
     seedMode: loop
     command:
-      argv: ["sim", "-seed", "{{.Seed}}"]
+      argv: ["go", "test", "./...", "-args", "-seed", "{{.Seed}}"]
       parser: exit-code
     resources: {estCpuMillis: 500, estMemoryMb: 128, maxMemoryMb: 256, timeoutSec: 60}
     interface:

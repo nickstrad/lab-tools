@@ -48,6 +48,11 @@ func TestHelperProcess(t *testing.T) {
 		fmt.Printf("SEED_COUNT=%s\n", os.Getenv("DST_SEEDS"))
 		os.Exit(0)
 
+	case "echo-assert":
+		fmt.Printf("ASSERT_ENV=%s\n", os.Getenv("MY_ASSERT"))
+		fmt.Printf("ARGS=%s\n", strings.Join(modeArgs[1:], ","))
+		os.Exit(0)
+
 	case "duration-check":
 		if len(modeArgs) < 2 {
 			os.Exit(2)
@@ -966,3 +971,90 @@ func TestExitStatusTwoIsInfraSetup(t *testing.T) {
 		t.Fatalf("exit 1 status/class = %q/%q, want failed/test", res.Status, res.Parsed.FailureClass)
 	}
 }
+
+func TestExecuteAppliesAssertionsSwitchAndRecordsIt(t *testing.T) {
+	cases := []struct {
+		name     string
+		argv     []string
+		spec     *domain.AssertionsSpec
+		wantOut  []string
+		wantArgv []string // suffix expected in manifest argv
+		wantMode domain.AssertionMode
+		wantOn   *bool
+	}{
+		{
+			name:     "env overrides command.env",
+			argv:     helperArgv("echo-assert"),
+			spec:     &domain.AssertionsSpec{Mode: domain.AssertionModeEnv, Env: &domain.AssertionEnvSpec{On: map[string]string{"MY_ASSERT": "1"}, Off: map[string]string{"MY_ASSERT": "0"}}},
+			wantOut:  []string{"ASSERT_ENV=1"},
+			wantMode: domain.AssertionModeEnv, wantOn: boolPtr(true),
+		},
+		{
+			name:     "flag appended",
+			argv:     helperArgv("echo-assert", "x"),
+			spec:     &domain.AssertionsSpec{Mode: domain.AssertionModeFlag, Flag: &domain.AssertionFlagSpec{On: []string{"-test.count=1"}, Off: []string{"-test.count=2"}}},
+			wantOut:  []string{"ARGS=x"},
+			wantArgv: []string{"-test.count=1", "--", "echo-assert", "x"}, // before the -- separator
+			wantMode: domain.AssertionModeFlag, wantOn: boolPtr(true),
+		},
+		{
+			name:     "none is off and untouched",
+			argv:     helperArgv("echo-assert", "x"),
+			spec:     &domain.AssertionsSpec{Mode: domain.AssertionModeNone},
+			wantOut:  []string{"ARGS=x", "ASSERT_ENV=\n"},
+			wantMode: domain.AssertionModeNone, wantOn: boolPtr(false),
+		},
+		{
+			name:    "undeclared is unknown",
+			argv:    helperArgv("echo-assert"),
+			wantOut: []string{"ASSERT_ENV="},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := baseRequest(t, domain.SeedModeNone, tc.argv)
+			req.Experiment.Spec.Command.Env["MY_ASSERT"] = "0"
+			if tc.spec != nil {
+				req.Experiment.Spec.Interface = &domain.InterfaceSpec{Version: 1, Capabilities: []domain.Capability{domain.CapRun, domain.CapAssertions}, Assertions: tc.spec}
+			}
+			if tc.spec != nil && tc.spec.Mode == domain.AssertionModeNone {
+				delete(req.Experiment.Spec.Command.Env, "MY_ASSERT")
+			}
+			if _, err := New(Options{}).Execute(context.Background(), req); err != nil {
+				t.Fatal(err)
+			}
+			out, _ := os.ReadFile(filepath.Join(req.ArtifactDir, "stdout.log"))
+			for _, want := range tc.wantOut {
+				if tc.name == "undeclared is unknown" {
+					want = "ASSERT_ENV=0"
+				}
+				if !strings.Contains(string(out), want) {
+					t.Errorf("stdout missing %q:\n%s", want, out)
+				}
+			}
+			m, r := readArtifactManifest(t, req.ArtifactDir), readArtifactResult(t, req.ArtifactDir)
+			for _, st := range []struct {
+				mode domain.AssertionMode
+				on   *bool
+			}{{m.AssertionsMode, m.AssertionsOn}, {r.AssertionsMode, r.AssertionsOn}} {
+				if st.mode != tc.wantMode || (st.on == nil) != (tc.wantOn == nil) || (st.on != nil && *st.on != *tc.wantOn) {
+					t.Errorf("recorded %q %v, want %q %v", st.mode, st.on, tc.wantMode, tc.wantOn)
+				}
+			}
+			if len(tc.wantArgv) > 0 && !slices.Equal(m.Argv[len(m.Argv)-len(tc.wantArgv):], tc.wantArgv) {
+				t.Errorf("manifest argv = %v, want suffix %v", m.Argv, tc.wantArgv)
+			}
+		})
+	}
+}
+
+func TestExecuteRefusesAssertionsSwitchTheArgvContradicts(t *testing.T) {
+	req := baseRequest(t, domain.SeedModeNone, helperArgv("echo-assert", "-noassert"))
+	req.Experiment.Spec.Interface = &domain.InterfaceSpec{Version: 1, Capabilities: []domain.Capability{domain.CapRun, domain.CapAssertions},
+		Assertions: &domain.AssertionsSpec{Mode: domain.AssertionModeFlag, Flag: &domain.AssertionFlagSpec{On: []string{"-assert"}, Off: []string{"-noassert"}}}}
+	if _, err := New(Options{}).Execute(context.Background(), req); err == nil || !strings.Contains(err.Error(), "-noassert") {
+		t.Fatalf("want refusal naming -noassert, got %v", err)
+	}
+}
+
+func boolPtr(b bool) *bool { return &b }

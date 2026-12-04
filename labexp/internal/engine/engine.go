@@ -1128,6 +1128,9 @@ func (e *Engine) createRunWithArtifactDir(ctx context.Context, p runExecParams, 
 		StartedAt:    startedAt,
 	}
 	tn.applyTo(&run)
+	// B4: the run row carries the assertions state the runner will apply.
+	state := domain.AssertionsStateFor(p.exp.Spec, p.backend)
+	run.AssertionsMode, run.AssertionsOn = state.Mode, state.On
 	inputs := store.ReplayInputs{
 		Kind: p.exp.Kind, SeedMode: p.exp.SeedMode, Spec: p.exp.Spec,
 		Duration: p.duration, StopOnFirstFailure: p.stopOnFirstFailure,

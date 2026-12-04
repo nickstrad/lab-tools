@@ -54,6 +54,11 @@ type ArtifactManifest struct {
 	Spec          domain.ExperimentSpec `json:"spec"`
 	StartedAt     string                `json:"started_at"`
 	RunIdentity
+
+	// B4: the declared assertions mode and whether assertions were on (absent
+	// when unknown).
+	AssertionsMode domain.AssertionMode `json:"assertions_mode,omitempty"`
+	AssertionsOn   *bool                `json:"assertions_on,omitempty"`
 }
 
 // ArtifactResult is persisted atomically to <artifactDir>/result.json upon run
@@ -80,6 +85,11 @@ type ArtifactResult struct {
 	StderrTruncated    bool                `json:"stderr_truncated,omitempty"`
 	Error              string              `json:"error,omitempty"`
 	RunIdentity
+
+	// B4: the declared assertions mode and whether assertions were on (absent
+	// when unknown).
+	AssertionsMode domain.AssertionMode `json:"assertions_mode,omitempty"`
+	AssertionsOn   *bool                `json:"assertions_on,omitempty"`
 }
 
 // WriteAtomicJSON encodes v as formatted JSON and writes it atomically to path
@@ -357,4 +367,19 @@ func DirSizeBytes(dir string) (int64, error) {
 		return 0, fmt.Errorf("walk artifact dir %q: %w", dir, err)
 	}
 	return total, nil
+}
+
+// ApplyAssertions applies the "on" side of spec's assertions switch to cmd,
+// in place, before any template is rendered, and returns the state to record.
+// command.env keys that the switch also sets are overridden by it.
+func ApplyAssertions(spec domain.ExperimentSpec, cmd *domain.CommandSpec) (domain.AssertionsState, error) {
+	if spec.Interface == nil {
+		return domain.AssertionsState{}, nil
+	}
+	argv, env, state, err := domain.ApplyAssertions(spec.Interface.Assertions, cmd.Argv, cmd.Env)
+	if err != nil {
+		return domain.AssertionsState{}, fmt.Errorf("%w: apply assertions switch: %w", ErrInvalidRequest, err)
+	}
+	cmd.Argv, cmd.Env = argv, env
+	return state, nil
 }

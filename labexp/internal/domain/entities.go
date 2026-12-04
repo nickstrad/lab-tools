@@ -314,10 +314,19 @@ type Run struct {
 	GitDirty        bool   `json:"git_dirty,omitempty"`
 	GitStatusDigest string `json:"git_status_digest,omitempty"`
 	LabexpVersion   string `json:"labexp_version,omitempty"`
+
+	AssertionsMode AssertionMode `json:"assertions_mode,omitempty"`
+	AssertionsOn   *bool         `json:"assertions_on,omitempty"` // nil: unknown
 }
 
 // Validate checks Run invariants.
 func (r Run) Validate() error {
+	if r.AssertionsMode != "" && !r.AssertionsMode.Valid() {
+		return invalid("run.assertions_mode %q is invalid", r.AssertionsMode)
+	}
+	if r.AssertionsOn != nil && r.AssertionsMode == "" {
+		return invalid("run.assertions_on is set without an assertions mode")
+	}
 	if r.ID < 0 {
 		return invalid("run.id must be >= 0")
 	}

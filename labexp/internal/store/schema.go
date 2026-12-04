@@ -213,6 +213,10 @@ var migrations = [][]string{
 		// Every item disabled before this migration was disabled by a person: a sync never re-enables it.
 		`UPDATE experiments SET disabled_by = 'operator' WHERE enabled = 0`,
 	},
+	{ // B4: assertions enforcement: the mode declared and whether assertions were on
+		`ALTER TABLE runs ADD COLUMN assertions_mode TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE runs ADD COLUMN assertions_on INTEGER CHECK (assertions_on IN (0, 1))`,
+	},
 }
 
 // SchemaLatest returns the highest schema version known to this binary.

@@ -66,7 +66,7 @@ func TestFailedRunRecordsClassSeedsAndWritesRepro(t *testing.T) {
 	}
 	for _, want := range []string{
 		"labexp replay --seed 3 ", "labexp replay --seed 9 ", "REPLAY: go test -seed=3", "PIN: echo '3 TestX'",
-		"Chunk seeds: 1..10", "`fp-1`", "`abc123`", "Assertions: not declared", "x_test.go:9: seed=3: boom",
+		"Chunk seeds: 1..10", "`fp-1`", "`abc123`", "Assertions: unknown (no assertions declaration)", "x_test.go:9: seed=3: boom",
 	} {
 		if !strings.Contains(string(repro), want) {
 			t.Errorf("REPRO.md missing %q:\n%s", want, repro)

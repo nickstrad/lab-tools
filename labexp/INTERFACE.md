@@ -81,7 +81,7 @@ by **capabilities**, and a wrapper opts an item in by declaring them.
 
 Levels describe a wrapped item, not a repo. object-store E1 and
 mini-gateway's DST scenarios already meet the artifact side of L2. labexp
-records it once B4 (assertions) and B6 (knobs) land.
+records it once B6 (knobs) lands.
 
 ## 3. The manifest contract
 
@@ -173,7 +173,7 @@ out and warns when HEAD is not the commit the original run recorded.
 | `enabled`, `priority` | no | Registry switch, and queue priority from 0 to 100. |
 | `continuous` | no | `{enabled, priority, targetSeeds}`. When `enabled`, the daemon keeps one chunk of this item queued forever, with no campaign. This is replaced by `rotation` in plan B3. |
 | `scenario` | k8s-scenario | Namespace, setup, drivers, faults, assertions and teardown (`docs/labexp-plan.md` §5). |
-| `interface` | no | The wrapper's declaration of what the entrypoint meets: `version`, `capabilities`, `assertions` and `knobs` (§5, §6, §9). **Declared:** parsed, validated and recorded in every run's `manifest.json`. |
+| `interface` | no | The wrapper's declaration of what the entrypoint meets: `version`, `capabilities`, `assertions` and `knobs` (§5, §6, §9). `assertions` is **supported** (§5); `knobs` are declared (parsed, validated and recorded in `manifest.json`). |
 
 ### 3.3 What labexp guarantees in return
 
@@ -355,7 +355,7 @@ run, unless the artifact's `needs` says so and the wrapper's backend (`k8s`,
 
 ---
 
-## 5. Assertions (`assertions`, declared; enforcement is plan B4)
+## 5. Assertions (`assertions`, supported; plan B4)
 
 - **Default:** assertions are **on** in every queue run where the harness can
   switch them, as `GO-CODING-APPROACH.md` "Design-by-contract" requires.
@@ -378,15 +378,45 @@ interface:
     # flag: {on: ["-assert"], off: []}
 ```
 
-- **Validation today:**
+- **Validation:**
   - The capability and the block must appear together.
   - `env`, `tag` and `flag` modes need their matching sub-block, and no other.
   - `always` and `none` take no sub-block.
   - `LABEXP_*` keys are refused.
-- **Recording today:** the declaration is copied into each run's
-  `manifest.json`.
-- **Reserved (B4):** labexp applies the "on" switch itself and records
-  `assertions_on` in the run row.
+  - A flag or tag may not appear in both `on` and `off`.
+  - `tag` mode needs a `go test`, `go build` or `go vet` argv. Any other
+    argv is refused.
+  - An argv that already carries an `off` flag, or an `off` tag in `-tags`,
+    is refused. (Not checked for `k8s-scenario` items, whose drivers labexp
+    does not rewrite.)
+- **Applied on every run** (daemon, `labexp run` and `replay`, `local` and
+  `k8s` backends). labexp applies the "on" side before rendering templates:
+
+| Mode | What labexp does | Recorded |
+| --- | --- | --- |
+| `env` | Merges `env.on` into the process env. **`on` overrides `command.env` for the same key.** | on |
+| `tag` | Adds `-tags=<on>` right after the go subcommand. An existing `-tags` (`-tags=a`, `-tags a`) is merged, and a tag in `on` that is already there is not repeated. `-tags` after `-args` or `--` belongs to the program and is left alone. An empty `on` changes nothing. | on |
+| `flag` | Appends the `on` flags before the first `-args` or `--` separator, or at the end. Nothing is added when the `on` sequence is already in argv. | on |
+| `always` | Nothing to apply. | on |
+| `none` | Never applied. | off |
+| (no block) | Nothing to apply. | unknown |
+
+  The `k8s-scenario` backend runs drivers labexp does not rewrite, so an
+  `env`, `tag` or `flag` switch is recorded as unknown there.
+- **Recording:** `runs.assertions_mode` (empty when undeclared) and
+  `runs.assertions_on` (1, 0, or NULL for unknown). The same two fields are
+  in `manifest.json`, `result.json` and `context.json`. The manifest's
+  `argv` is the argv that ran, with any `-tags` or flag added. REPRO.md has a
+  line such as `Assertions: on (mode env: MY_ASSERT=1)`. `replay` applies the
+  switch again, so a replay records the same state. Runs from before B4 have
+  an empty mode and NULL.
+- **Lint:** `domain.AssertionLintWarnings(spec)` warns when an item has no
+  assertions declaration. `labexp lint` (B1) calls it.
+- **Switch effectiveness (V6):** proved on a toy Go module with one assertion
+  per mode (env `MY_ASSERT=1`, build tag `assert`, test flag `-assert`). A
+  known-bad input fails with the switch on, passes with it off, and the run
+  records `assertions_on=1`. The off runs are separate `mode: none` items that
+  record `assertions_on=0`.
 - **Where the declaration comes from:** the entrypoint's `assertions` entry
   in `artifact.yaml` (AC §5). The wrapper copies it; the names in an `env` or
   `flag` switch are the artifact's own.
@@ -495,7 +525,7 @@ interface:
 | V3 | `pinned-seeds`: check `testdata/seeds.txt` syntax in the artifact. The builder runs it (B11). | S |
 | V4 | Harness `-timeout` below `resources.timeoutSec` (for `go test` argv). | built, B1 |
 | V5 | Knob references (`{{.Knob.x}}`) resolve to declared knobs (with B6). | S |
-| V6 | `assertions` switch effectiveness: run once with "on" and confirm the run records it (with B4). | M |
+| V6 | `assertions` switch effectiveness: run once with "on" and confirm the run records it (with B4). **Done once by hand** on a scratch toy repo (§5). A `labexp lint` run check is still open. | M |
 | V7 | Refuse `LABEXP_*` keys in `command.env`. | built, B1 |
 | V8 | Reject YAML anchors and aliases (§3). | built, B1 |
 | V9 | **Done (B13).** A `backend: local` item requires exactly one of `repo.artifact` or `repo.localPath`, enforced at `exp apply`. Whether the artifact resolves is checked per run (unavailable: turn skipped, `artifact.unavailable`). | S |
@@ -522,7 +552,7 @@ interface:
 | `scenario` | supported | `image`-form artifacts for SUT, load and canary drivers. The wrapper writes the scenario block. | Private namespace, timed faults, PromQL and canary assertions, teardown. | images for both repos (c05/c06, Nick) |
 | `stop-file` | supported (`k8s-scenario` only) | Watch the file its stop input names, and flush (§4.8). | Cooperative shutdown of timed scenario drivers, verified live. | B8 (local items) |
 | `bench` | reserved | An assertions-off item with metrics in the summary. | Metric history and regression thresholds. | plan Stage 3 |
-| `assertions` | declared | Its assertions mode (AC §5), copied into the §5 declaration. | Today: recorded in every run's `manifest.json`. B4: applied and recorded per run. | B4 |
+| `assertions` | supported | Its assertions mode (AC §5), copied into the §5 declaration. | The "on" switch applied on every run, and `assertions_on` recorded in the run row, `manifest.json`, `result.json`, `context.json` and REPRO.md. | B4 |
 | `config-knobs` | declared | Its `config` inputs (AC §4), listed in the §6 declaration. | Today: validated and recorded. B6: sampled, recorded, replayed. | B6 |
 
 ## 10. What the repos must do (artifact-input requirements)
@@ -597,6 +627,10 @@ in lab-tools work.
   - Capabilities supported, declared and reserved as in §9.
   - The `interface` block is parsed, validated and recorded.
   - Assertions and knobs are declared only; plan B4 and B6 enforce them.
+- **v1, B4 (2026-12-04):** `assertions` is supported. labexp applies the "on"
+  switch and records `assertions_on`. New validation: `tag` mode needs a go
+  argv, and an argv may not carry an `off` flag or tag. No field changed, so
+  the version stays 1.
 - **v1, decoupling revision (2026-12-03):** repos no longer follow this
   file. No field, capability or validation rule changed, so the version
   stays 1 and labexp's code is untouched.

@@ -21,13 +21,15 @@ const runCols = `id, queue_item_id, campaign_id, experiment_id, attempt, backend
 	git_commit, image_digest, toolchain, argv_json, seed_base, seed_count,
 	seeds_passed, seeds_failed, seeds_skipped, status, exit_code, signal,
 	failure_fingerprint, replay_cmd, artifact_dir, started_at, finished_at, duration_ms, failure_class,
-	artifact_name, artifact_commit, artifact_digest, git_dirty, git_status_digest, labexp_version`
+	artifact_name, artifact_commit, artifact_digest, git_dirty, git_status_digest, labexp_version,
+	assertions_mode, assertions_on`
 
 func scanRun(sc interface{ Scan(...any) error }) (domain.Run, error) {
 	var r domain.Run
 	var queueID, campaignID, seedBase, seedCount, exitCode, durMS sql.NullInt64
 	var gitDirty int
-	var backend, argvJSON, status, started, class string
+	var backend, argvJSON, status, started, class, assertMode string
+	var assertOn sql.NullInt64
 	var signal, finished sql.NullString
 	if err := sc.Scan(
 		&r.ID, &queueID, &campaignID, &r.ExperimentID, &r.Attempt, &backend,
@@ -35,12 +37,18 @@ func scanRun(sc interface{ Scan(...any) error }) (domain.Run, error) {
 		&r.SeedsPassed, &r.SeedsFailed, &r.SeedsSkipped, &status, &exitCode, &signal,
 		&r.FailureFingerprint, &r.ReplayCmd, &r.ArtifactDir, &started, &finished, &durMS, &class,
 		&r.ArtifactName, &r.ArtifactCommit, &r.ArtifactDigest, &gitDirty, &r.GitStatusDigest, &r.LabexpVersion,
+		&assertMode, &assertOn,
 	); err != nil {
 		return r, err
 	}
 	var err error
 	if r.FailureClass, err = domain.ParseFailureClass(class); err != nil {
 		return r, corrupt("run", err)
+	}
+	r.AssertionsMode = domain.AssertionMode(assertMode)
+	if assertOn.Valid {
+		on := assertOn.Int64 != 0
+		r.AssertionsOn = &on
 	}
 	r.QueueItemID = scanOptionalInt64(queueID)
 	r.CampaignID = scanOptionalInt64(campaignID)
@@ -231,13 +239,15 @@ func (s *Store) createRun(ctx context.Context, run domain.Run, inputs *ReplayInp
 				queue_item_id, campaign_id, experiment_id, attempt, backend,
 				git_commit, image_digest, toolchain, argv_json, seed_base, seed_count,
 				seeds_passed, seeds_failed, seeds_skipped, status, exit_code, signal,
-				failure_fingerprint, replay_cmd, artifact_dir, started_at, finished_at, duration_ms
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				failure_fingerprint, replay_cmd, artifact_dir, started_at, finished_at, duration_ms,
+				assertions_mode, assertions_on
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			nullInt64(run.QueueItemID), nullInt64(run.CampaignID), run.ExperimentID, run.Attempt, string(run.Backend),
 			run.GitCommit, run.ImageDigest, run.Toolchain, string(argvBytes), nullInt64(run.SeedBase), nullInt64(run.SeedCount),
 			run.SeedsPassed, run.SeedsFailed, run.SeedsSkipped, string(run.Status), nullInt(run.ExitCode), nullString(run.Signal),
 			run.FailureFingerprint, run.ReplayCmd, run.ArtifactDir,
 			domain.FormatTime(run.StartedAt), nullTime(run.FinishedAt), nullInt64(run.DurationMS),
+			string(run.AssertionsMode), nullBool(run.AssertionsOn),
 		)
 		if isForeignKeyErr(err) {
 			return ErrNotFound

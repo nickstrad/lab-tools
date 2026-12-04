@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,11 +24,13 @@ func TestRenderReproCarriesEverythingAndAssertions(t *testing.T) {
 	}
 	code := 1
 	base, count := int64(8), int64(13)
+	on := true
 	fin := time.Date(2026, 12, 4, 1, 2, 3, 0, time.UTC)
 	run := domain.Run{
 		ID: 42, Status: domain.RunFailed, FailureClass: domain.ClassPanic, FailureFingerprint: "abc",
 		GitCommit: "deadbeef", Toolchain: "go1.26", ExitCode: &code, SeedBase: &base, SeedCount: &count,
 		ArtifactDir: dir, StartedAt: fin.Add(-time.Second), FinishedAt: &fin,
+		AssertionsMode: domain.AssertionModeEnv, AssertionsOn: &on,
 	}
 	spec := domain.ExperimentSpec{Interface: &domain.InterfaceSpec{
 		Version:    1,
@@ -44,11 +47,22 @@ func TestRenderReproCarriesEverythingAndAssertions(t *testing.T) {
 	for _, want := range []string{
 		"# Reproduce run 42", "`toy/seeded`", "`failed` / `panic`", "`abc`", "`deadbeef`", "`go1.26`", "8..20 (13 seeds)",
 		"labexp replay --seed 10 42", "REPLAY: go test -seed=10", "PIN: echo '10 T'",
-		"declared mode `env`", "X_ASSERT", "`eventlogs/seed-10.log`", "`artifacts/crash-01`", "line one", "First 2 failure lines",
+		"Assertions: on (mode env: X_ASSERT=1)", "`eventlogs/seed-10.log`", "`artifacts/crash-01`", "line one", "First 2 failure lines",
 	} {
 		if !strings.Contains(string(md), want) {
 			t.Errorf("REPRO.md missing %q:\n%s", want, md)
 		}
+	}
+	var ctx ReproContext
+	raw, err := os.ReadFile(filepath.Join(dir, ContextFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ctx.AssertionsOn == nil || !*ctx.AssertionsOn || ctx.AssertionsMode != domain.AssertionModeEnv {
+		t.Errorf("context.json assertions = %v %q", ctx.AssertionsOn, ctx.AssertionsMode)
 	}
 	// Both files were written atomically: no temp files are left behind.
 	entries, _ := os.ReadDir(dir)

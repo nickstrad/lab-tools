@@ -69,7 +69,7 @@ var capabilityRegistry = []CapabilityInfo{
 	{CapArtifactsDir, CapabilitySupported, "writes diagnostic files under the {{.ArtifactDir}} template path"},
 	{CapStopFile, CapabilitySupported, "timed scenario drivers exit cleanly when LABEXP_STOP_FILE appears; backend must be k8s-scenario"},
 	{CapScenario, CapabilitySupported, "runs as a k3s scenario driver; backend must be k8s-scenario"},
-	{CapAssertions, CapabilityDeclared, "declares the assertions mode and switch; requires an assertions block"},
+	{CapAssertions, CapabilitySupported, "declares the assertions mode and switch; labexp applies \"on\" to every run and records it; requires an assertions block"},
 	{CapConfigKnobs, CapabilityDeclared, "declares tunable knobs with allowed values or ranges; requires a non-empty knobs list"},
 }
 

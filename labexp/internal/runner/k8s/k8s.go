@@ -165,6 +165,10 @@ func (r *Runner) Execute(ctx context.Context, req runner.Request) (runner.Result
 	}
 
 	cmdSpec := req.Experiment.Spec.Command.Clone()
+	assertState, err := runner.ApplyAssertions(req.Experiment.Spec, &cmdSpec)
+	if err != nil {
+		return runner.Result{}, err
+	}
 	manifestVars := r.buildTemplateVars(req, nil)
 	if req.Experiment.SeedMode == domain.SeedModeLoop && req.SeedBase != nil {
 		first := *req.SeedBase
@@ -202,6 +206,9 @@ func (r *Runner) Execute(ctx context.Context, req runner.Request) (runner.Result
 		Argv:          slices.Clone(resolvedManifestArgv),
 		Spec:          req.Experiment.Spec.Clone(),
 		StartedAt:     domain.FormatTime(startedAt),
+
+		AssertionsMode: assertState.Mode,
+		AssertionsOn:   assertState.On,
 	}
 	if err := runner.WriteAtomicJSON(filepath.Join(req.ArtifactDir, "manifest.json"), manifest); err != nil {
 		return runner.Result{}, fmt.Errorf("write manifest.json: %w", err)
@@ -308,6 +315,9 @@ func (r *Runner) Execute(ctx context.Context, req runner.Request) (runner.Result
 		DurationMS:         wallMS,
 		StdoutTruncated:    stdoutBuf.Truncated() || stdoutBuf.FileTruncated(),
 		Error:              execRes.errDetail,
+
+		AssertionsMode: assertState.Mode,
+		AssertionsOn:   assertState.On,
 	}
 	if err := runner.WriteAtomicJSON(filepath.Join(req.ArtifactDir, "result.json"), artResult); err != nil {
 		return res, fmt.Errorf("write result.json: %w", err)

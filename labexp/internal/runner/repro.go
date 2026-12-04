@@ -63,8 +63,10 @@ type ReproContext struct {
 	// Optional, filled by later items; omitted while unknown.
 	Artifact      *ArtifactIdentity `json:"artifact,omitempty"`       // B12/B13: name, commit, digest
 	Cycle         *int64            `json:"cycle,omitempty"`          // B3: cycle number
-	AssertionsOn  *bool             `json:"assertions_on,omitempty"`  // B4: assertions mode used
+	AssertionsOn  *bool             `json:"assertions_on,omitempty"`  // B4: assertions on or off; absent when unknown
 	LabexpVersion string            `json:"labexp_version,omitempty"` // B7
+
+	AssertionsMode domain.AssertionMode `json:"assertions_mode,omitempty"` // B4: declared mode
 }
 
 // NewReproContext builds the context for one non-passing run. artifactDir is
@@ -101,6 +103,7 @@ func NewReproContext(run domain.Run, experiment string, spec domain.ExperimentSp
 	if spec.Interface != nil {
 		c.Assertions = spec.Interface.Assertions
 	}
+	c.AssertionsMode, c.AssertionsOn = run.AssertionsMode, run.AssertionsOn
 	for _, seed := range failedSeeds {
 		c.FailedSeeds = append(c.FailedSeeds, FailedSeedRepro{
 			FailedSeed:   seed,
@@ -189,7 +192,7 @@ func RenderRepro(c ReproContext) string {
 	if c.Error != "" {
 		line("- Error: %s", c.Error)
 	}
-	line("- Assertions: %s", describeAssertions(c.Assertions))
+	line("- Assertions: %s", domain.DescribeAssertions(domain.AssertionsState{Mode: c.AssertionsMode, On: c.AssertionsOn}, c.Assertions))
 	line("")
 
 	line("## Replay")
@@ -265,20 +268,4 @@ func orDash(s string) string {
 		return "-"
 	}
 	return s
-}
-
-func describeAssertions(a *domain.AssertionsSpec) string {
-	if a == nil {
-		return "not declared"
-	}
-	desc := "declared mode `" + string(a.Mode) + "`"
-	switch {
-	case a.Env != nil:
-		desc += fmt.Sprintf(", on: env %v", a.Env.On)
-	case a.Tag != nil && a.Tag.On != "":
-		desc += ", on: build tags `" + a.Tag.On + "`"
-	case a.Flag != nil:
-		desc += fmt.Sprintf(", on: flags %v", a.Flag.On)
-	}
-	return desc
 }

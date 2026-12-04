@@ -16,7 +16,7 @@ func TestCapabilityRegistry(t *testing.T) {
 	}
 	// Statuses must match labexp/INTERFACE.md section 9.
 	wantStatus := map[Capability]CapabilityStatus{
-		CapAssertions:       CapabilityDeclared,
+		CapAssertions:       CapabilitySupported,
 		CapConfigKnobs:      CapabilityDeclared,
 		CapBench:            CapabilityReserved,
 		CapDeterminismCheck: CapabilityReserved,
@@ -67,6 +67,7 @@ func caps(cs ...Capability) []Capability { return cs }
 
 func TestInterfaceSpecValidate(t *testing.T) {
 	exitCmd := CommandSpec{Argv: []string{"x"}, Parser: ParserExitCode}
+	goTestCmd := CommandSpec{Argv: []string{"go", "test", "./..."}, Parser: ParserGoTestJSON}
 	fuzzCmd := CommandSpec{Argv: []string{"x"}, Parser: ParserGoFuzz, WritableWorkspace: true, ExportPaths: []string{"testdata/fuzz"}}
 	jsonCmd := CommandSpec{Argv: []string{"x"}, Parser: ParserCustomJSON}
 	base := func(c ...Capability) InterfaceSpec { return InterfaceSpec{Version: 1, Capabilities: c} }
@@ -127,8 +128,8 @@ func TestInterfaceSpecValidate(t *testing.T) {
 		{name: "assert env LABEXP off key", spec: withA(&AssertionsSpec{Mode: AssertionModeEnv, Env: &AssertionEnvSpec{On: map[string]string{"K": "1"}, Off: map[string]string{"LABEXP_X": "0"}}})},
 		{name: "assert env bad key", spec: withA(&AssertionsSpec{Mode: AssertionModeEnv, Env: &AssertionEnvSpec{On: map[string]string{"A=B": "1"}}})},
 		{name: "assert env NUL value", spec: withA(&AssertionsSpec{Mode: AssertionModeEnv, Env: &AssertionEnvSpec{On: map[string]string{"A": "\x00"}}})},
-		{name: "assert tag off only", spec: withA(&AssertionsSpec{Mode: AssertionModeTag, Tag: &AssertionTagSpec{Off: "noassert"}}), ok: true},
-		{name: "assert tag list", spec: withA(&AssertionsSpec{Mode: AssertionModeTag, Tag: &AssertionTagSpec{On: "assert,go1.22,x_y"}}), ok: true},
+		{name: "assert tag off only", spec: withA(&AssertionsSpec{Mode: AssertionModeTag, Tag: &AssertionTagSpec{Off: "noassert"}}), ok: true, cmd: goTestCmd},
+		{name: "assert tag list", spec: withA(&AssertionsSpec{Mode: AssertionModeTag, Tag: &AssertionTagSpec{On: "assert,go1.22,x_y"}}), ok: true, cmd: goTestCmd},
 		{name: "assert tag both empty", spec: withA(&AssertionsSpec{Mode: AssertionModeTag, Tag: &AssertionTagSpec{}})},
 		{name: "assert tag missing block", spec: withA(&AssertionsSpec{Mode: AssertionModeTag})},
 		{name: "assert tag bad char", spec: withA(&AssertionsSpec{Mode: AssertionModeTag, Tag: &AssertionTagSpec{On: "a b"}})},

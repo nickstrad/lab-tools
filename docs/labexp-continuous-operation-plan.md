@@ -344,6 +344,13 @@ commit.
     fixed it), or after a cool-off. The default is 6 h, doubling up to 48 h.
   - A pass returns the item to the rotation. The same fingerprint
     re-quarantines it.
+  - **Known limit (Stage 1 gauntlet, 2026-12-04):** for a seeded item the
+    probation turn is the next chunk of new seeds. A chunk that happens to
+    contain no failing seed passes probation and releases the item, even
+    though the failing seeds may still fail. The item then re-trips as a
+    fresh streak at count 1. Stage 2 follow-up: a seeded item's probation
+    turn should replay the quarantining run's `failed_seeds` at the new
+    commit.
 - **Records:** every transition is an event and a metric,
   `labexp_item_quarantined{repo,experiment}`.
 

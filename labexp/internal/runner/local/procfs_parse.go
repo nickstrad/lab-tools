@@ -17,13 +17,16 @@ func BuildSystemdRunArgs(systemdBin string, argv []string, maxMemoryMB, estCPUMi
 	if maxMemoryMB < 1 {
 		maxMemoryMB = 1
 	}
-	wrapped := make([]string, 0, 10+len(argv))
+	wrapped := make([]string, 0, 12+len(argv))
 	wrapped = append(wrapped,
 		systemdBin,
 		"--user",
 		"--scope",
 		"--quiet",
 		"-p", fmt.Sprintf("MemoryMax=%dM", maxMemoryMB),
+		// Without this a host with swap swaps the process instead of OOM-killing
+		// it, and maxMemoryMb stops being a limit.
+		"-p", "MemorySwapMax=0",
 		"-p", fmt.Sprintf("CPUQuota=%d%%", pct),
 		"--",
 	)

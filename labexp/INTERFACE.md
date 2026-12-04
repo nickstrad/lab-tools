@@ -143,10 +143,10 @@ It describes the artifact the wrapper points at.
 | --- | --- |
 | **Queue turns.** Each enabled item gets turns inside the CPU and memory budget and the host guard (load > 8, < 2.5 GiB free or < 20 GB disk blocks new work). Running work is never killed by the guard. Aging prevents starvation. | supported. The explicit round-robin cycle is plan **B3**. |
 | **Seed cursor.** For each item, seeds advance monotonically and are never repeated or skipped. Chunk size adapts toward `targetDurationSec`. | supported |
-| **Run bundle.** `<artifacts>/<repo>/<slug>/<run-id>/` contains: <ul><li>`manifest.json`: the resolved spec, rendered argv, seeds, commit, toolchain and interface declaration</li><li>`result.json`: status, exit code, signal, seed counts, fingerprint, replay command, metrics and resources</li><li>`stdout.log`, `stderr.log`</li><li>`artifacts/`</li><li>`summary.json` for `custom-json`</li></ul>All of it is written atomically. | supported |
+| **Run bundle.** `<artifacts>/<repo>/<slug>/<run-id>/` contains: <ul><li>`manifest.json`: the resolved spec, rendered argv, seeds, commit, toolchain and interface declaration</li><li>`result.json`: status, exit code, signal, seed counts, fingerprint, failure class, replay command, `failed_seeds`, metrics and resources</li><li>`stdout.log`, `stderr.log`</li><li>`artifacts/`</li><li>`summary.json` for `custom-json`</li><li>`REPRO.md` and `context.json` for every `failed`, `incomplete` or `infra_error` run: the replay command for every failing seed, the raw `REPLAY:`/`PIN:` lines, the assertions declaration, files worth opening and the first 40 failure lines</li></ul>All of it is written atomically. | supported |
 | **Run record.** Rows in the `runs`, `run_resources` and `events` tables, queryable read-only with `labexp query`. The run's inputs are snapshotted for replay. | supported |
 | **Replay.** `labexp replay [--seed N] <run>` repeats the recorded inputs. | supported, but it uses whatever is at `repo.localPath` now. Replaying against the recorded commit's artifact is **B13**. |
-| **Fingerprint and dedup.** Every failure is hashed from normalized output. | supported. Normalizing seeds and separating crash classes is **B2**. |
+| **Fingerprint and dedup.** Every failure is hashed from normalized output. | supported (B2). Seeds are normalized out of the text before hashing and `REPLAY:`/`PIN:` lines are never hashed. Each failure has a **class** (`test`, `panic`, `crash`, `exit`, `timeout`, `timeout-hard`, `oom`, `infra/<reason>`) that is part of the hash, so two classes never share a fingerprint. `labexp fingerprint list` groups them and `labexp fingerprint note` triages them. |
 | **Quarantine.** An item that keeps failing the same way stops getting turns, and the other items keep cycling. | supported (**B5**). A quarantine state separate from `enabled` and automatic probation; see the README section "Quarantine and probation". |
 | **Retention.** Passed runs are kept 14 days and failed runs 90 days, under a 10 GiB cap. The newest run for each fingerprint is never deleted. Rows and `result.json` are kept forever. | supported by `labexp gc`. The daily timer is **B8**. |
 | **Metrics.** The `labexp_*` OTel series feed Grafana's *Lab / Experiments* dashboards. | supported |
@@ -196,8 +196,10 @@ artifact's own names. The wrapper writes those names in `command.argv` and
 - The artifact prints `REPLAY: <command>` for each failing seed. Both repos
   emit it from `simtest.ReplayCommand`, and mini-gateway's `sweep.sh` and
   `race-long.sh` reprint it in their summaries.
-- labexp keeps it as the run's `replay_cmd`. Today it keeps the first
-  failing leaf; recording every failing seed is plan **B2**.
+- labexp keeps the first as the run's `replay_cmd` and records **every**
+  failing seed (from `REPLAY:` and `PIN:` lines and failing `seed=N`
+  subtests) in `result.json` `failed_seeds` and the `run_failed_seeds` table.
+  `REPRO.md` lists each with its `labexp replay --seed N <run-id>` command.
 - An artifact that reports through a summary file puts the command in its
   `replay_cmd` field instead (§4.6).
 
@@ -256,19 +258,31 @@ is for wrapper-side shims only. An artifact doesn't read it.
 
 ### 4.7 Exit codes, timeouts, crashes (AC §7, §8)
 
-- **What labexp does with exit status today:**
-  - Any non-zero exit is `failed`.
-  - Mapping `2` (usage or setup error, AC §7) to `infra` is **reserved
-    (B2)**. Until then, a setup error looks like a test failure.
+- **What labexp does with exit status:**
+  - Any other non-zero exit is `failed`.
+  - With the `exit-code` and `custom-json` parsers, exit `2` (usage or
+    setup error, AC §7) is `infra_error` with class `infra/setup`. A
+    `go-test-json` run that fails to build (`[build failed]`) is
+    `infra_error` / `infra/build`, and `[setup failed]` is `infra/setup`.
 - **Timeouts:** keep the entrypoint's own timeout (for Go, `-timeout` in
   argv) shorter than `resources.timeoutSec`. Go then prints every
   goroutine's stack before labexp's hard limit applies. A run killed by
-  labexp's limit is `incomplete` and has no stack.
-- **What labexp captures today:**
+  labexp's limit is `incomplete` / `timeout-hard`: labexp sends SIGQUIT to
+  the process group first (Go then dumps every stack), waits 5 s, then
+  SIGKILL. Its fingerprint is the last running test.
+- **What labexp captures:**
   - The full output of a panic, a SIGSEGV or a go-test timeout is in
-    `stdout.log`. This was verified in the plan's probes.
-  - **However,** SIGSEGV, `os.Exit` and a go-test timeout currently share
-    one fingerprint. Classifying crashes is plan **B2**.
+    `stdout.log`.
+  - Each ends as its own class, with its own fingerprint: `panic` (message
+    plus top in-repo frames), `crash` (signal or `fatal error:` plus top
+    frames; a SIGKILL labexp did not send is also `crash`), `exit` (the
+    test binary ended with a test still running, e.g. `os.Exit`: exit
+    code plus last running test), `timeout` (go `-timeout`: test names plus
+    stuck frames) and `oom`. `oom` comes from the cgroup `memory.events`
+    `oom_kill` counter only, so it needs `--systemd-cgroups`; the scope is
+    started with `MemorySwapMax=0` so `maxMemoryMb` is a real limit.
+  - With `go test -json` the test binary's own exit status is not
+    reported, so `exit` uses go test's exit code.
 - **Configuration** reaches the entrypoint through the inputs it declares
   (AC §4). Knobs (§6) depend on that.
 - **Test seams** such as mini-gateway's `SWEEP_GO` or `FUZZ_GO` are for the
@@ -457,7 +471,7 @@ interface:
 | `run` | supported | A command plus a parser, with exit status per §4.7. | Queue turns, the run bundle and record, resource profile, fingerprint, retention. | — |
 | `seeded-sweep` | supported | `range`/`loop` seed wiring (§4.1). | A seed cursor that never repeats; adaptive chunk size; seeds in the record; `replay --seed`. | — |
 | `property` | supported | A property test that takes its seed (`-rapid.seed={{.Seed}}`). | Same as `seeded-sweep`; rapid's fail-file output is kept in the logs. | — |
-| `replay-line` | supported | `REPLAY:` lines (§4.2). | `replay_cmd` in the record and `result.json`. | B2 (every failing seed) |
+| `replay-line` | supported | `REPLAY:` lines (§4.2). | `replay_cmd` in the record and `result.json`; every failing seed in `failed_seeds`. | — |
 | `pinned-seeds` | supported (artifact side) | `testdata/seeds.txt`, run first, plus `PIN:` lines (§4.3). | Pins rerun in every chunk of the rotation for free. | V3 |
 | `determinism-check` | reserved | Run each seed twice and compare digests (§4.4). | Run record flag; labexp re-checks a sampled seed. | B2 |
 | `artifacts-dir` | supported | Diagnostic files under `{{.ArtifactDir}}` (§4.5). | Kept in the bundle and covered by retention; the newest run per fingerprint is never deleted. | — |

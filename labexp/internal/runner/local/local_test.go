@@ -623,6 +623,7 @@ func TestSystemdWrapFallbackAndRequiredError(t *testing.T) {
 	want := []string{
 		"/usr/bin/systemd-run", "--user", "--scope", "--quiet",
 		"-p", "MemoryMax=1536M",
+		"-p", "MemorySwapMax=0",
 		"-p", "CPUQuota=150%",
 		"--", "go", "test", "./...",
 	}
@@ -926,7 +927,7 @@ func TestHardTimeoutIsIncompleteTimeoutHardWithStackDump(t *testing.T) {
 	base, count := int64(1), int64(3)
 	req := baseRequest(t, domain.SeedModeLoop, helperArgv("seed-check", "-seed", "{{.Seed}}"))
 	req.SeedBase, req.SeedCount = &base, &count
-	req.Experiment.Spec.Command.Env["SLEEP_ON_SEED"] = "2"
+	req.Experiment.Spec.Command.Env["SLEEP_ON_SEED"] = "1"
 	req.Experiment.Spec.Resources.TimeoutSec = 1
 
 	res, err := r.Execute(context.Background(), req)
@@ -939,8 +940,8 @@ func TestHardTimeoutIsIncompleteTimeoutHardWithStackDump(t *testing.T) {
 	if res.Parsed.FailureClass != domain.ClassTimeoutHard || res.Parsed.FailureFingerprint == "" {
 		t.Fatalf("class/fingerprint = %q/%q", res.Parsed.FailureClass, res.Parsed.FailureFingerprint)
 	}
-	if len(res.Parsed.FailedSeeds) != 1 || res.Parsed.FailedSeeds[0].Seed != 2 {
-		t.Fatalf("failed seeds = %+v, want the hung seed 2", res.Parsed.FailedSeeds)
+	if len(res.Parsed.FailedSeeds) != 1 || res.Parsed.FailedSeeds[0].Seed != 1 {
+		t.Fatalf("failed seeds = %+v, want the hung seed 1", res.Parsed.FailedSeeds)
 	}
 	// SIGQUIT made the Go helper dump its goroutines before it was killed.
 	stderr, _ := os.ReadFile(filepath.Join(req.ArtifactDir, "stderr.log"))

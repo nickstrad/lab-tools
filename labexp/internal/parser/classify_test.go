@@ -261,3 +261,23 @@ func TestFailureExcerptStartsAtFirstFailure(t *testing.T) {
 		t.Fatalf("build excerpt = %q", ex)
 	}
 }
+
+func TestFailureExcerptKeepsFailingTestAssertionLines(t *testing.T) {
+	open := func() *strings.Reader { return strings.NewReader(string(loadJSON(t, "seeded-8-20.json"))) }
+	ex := FailureExcerpt(domain.ParserGoTestJSON, open(), nil, MaxExcerptLines)
+	joined := strings.Join(ex, "\n")
+	for _, want := range []string{"seed=10: invariant violated", "seed=17: invariant violated", "REPLAY: go test . -run '^TestSeeded$/^seed=10$'"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("excerpt missing %q:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "seed=9") || strings.Contains(joined, "=== RUN") || strings.Contains(joined, "--- PASS") {
+		t.Errorf("excerpt must not carry passing seeds:\n%s", joined)
+	}
+	if got := FailureExcerpt(domain.ParserGoTestJSON, open(), nil, 3); len(got) != 3 {
+		t.Errorf("max not honoured: %d lines", len(got))
+	}
+	if got := FailureExcerpt(domain.ParserExitCode, nil, strings.NewReader("\n  \nfirst\nsecond\n"), 5); len(got) != 2 || got[0] != "first" {
+		t.Errorf("stderr excerpt = %q", got)
+	}
+}

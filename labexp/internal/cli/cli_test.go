@@ -25,6 +25,13 @@ func TestJSONCommandContract(t *testing.T) {
 		{[]string{"campaign", "list", "--json"}, 0, true},
 		{[]string{"queue", "list", "--json"}, 0, true},
 		{[]string{"runs", "list", "--json"}, 0, true},
+		{[]string{"fingerprint", "list", "--json"}, 0, true},
+		{[]string{"fingerprint", "list", "--experiment", "a/b", "--json"}, 1, false},
+		{[]string{"fingerprint", "list", "--since", "yesterday", "--json"}, 2, false},
+		{[]string{"fingerprint", "note", "a/b", "fp", "--json"}, 2, false},
+		{[]string{"fingerprint", "note", "a/b", "fp", "--state", "bogus", "--json"}, 2, false},
+		{[]string{"fingerprint", "note", "a/b", "fp", "--state", "fixed-in", "--json"}, 2, false},
+		{[]string{"fingerprint", "note", "a/b", "fp", "--state", "wontfix", "--json"}, 1, false},
 		{[]string{"--json", "unknown-command"}, 2, false},
 		{[]string{"runs", "show", "--json", "999"}, 1, false},
 	} {

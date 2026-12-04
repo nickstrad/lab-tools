@@ -461,62 +461,96 @@ func firstNonEmptyLines(r io.Reader, max int) []string {
 	return out
 }
 
-var reExcerptMarker = regexp.MustCompile(`^\s*(?:--- FAIL|panic:|fatal error:|SIG[A-Z0-9]+:|signal: |FAIL\b)`)
-
+// goTestExcerpt reads go test -json events as a stream and returns the first
+// max output lines of the tests that did not pass (in the order they started),
+// then package-level output; build errors come first when the build failed.
+// Output of passing tests is dropped as soon as they pass.
 func goTestExcerpt(r io.Reader, max int) []string {
-	var build, all []string
-	start := -1
+	var (
+		build, pkg []string
+		order      []string
+		tests      = make(map[string]*excerptTest)
+	)
+	add := func(dst *[]string, text string) {
+		if isInformativeGoTestLine(text) && len(*dst) < max {
+			*dst = append(*dst, sanitizeSingleLine(text, domain.MaxLineLen))
+		}
+	}
 	sc := newLineScanner(r)
 	for sc.Scan() {
 		raw := strings.TrimSpace(sc.Text())
 		if raw == "" {
 			continue
 		}
-		text, isBuild := raw, false
-		if raw[0] == '{' {
-			var ev goTestEvent
-			if json.Unmarshal([]byte(raw), &ev) != nil {
-				// not an event; keep the raw line
-			} else if ev.Action == "build-output" {
-				text, isBuild = strings.TrimRight(ev.Output, "\r\n"), true
-			} else if ev.Action == "output" {
-				text = strings.TrimRight(ev.Output, "\r\n")
-			} else {
-				continue
-			}
-		}
-		if strings.TrimSpace(text) == "" {
+		if raw[0] != '{' {
+			add(&pkg, raw)
 			continue
 		}
-		if isBuild {
-			if len(build) < max {
+		var ev goTestEvent
+		if json.Unmarshal([]byte(raw), &ev) != nil {
+			add(&pkg, raw)
+			continue
+		}
+		text := strings.TrimRight(ev.Output, "\r\n")
+		switch {
+		case ev.Action == "build-output":
+			if strings.TrimSpace(text) != "" && len(build) < max {
 				build = append(build, sanitizeSingleLine(text, domain.MaxLineLen))
 			}
+		case ev.Test == "" && ev.Action == "output":
+			add(&pkg, text)
+		case ev.Test != "":
+			tl := tests[ev.Test]
+			if tl == nil {
+				tl = &excerptTest{}
+				tests[ev.Test] = tl
+				order = append(order, ev.Test)
+			}
+			switch ev.Action {
+			case "output":
+				add(&tl.lines, text)
+			case "pass", "skip":
+				delete(tests, ev.Test)
+			case "fail":
+				tl.terminal = "fail"
+			}
+		}
+	}
+	if len(build) > 0 {
+		return build
+	}
+	var out []string
+	for _, name := range order {
+		tl := tests[name]
+		if tl == nil {
 			continue
 		}
-		if !isInformativeGoTestLine(text) {
+		// Parent tests repeat their children's failure; only leaves (and tests
+		// that never finished) carry the detail.
+		if tl.terminal == "fail" && hasChild(tests, name) {
 			continue
 		}
-		if start < 0 && reExcerptMarker.MatchString(text) {
-			start = len(all)
-		}
-		if start >= 0 && len(all)-start >= max {
+		out = append(out, tl.lines...)
+		if len(out) >= max {
 			break
 		}
-		if start < 0 && len(all) >= 4*max {
-			all = slices.Clone(all[len(all)-2*max:]) // keep a tail for the no-marker case
+	}
+	out = append(out, pkg...)
+	return firstN(out, max)
+}
+
+type excerptTest struct {
+	lines    []string
+	terminal string
+}
+
+func hasChild(tests map[string]*excerptTest, name string) bool {
+	for other := range tests {
+		if strings.HasPrefix(other, name+"/") {
+			return true
 		}
-		all = append(all, sanitizeSingleLine(text, domain.MaxLineLen))
 	}
-	switch {
-	case len(build) > 0:
-		return build
-	case start >= 0:
-		return firstN(all[start:], max)
-	case len(all) > max:
-		return all[len(all)-max:]
-	}
-	return all
+	return false
 }
 
 // normalizeSourceLines strips line and column numbers from compiler output so

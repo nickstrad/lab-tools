@@ -19,3 +19,5 @@ fold into that tool later.
 | --- | --- | --- | --- | --- |
 | [sqlite-profiles-and-failures.sql](sqlite-profiles-and-failures.sql) | Resource profiles and failure counts | labexp SQLite | Neon, 2026-12-03 | Available through `labexp query` |
 | [csv-run-summary.sql](csv-run-summary.sql) | Run totals across CSV segments | DuckDB over CSV | Neon, 2026-12-03 | No |
+| [failures-by-fingerprint.sql](failures-by-fingerprint.sql) | Distinct failures per experiment: class, count, first/last run and seen, commits, triage note | labexp SQLite | Claude Sonnet 5.5, 2026-12-04 | Yes: `labexp fingerprint list` |
+| [new-fingerprints-since.sql](new-fingerprints-since.sql) | Fingerprints that first appeared at or after a time | labexp SQLite | Claude Sonnet 5.5, 2026-12-04 | Partly: `labexp fingerprint list --since` (runs since T, not first-ever) |

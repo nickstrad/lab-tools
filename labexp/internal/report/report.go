@@ -43,7 +43,7 @@ const (
 	levelDown              = "DOWN"
 	timeLayoutHuman        = "2006-01-02 15:04:05Z"
 	unknown                = "unknown"
-	notePresentRotationTbl = "rotation_state" // TODO(orchestrator): confirm B3's cycle table name after B3 lands.
+	notePresentRotationTbl = "rotation_state" // B3's single-row cycle table (confirmed at integration).
 )
 
 // Options configure one report run. Zero values mean the documented default.
@@ -423,9 +423,8 @@ func latestActivity(ctx context.Context, db *roDB, heartbeat string) (time.Time,
 }
 
 func rotationInfo(ctx context.Context, db *roDB) RotationInfo {
-	// TODO(orchestrator): B3 owns the rotation schema. Until it lands, read the
-	// cycle number from table rotation_state(cycle) or, failing that, from the
-	// newest rotation.* event payload's "cycle". Adjust names after B3 merges.
+	// B3's schema: table rotation_state(cycle); fall back to the newest
+	// rotation.* event payload's "cycle" (names confirmed at integration).
 	if cols := db.columns(ctx, notePresentRotationTbl); cols["cycle"] {
 		var n sql.NullInt64
 		if db.db.QueryRowContext(ctx, `SELECT MAX(cycle) FROM `+notePresentRotationTbl).Scan(&n) == nil && n.Valid {

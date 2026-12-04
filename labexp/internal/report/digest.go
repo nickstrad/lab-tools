@@ -107,9 +107,8 @@ func BuildDigest(ctx context.Context, o Options) (*Digest, error) {
 	}
 	d.SeedsSwept = seeds.Int64
 
-	// TODO(orchestrator): B3 emits the cycle events. Until it lands this counts
-	// rotation.cycle_completed events and stays null when the store has no
-	// rotation.* events at all. Adjust the event name after B3 merges.
+	// Counts B3's rotation.cycle_completed events; null when the store has no
+	// rotation.* events at all (event name confirmed at integration).
 	var anyRot int64
 	_ = db.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE event_type LIKE 'rotation.%'`).Scan(&anyRot)
 	if anyRot > 0 {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 )
@@ -263,30 +264,31 @@ func (q QueueItem) LeaseExpired(now time.Time) bool {
 
 // Run records one concrete execution attempt of an experiment.
 type Run struct {
-	ID                 int64      `json:"id"`
-	QueueItemID        *int64     `json:"queue_item_id,omitempty"`
-	CampaignID         *int64     `json:"campaign_id,omitempty"`
-	ExperimentID       int64      `json:"experiment_id"`
-	Attempt            int        `json:"attempt"`
-	Backend            Backend    `json:"backend"`
-	GitCommit          string     `json:"git_commit"`
-	ImageDigest        string     `json:"image_digest"`
-	Toolchain          string     `json:"toolchain"`
-	Argv               []string   `json:"argv"`
-	SeedBase           *int64     `json:"seed_base,omitempty"`
-	SeedCount          *int64     `json:"seed_count,omitempty"`
-	SeedsPassed        int64      `json:"seeds_passed"`
-	SeedsFailed        int64      `json:"seeds_failed"`
-	SeedsSkipped       int64      `json:"seeds_skipped"`
-	Status             RunStatus  `json:"status"`
-	ExitCode           *int       `json:"exit_code,omitempty"`
-	Signal             string     `json:"signal,omitempty"`
-	FailureFingerprint string     `json:"failure_fingerprint"`
-	ReplayCmd          string     `json:"replay_cmd"`
-	ArtifactDir        string     `json:"artifact_dir"`
-	StartedAt          time.Time  `json:"started_at"`
-	FinishedAt         *time.Time `json:"finished_at,omitempty"`
-	DurationMS         *int64     `json:"duration_ms,omitempty"`
+	ID                 int64        `json:"id"`
+	QueueItemID        *int64       `json:"queue_item_id,omitempty"`
+	CampaignID         *int64       `json:"campaign_id,omitempty"`
+	ExperimentID       int64        `json:"experiment_id"`
+	Attempt            int          `json:"attempt"`
+	Backend            Backend      `json:"backend"`
+	GitCommit          string       `json:"git_commit"`
+	ImageDigest        string       `json:"image_digest"`
+	Toolchain          string       `json:"toolchain"`
+	Argv               []string     `json:"argv"`
+	SeedBase           *int64       `json:"seed_base,omitempty"`
+	SeedCount          *int64       `json:"seed_count,omitempty"`
+	SeedsPassed        int64        `json:"seeds_passed"`
+	SeedsFailed        int64        `json:"seeds_failed"`
+	SeedsSkipped       int64        `json:"seeds_skipped"`
+	Status             RunStatus    `json:"status"`
+	ExitCode           *int         `json:"exit_code,omitempty"`
+	Signal             string       `json:"signal,omitempty"`
+	FailureFingerprint string       `json:"failure_fingerprint"`
+	FailureClass       FailureClass `json:"failure_class,omitempty"`
+	ReplayCmd          string       `json:"replay_cmd"`
+	ArtifactDir        string       `json:"artifact_dir"`
+	StartedAt          time.Time    `json:"started_at"`
+	FinishedAt         *time.Time   `json:"finished_at,omitempty"`
+	DurationMS         *int64       `json:"duration_ms,omitempty"`
 }
 
 // Validate checks Run invariants.
@@ -333,6 +335,12 @@ func (r Run) Validate() error {
 	}
 	if _, err := CleanLine("run.artifact_dir", r.ArtifactDir, MaxPathLen); err != nil || strings.TrimSpace(r.ArtifactDir) == "" {
 		return invalid("run.artifact_dir is required")
+	}
+	if err := r.FailureClass.Validate(); err != nil {
+		return err
+	}
+	if r.Status == RunPassed && r.FailureClass != ClassNone {
+		return invalid("run.failure_class %q is set on a passed run", r.FailureClass)
 	}
 	for _, field := range []struct {
 		name  string
@@ -480,11 +488,22 @@ type ParseResult struct {
 	FailureFingerprint string             `json:"failure_fingerprint,omitempty"`
 	ReplayCmd          string             `json:"replay_cmd,omitempty"`
 	Metrics            map[string]float64 `json:"metrics,omitempty"`
+	// FailureClass is set by parsers that can classify from output alone;
+	// the runner may refine it with signal, timeout and cgroup evidence.
+	FailureClass FailureClass `json:"failure_class,omitempty"`
+	// FailedSeeds lists every failing seed found in the output. ReplayCmd
+	// keeps the first one's command.
+	FailedSeeds []FailedSeed `json:"failed_seeds,omitempty"`
+	// LastRunningTest is the test that had started but not finished when the
+	// output ended (go-test-json); the runner uses it for exit, oom and
+	// timeout-hard fingerprints.
+	LastRunningTest string `json:"last_running_test,omitempty"`
 }
 
 // Clone returns a deep copy of p.
 func (p ParseResult) Clone() ParseResult {
 	out := p
+	out.FailedSeeds = slices.Clone(p.FailedSeeds)
 	if p.Metrics != nil {
 		out.Metrics = make(map[string]float64, len(p.Metrics))
 		maps.Copy(out.Metrics, p.Metrics)
@@ -501,6 +520,20 @@ func (p ParseResult) Validate() error {
 		return err
 	}
 	if _, err := CleanLine("parse_result.replay_cmd", p.ReplayCmd, MaxTextLen); err != nil {
+		return err
+	}
+	if err := p.FailureClass.Validate(); err != nil {
+		return err
+	}
+	if len(p.FailedSeeds) > MaxFailedSeeds {
+		return invalid("parse_result.failed_seeds has %d entries, max is %d", len(p.FailedSeeds), MaxFailedSeeds)
+	}
+	for _, fs := range p.FailedSeeds {
+		if err := fs.Validate(); err != nil {
+			return err
+		}
+	}
+	if _, err := CleanLine("parse_result.last_running_test", p.LastRunningTest, MaxLineLen); err != nil {
 		return err
 	}
 	if len(p.Metrics) > MaxCustomMetrics {

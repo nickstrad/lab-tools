@@ -1,0 +1,139 @@
+{"Time":"2026-12-04T21:58:58.445322182Z","Action":"start","Package":"toy"}
+{"Time":"2026-12-04T21:58:58.447363171Z","Action":"run","Package":"toy","Test":"TestSegv"}
+{"Time":"2026-12-04T21:58:58.447374742Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"=== RUN   TestSegv\n"}
+{"Time":"2026-12-04T21:58:58.449476865Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"SIGSEGV: segmentation violation\n"}
+{"Time":"2026-12-04T21:58:58.449488757Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"PC=0x408fee m=0 sigcode=0 addr=0x3e8000b94c8\n"}
+{"Time":"2026-12-04T21:58:58.449495249Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\n"}
+{"Time":"2026-12-04T21:58:58.449502582Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"goroutine 7 gp=0x902aa1c7860 m=0 mp=0x6d8f00 [running]:\n"}
+{"Time":"2026-12-04T21:58:58.449509255Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"internal/runtime/syscall/linux.Syscall6()\n"}
+{"Time":"2026-12-04T21:58:58.44951731Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/internal/runtime/syscall/linux/asm_linux_amd64.s:36 +0xe fp=0x902aa22ae58 sp=0x902aa22ae50 pc=0x408fee\n"}
+{"Time":"2026-12-04T21:58:58.449546624Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"syscall.RawSyscall6(0x755?, 0x754?, 0x4eaec0?, 0x674998?, 0x6b41c0?, 0x902aa1d4268?, 0x4eaeed?)\n"}
+{"Time":"2026-12-04T21:58:58.449561232Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/syscall/syscall_linux.go:65 +0xd fp=0x902aa22aea0 sp=0x902aa22ae58 pc=0x49746d\n"}
+{"Time":"2026-12-04T21:58:58.449577472Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"syscall.RawSyscall(0xf?, 0x5c6452?, 0x27?, 0x755?)\n"}
+{"Time":"2026-12-04T21:58:58.449592259Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/syscall/syscall_linux.go:56 +0x15 fp=0x902aa22aee8 sp=0x902aa22aea0 pc=0x497455\n"}
+{"Time":"2026-12-04T21:58:58.449602058Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"syscall.Kill(0x27?, 0x0?)\n"}
+{"Time":"2026-12-04T21:58:58.449615392Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/syscall/zsyscall_linux_amd64.go:611 +0x25 fp=0x902aa22af18 sp=0x902aa22aee8 pc=0x496565\n"}
+{"Time":"2026-12-04T21:58:58.449622395Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"toy.KillSelf()\n"}
+{"Time":"2026-12-04T21:58:58.449634147Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/work/toy/toy.go:6 +0x46 fp=0x902aa22af58 sp=0x902aa22af18 pc=0x52e926\n"}
+{"Time":"2026-12-04T21:58:58.44964105Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"toy.TestSegv(0x902aa31c248?)\n"}
+{"Time":"2026-12-04T21:58:58.449657651Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/work/toy/toy_test.go:18 +0x13 fp=0x902aa22af70 sp=0x902aa22af58 pc=0x52e9d3\n"}
+{"Time":"2026-12-04T21:58:58.449664895Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"testing.tRunner(0x902aa31c248, 0x5940c8)\n"}
+{"Time":"2026-12-04T21:58:58.449674472Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/testing/testing.go:2036 +0xea fp=0x902aa22afc0 sp=0x902aa22af70 pc=0x4eafaa\n"}
+{"Time":"2026-12-04T21:58:58.449683259Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"testing.(*T).Run.gowrap1()\n"}
+{"Time":"2026-12-04T21:58:58.449691905Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/testing/testing.go:2101 +0x1b fp=0x902aa22afe0 sp=0x902aa22afc0 pc=0x4ec13b\n"}
+{"Time":"2026-12-04T21:58:58.449700351Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-04T21:58:58.449712072Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/asm_amd64.s:1771 +0x1 fp=0x902aa22afe8 sp=0x902aa22afe0 pc=0x48a701\n"}
+{"Time":"2026-12-04T21:58:58.449727201Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"created by testing.(*T).Run in goroutine 1\n"}
+{"Time":"2026-12-04T21:58:58.449735115Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/testing/testing.go:2101 +0x4c5\n"}
+{"Time":"2026-12-04T21:58:58.449745254Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\n"}
+{"Time":"2026-12-04T21:58:58.449752518Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"goroutine 1 gp=0x902aa1c61e0 m=nil [chan receive]:\n"}
+{"Time":"2026-12-04T21:58:58.44975893Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.gopark(0x3000000596678?, 0x3003677930420?, 0x20?, 0x4?, 0x783677927108?)\n"}
+{"Time":"2026-12-04T21:58:58.449772114Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:462 +0xce fp=0x902aa313990 sp=0x902aa313970 pc=0x483a6e\n"}
+{"Time":"2026-12-04T21:58:58.449784447Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.chanrecv(0x902aa1e6300, 0x902aa313a77, 0x1)\n"}
+{"Time":"2026-12-04T21:58:58.449799164Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/chan.go:667 +0x4ae fp=0x902aa313a08 sp=0x902aa313990 pc=0x4168ee\n"}
+{"Time":"2026-12-04T21:58:58.449808632Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.chanrecv1(0x6d7940?, 0x59cd60?)\n"}
+{"Time":"2026-12-04T21:58:58.449822468Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/chan.go:509 +0x12 fp=0x902aa313a30 sp=0x902aa313a08 pc=0x416432\n"}
+{"Time":"2026-12-04T21:58:58.449841253Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"testing.(*T).Run(0x902aa31c008, {0x586978?, 0x0?}, 0x5940c8)\n"}
+{"Time":"2026-12-04T21:58:58.449856621Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/testing/testing.go:2109 +0x4e5 fp=0x902aa313b08 sp=0x902aa313a30 pc=0x4ebfc5\n"}
+{"Time":"2026-12-04T21:58:58.449863584Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"testing.runTests.func1(0x902aa31c008)\n"}
+{"Time":"2026-12-04T21:58:58.449874515Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/testing/testing.go:2585 +0x3e fp=0x902aa313b50 sp=0x902aa313b08 pc=0x4ee35e\n"}
+{"Time":"2026-12-04T21:58:58.449881337Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"testing.tRunner(0x902aa31c008, 0x902aa313c58)\n"}
+{"Time":"2026-12-04T21:58:58.449895844Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/testing/testing.go:2036 +0xea fp=0x902aa313ba0 sp=0x902aa313b50 pc=0x4eafaa\n"}
+{"Time":"2026-12-04T21:58:58.449938003Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"testing.runTests({0x585eb9, 0x3}, {0x585eb9, 0x3}, 0x902aa1d2060, {0x6d2360, 0x8, 0x8}, {0xc2bcec5e9aa8b588, 0x8bb2cada0b, ...})\n"}
+{"Time":"2026-12-04T21:58:58.449952279Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/testing/testing.go:2583 +0x505 fp=0x902aa313c88 sp=0x902aa313ba0 pc=0x4ee225\n"}
+{"Time":"2026-12-04T21:58:58.449959062Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"testing.(*M).Run(0x902aa260140)\n"}
+{"Time":"2026-12-04T21:58:58.449973238Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/testing/testing.go:2443 +0x6ac fp=0x902aa313ec8 sp=0x902aa313c88 pc=0x4ecbac\n"}
+{"Time":"2026-12-04T21:58:58.449980201Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"main.main()\n"}
+{"Time":"2026-12-04T21:58:58.449991062Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t_testmain.go:60 +0x9b fp=0x902aa313f48 sp=0x902aa313ec8 pc=0x52f0db\n"}
+{"Time":"2026-12-04T21:58:58.449998005Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.main()\n"}
+{"Time":"2026-12-04T21:58:58.450009877Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:290 +0x2d5 fp=0x902aa313fe0 sp=0x902aa313f48 pc=0x44ec75\n"}
+{"Time":"2026-12-04T21:58:58.450020637Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-04T21:58:58.450030074Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/asm_amd64.s:1771 +0x1 fp=0x902aa313fe8 sp=0x902aa313fe0 pc=0x48a701\n"}
+{"Time":"2026-12-04T21:58:58.450036947Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\n"}
+{"Time":"2026-12-04T21:58:58.450050282Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"goroutine 2 gp=0x902aa1c6780 m=nil [force gc (idle)]:\n"}
+{"Time":"2026-12-04T21:58:58.450068676Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.gopark(0x0?, 0x0?, 0x0?, 0x0?, 0x0?)\n"}
+{"Time":"2026-12-04T21:58:58.450082852Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:462 +0xce fp=0x902aa228fa8 sp=0x902aa228f88 pc=0x483a6e\n"}
+{"Time":"2026-12-04T21:58:58.450089695Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.goparkunlock(...)\n"}
+{"Time":"2026-12-04T21:58:58.450095977Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:468\n"}
+{"Time":"2026-12-04T21:58:58.45010306Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.forcegchelper()\n"}
+{"Time":"2026-12-04T21:58:58.450111546Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:375 +0xb3 fp=0x902aa228fe0 sp=0x902aa228fa8 pc=0x44ef93\n"}
+{"Time":"2026-12-04T21:58:58.450118619Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-04T21:58:58.450133026Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/asm_amd64.s:1771 +0x1 fp=0x902aa228fe8 sp=0x902aa228fe0 pc=0x48a701\n"}
+{"Time":"2026-12-04T21:58:58.450139778Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"created by runtime.init.7 in goroutine 1\n"}
+{"Time":"2026-12-04T21:58:58.45014607Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:363 +0x1a\n"}
+{"Time":"2026-12-04T21:58:58.450152873Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\n"}
+{"Time":"2026-12-04T21:58:58.450158984Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"goroutine 3 gp=0x902aa1c6d20 m=nil [GC sweep wait]:\n"}
+{"Time":"2026-12-04T21:58:58.450177138Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.gopark(0x0?, 0x0?, 0x0?, 0x0?, 0x0?)\n"}
+{"Time":"2026-12-04T21:58:58.450193148Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:462 +0xce fp=0x902aa229788 sp=0x902aa229768 pc=0x483a6e\n"}
+{"Time":"2026-12-04T21:58:58.45019992Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.goparkunlock(...)\n"}
+{"Time":"2026-12-04T21:58:58.450206172Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:468\n"}
+{"Time":"2026-12-04T21:58:58.450213135Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.bgsweep(0x902aa1e6080)\n"}
+{"Time":"2026-12-04T21:58:58.450222743Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/mgcsweep.go:279 +0x94 fp=0x902aa2297c8 sp=0x902aa229788 pc=0x436ed4\n"}
+{"Time":"2026-12-04T21:58:58.450229616Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.gcenable.gowrap1()\n"}
+{"Time":"2026-12-04T21:58:58.450239935Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/mgc.go:214 +0x17 fp=0x902aa2297e0 sp=0x902aa2297c8 pc=0x4282f7\n"}
+{"Time":"2026-12-04T21:58:58.450246778Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-04T21:58:58.450261134Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/asm_amd64.s:1771 +0x1 fp=0x902aa2297e8 sp=0x902aa2297e0 pc=0x48a701\n"}
+{"Time":"2026-12-04T21:58:58.450271704Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"created by runtime.gcenable in goroutine 1\n"}
+{"Time":"2026-12-04T21:58:58.450278286Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/mgc.go:214 +0x66\n"}
+{"Time":"2026-12-04T21:58:58.450283636Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\n"}
+{"Time":"2026-12-04T21:58:58.450290249Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"goroutine 4 gp=0x902aa1c6f00 m=nil [GC scavenge wait]:\n"}
+{"Time":"2026-12-04T21:58:58.450302602Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.gopark(0x902aa1e6080?, 0x5948b0?, 0x1?, 0x0?, 0x902aa1c6f00?)\n"}
+{"Time":"2026-12-04T21:58:58.450317449Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:462 +0xce fp=0x902aa229f78 sp=0x902aa229f58 pc=0x483a6e\n"}
+{"Time":"2026-12-04T21:58:58.450324332Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.goparkunlock(...)\n"}
+{"Time":"2026-12-04T21:58:58.450330644Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:468\n"}
+{"Time":"2026-12-04T21:58:58.450337587Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.(*scavengerState).park(0x6d7be0)\n"}
+{"Time":"2026-12-04T21:58:58.450347024Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/mgcscavenge.go:425 +0x49 fp=0x902aa229fa8 sp=0x902aa229f78 pc=0x434a09\n"}
+{"Time":"2026-12-04T21:58:58.450355169Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.bgscavenge(0x902aa1e6080)\n"}
+{"Time":"2026-12-04T21:58:58.450365619Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/mgcscavenge.go:653 +0x3c fp=0x902aa229fc8 sp=0x902aa229fa8 pc=0x434f7c\n"}
+{"Time":"2026-12-04T21:58:58.450372562Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.gcenable.gowrap2()\n"}
+{"Time":"2026-12-04T21:58:58.4503826Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/mgc.go:215 +0x17 fp=0x902aa229fe0 sp=0x902aa229fc8 pc=0x4282b7\n"}
+{"Time":"2026-12-04T21:58:58.450390565Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-04T21:58:58.450401496Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/asm_amd64.s:1771 +0x1 fp=0x902aa229fe8 sp=0x902aa229fe0 pc=0x48a701\n"}
+{"Time":"2026-12-04T21:58:58.450408198Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"created by runtime.gcenable in goroutine 1\n"}
+{"Time":"2026-12-04T21:58:58.450416664Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/mgc.go:215 +0xa5\n"}
+{"Time":"2026-12-04T21:58:58.450423487Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\n"}
+{"Time":"2026-12-04T21:58:58.450429728Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"goroutine 5 gp=0x902aa1c74a0 m=nil [GOMAXPROCS updater (idle)]:\n"}
+{"Time":"2026-12-04T21:58:58.450442582Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.gopark(0x0?, 0x0?, 0x0?, 0x0?, 0x0?)\n"}
+{"Time":"2026-12-04T21:58:58.450456558Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:462 +0xce fp=0x902aa22a788 sp=0x902aa22a768 pc=0x483a6e\n"}
+{"Time":"2026-12-04T21:58:58.4504631Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.goparkunlock(...)\n"}
+{"Time":"2026-12-04T21:58:58.450469232Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:468\n"}
+{"Time":"2026-12-04T21:58:58.450476245Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.updateMaxProcsGoroutine()\n"}
+{"Time":"2026-12-04T21:58:58.450485332Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:7095 +0xe7 fp=0x902aa22a7e0 sp=0x902aa22a788 pc=0x45d487\n"}
+{"Time":"2026-12-04T21:58:58.450493557Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-04T21:58:58.450501442Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/asm_amd64.s:1771 +0x1 fp=0x902aa22a7e8 sp=0x902aa22a7e0 pc=0x48a701\n"}
+{"Time":"2026-12-04T21:58:58.450508515Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"created by runtime.defaultGOMAXPROCSUpdateEnable in goroutine 1\n"}
+{"Time":"2026-12-04T21:58:58.450512542Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:7083 +0x37\n"}
+{"Time":"2026-12-04T21:58:58.450515828Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\n"}
+{"Time":"2026-12-04T21:58:58.450518944Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"goroutine 6 gp=0x902aa1c7680 m=nil [finalizer wait]:\n"}
+{"Time":"2026-12-04T21:58:58.450524094Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.gopark(0x45e4d5?, 0x6f8d20?, 0x13?, 0x0?, 0x902aa228670?)\n"}
+{"Time":"2026-12-04T21:58:58.450531017Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/proc.go:462 +0xce fp=0x902aa228620 sp=0x902aa228600 pc=0x483a6e\n"}
+{"Time":"2026-12-04T21:58:58.450534433Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.runFinalizers()\n"}
+{"Time":"2026-12-04T21:58:58.450539823Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/mfinal.go:210 +0x107 fp=0x902aa2287e0 sp=0x902aa228620 pc=0x427307\n"}
+{"Time":"2026-12-04T21:58:58.450543029Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"runtime.goexit({})\n"}
+{"Time":"2026-12-04T21:58:58.45054896Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/asm_amd64.s:1771 +0x1 fp=0x902aa2287e8 sp=0x902aa2287e0 pc=0x48a701\n"}
+{"Time":"2026-12-04T21:58:58.450552366Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"created by runtime.createfing in goroutine 1\n"}
+{"Time":"2026-12-04T21:58:58.450555412Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\t/usr/lib/go-1.26/src/runtime/mfinal.go:172 +0x3d\n"}
+{"Time":"2026-12-04T21:58:58.450557957Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"\n"}
+{"Time":"2026-12-04T21:58:58.450560862Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"rax    0x0\n"}
+{"Time":"2026-12-04T21:58:58.450563627Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"rbx    0xb94c8\n"}
+{"Time":"2026-12-04T21:58:58.450565831Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"rcx    0x408fee\n"}
+{"Time":"2026-12-04T21:58:58.450568897Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"rdx    0x0\n"}
+{"Time":"2026-12-04T21:58:58.450572574Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"rdi    0xb94c8\n"}
+{"Time":"2026-12-04T21:58:58.450574818Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"rsi    0xb\n"}
+{"Time":"2026-12-04T21:58:58.450577283Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"rbp    0x902aa22ae90\n"}
+{"Time":"2026-12-04T21:58:58.450579427Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"rsp    0x902aa22ae50\n"}
+{"Time":"2026-12-04T21:58:58.450582503Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"r8     0x0\n"}
+{"Time":"2026-12-04T21:58:58.450586019Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"r9     0x0\n"}
+{"Time":"2026-12-04T21:58:58.450588514Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"r10    0x0\n"}
+{"Time":"2026-12-04T21:58:58.45059192Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"r11    0x212\n"}
+{"Time":"2026-12-04T21:58:58.450596669Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"r12    0x902aa22af30\n"}
+{"Time":"2026-12-04T21:58:58.450602189Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"r13    0xc0\n"}
+{"Time":"2026-12-04T21:58:58.450606237Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"r14    0x902aa1c7860\n"}
+{"Time":"2026-12-04T21:58:58.450608491Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"r15    0x6d9408\n"}
+{"Time":"2026-12-04T21:58:58.450610935Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"rip    0x408fee\n"}
+{"Time":"2026-12-04T21:58:58.45061313Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"rflags 0x212\n"}
+{"Time":"2026-12-04T21:58:58.450616145Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"cs     0x33\n"}
+{"Time":"2026-12-04T21:58:58.450618259Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"fs     0x0\n"}
+{"Time":"2026-12-04T21:58:58.450620944Z","Action":"output","Package":"toy","Test":"TestSegv","Output":"gs     0x0\n"}
+{"Time":"2026-12-04T21:58:58.450949566Z","Action":"output","Package":"toy","Output":"FAIL\ttoy\t0.005s\n"}
+{"Time":"2026-12-04T21:58:58.45095743Z","Action":"fail","Package":"toy","Elapsed":0.006}

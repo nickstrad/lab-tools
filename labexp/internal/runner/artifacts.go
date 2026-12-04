@@ -47,24 +47,26 @@ type ArtifactManifest struct {
 // ArtifactResult is persisted atomically to <artifactDir>/result.json upon run
 // completion (including failure, timeout, cancellation, or infra error).
 type ArtifactResult struct {
-	SchemaVersion      string             `json:"schema_version"`
-	RunID              int64              `json:"run_id"`
-	Status             domain.RunStatus   `json:"status"`
-	ExitCode           *int               `json:"exit_code,omitempty"`
-	Signal             string             `json:"signal,omitempty"`
-	SeedsPassed        int64              `json:"seeds_passed"`
-	SeedsFailed        int64              `json:"seeds_failed"`
-	SeedsSkipped       int64              `json:"seeds_skipped"`
-	FailureFingerprint string             `json:"failure_fingerprint,omitempty"`
-	ReplayCmd          string             `json:"replay_cmd,omitempty"`
-	Metrics            map[string]float64 `json:"metrics,omitempty"`
-	Resources          domain.RunResource `json:"resources"`
-	StartedAt          string             `json:"started_at"`
-	FinishedAt         string             `json:"finished_at"`
-	DurationMS         int64              `json:"duration_ms"`
-	StdoutTruncated    bool               `json:"stdout_truncated,omitempty"`
-	StderrTruncated    bool               `json:"stderr_truncated,omitempty"`
-	Error              string             `json:"error,omitempty"`
+	SchemaVersion      string              `json:"schema_version"`
+	RunID              int64               `json:"run_id"`
+	Status             domain.RunStatus    `json:"status"`
+	ExitCode           *int                `json:"exit_code,omitempty"`
+	Signal             string              `json:"signal,omitempty"`
+	SeedsPassed        int64               `json:"seeds_passed"`
+	SeedsFailed        int64               `json:"seeds_failed"`
+	SeedsSkipped       int64               `json:"seeds_skipped"`
+	FailureFingerprint string              `json:"failure_fingerprint,omitempty"`
+	FailureClass       domain.FailureClass `json:"failure_class,omitempty"`
+	ReplayCmd          string              `json:"replay_cmd,omitempty"`
+	FailedSeeds        []domain.FailedSeed `json:"failed_seeds,omitempty"`
+	Metrics            map[string]float64  `json:"metrics,omitempty"`
+	Resources          domain.RunResource  `json:"resources"`
+	StartedAt          string              `json:"started_at"`
+	FinishedAt         string              `json:"finished_at"`
+	DurationMS         int64               `json:"duration_ms"`
+	StdoutTruncated    bool                `json:"stdout_truncated,omitempty"`
+	StderrTruncated    bool                `json:"stderr_truncated,omitempty"`
+	Error              string              `json:"error,omitempty"`
 }
 
 // WriteAtomicJSON encodes v as formatted JSON and writes it atomically to path
@@ -79,13 +81,21 @@ func WriteAtomicJSON(path string, v any) (retErr error) {
 		return fmt.Errorf("marshal json for %q: %w", path, err)
 	}
 	data = append(data, '\n')
+	return WriteAtomicFile(path, data)
+}
 
+// WriteAtomicFile writes data to path atomically (same-directory temporary
+// file, fsync, close, rename) so readers never observe a partial file.
+func WriteAtomicFile(path string, data []byte) (retErr error) {
+	if path == "" {
+		return fmt.Errorf("write atomic file: empty path")
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("create directory %q: %w", dir, err)
 	}
 
-	tmp, err := os.CreateTemp(dir, ".tmp-*.json")
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
 		return fmt.Errorf("create temp file in %q: %w", dir, err)
 	}

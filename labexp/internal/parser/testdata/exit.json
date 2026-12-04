@@ -1,0 +1,5 @@
+{"Time":"2026-12-04T21:58:58.557342137Z","Action":"start","Package":"toy"}
+{"Time":"2026-12-04T21:58:58.559803769Z","Action":"run","Package":"toy","Test":"TestExit"}
+{"Time":"2026-12-04T21:58:58.559827834Z","Action":"output","Package":"toy","Test":"TestExit","Output":"=== RUN   TestExit\n"}
+{"Time":"2026-12-04T21:58:58.560134815Z","Action":"output","Package":"toy","Output":"FAIL\ttoy\t0.003s\n"}
+{"Time":"2026-12-04T21:58:58.560147579Z","Action":"fail","Package":"toy","Elapsed":0.003}

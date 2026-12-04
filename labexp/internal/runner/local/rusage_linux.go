@@ -35,47 +35,67 @@ func sampleProcessResources(pid int, interval time.Duration, done <-chan struct{
 		interval = defaultSampleInterval
 	}
 
+	// The child's own cgroup is the only evidence of an OOM kill. A child still
+	// sharing labexp's cgroup (no systemd scope) gives none: that counter also
+	// counts every other process in it.
+	selfDir, _ := readProcCgroupV2Dir(os.Getpid())
 	var cgroupDir string
 	var baselineOOM int64
-	var haveBaseline bool
 
+	checkOOM := func() {
+		if cgroupDir == "" {
+			return
+		}
+		if count, ok := readCgroupOOMCount(cgroupDir); ok && count > baselineOOM {
+			out.oomKilled.Store(true)
+		}
+	}
 	probe := func() {
 		if rss, ok := readProcVmHWM(pid); ok {
 			updateAtomicMax(&out.peakRSSBytes, rss)
 		}
 		if cgroupDir == "" {
-			if dir, ok := readProcCgroupV2Dir(pid); ok {
+			if dir, ok := readProcCgroupV2Dir(pid); ok && dir != selfDir {
 				cgroupDir = dir
-				if count, ok := readCgroupOOMCount(cgroupDir); ok {
-					baselineOOM = count
-					haveBaseline = true
+				baselineOOM = 0 // systemd-run scopes are born with a zero counter
+				if !isTransientScope(dir) {
+					if count, ok := readCgroupOOMCount(dir); ok {
+						baselineOOM = count
+					}
 				}
 			}
-		} else if haveBaseline {
-			if count, ok := readCgroupOOMCount(cgroupDir); ok && count > baselineOOM {
-				out.oomKilled.Store(true)
-			}
 		}
+		checkOOM()
 	}
 
 	probe()
 
+	// The cgroup counter is polled faster than /proc: systemd removes the scope
+	// soon after the killed process exits, and the counter must be read first.
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	fast := time.NewTicker(cgroupPollInterval)
+	defer fast.Stop()
 	for {
 		select {
 		case <-done:
-			// Final best-effort cgroup check after exit.
-			if cgroupDir != "" && haveBaseline {
-				if count, ok := readCgroupOOMCount(cgroupDir); ok && count > baselineOOM {
-					out.oomKilled.Store(true)
-				}
-			}
+			checkOOM() // final best-effort check after exit
 			return
+		case <-fast.C:
+			checkOOM()
 		case <-ticker.C:
 			probe()
 		}
 	}
+}
+
+// cgroupPollInterval is how often the child's memory.events is read.
+const cgroupPollInterval = 10 * time.Millisecond
+
+// isTransientScope reports whether dir is a systemd-run scope ("run-<id>.scope").
+func isTransientScope(dir string) bool {
+	base := filepath.Base(dir)
+	return strings.HasPrefix(base, "run-") && strings.HasSuffix(base, ".scope")
 }
 
 func updateAtomicMax(dst *atomic.Int64, val int64) {

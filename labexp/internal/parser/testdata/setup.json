@@ -1,0 +1,6 @@
+{"ImportPath":"nosuch/pkg","Action":"build-output","Output":"# broken\n"}
+{"ImportPath":"nosuch/pkg","Action":"build-output","Output":"a_test.go:2:20: package nosuch/pkg is not in std (/usr/lib/go-1.26/src/nosuch/pkg)\n"}
+{"ImportPath":"nosuch/pkg","Action":"build-fail"}
+{"Time":"2026-12-04T21:59:01.012471628Z","Action":"start","Package":"broken"}
+{"Time":"2026-12-04T21:59:01.012517473Z","Action":"output","Package":"broken","Output":"FAIL\tbroken [setup failed]\n"}
+{"Time":"2026-12-04T21:59:01.012524747Z","Action":"fail","Package":"broken","Elapsed":0,"FailedBuild":"nosuch/pkg"}

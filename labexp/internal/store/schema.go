@@ -175,6 +175,28 @@ var migrations = [][]string{
 		`ALTER TABLE experiments ADD COLUMN quarantine_count INTEGER NOT NULL DEFAULT 0 CHECK (quarantine_count >= 0)`,
 		`ALTER TABLE experiments ADD COLUMN quarantine_commit TEXT NOT NULL DEFAULT ''`,
 	},
+	{ // B2: failure classes, every failing seed, fingerprint triage notes
+		`ALTER TABLE runs ADD COLUMN failure_class TEXT NOT NULL DEFAULT ''`,
+		`CREATE INDEX idx_runs_fingerprint ON runs(experiment_id, failure_fingerprint)`,
+		`CREATE TABLE run_failed_seeds (
+			run_id     INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+			seed       INTEGER NOT NULL,
+			test       TEXT NOT NULL DEFAULT '',
+			replay_cmd TEXT NOT NULL DEFAULT '',
+			pin        TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY (run_id, seed)
+		)`,
+		`CREATE TABLE fingerprint_notes (
+			experiment_id INTEGER NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
+			fingerprint   TEXT NOT NULL,
+			state         TEXT NOT NULL CHECK (state IN ('open','triaging','fixed-in','wontfix','dup-of')),
+			ref           TEXT NOT NULL DEFAULT '',
+			note          TEXT NOT NULL DEFAULT '',
+			updated_at    TEXT NOT NULL,
+			actor         TEXT NOT NULL,
+			PRIMARY KEY (experiment_id, fingerprint)
+		)`,
+	},
 }
 
 // SchemaLatest returns the highest schema version known to this binary.

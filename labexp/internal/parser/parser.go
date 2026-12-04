@@ -51,14 +51,42 @@ func parseExitCode(stdout, stderr []byte, exitCode int) domain.ParseResult {
 		ReplayCmd:   findReplayInStreams(stderr, stdout),
 	}
 
+	// Exit status 2 is a usage or setup error (INTERFACE.md section 4.7).
+	if exitCode == 2 {
+		res.FailureClass = domain.InfraClass("setup")
+		res.FailureFingerprint = exitFingerprint(domain.ParserExitCode, res.FailureClass, exitCode, stdout, stderr)
+		return res
+	}
+
+	// A Go program that panics or crashes leaves the runtime's dump behind.
+	var crash crashCapture
+	forEachLine(stderr, func(line []byte) { crash.add(string(line)) })
+	if !crash.started {
+		forEachLine(stdout, func(line []byte) { crash.add(string(line)) })
+	}
+	if info, ok := crash.scan(); ok {
+		res.FailureClass = info.class
+		res.FailureFingerprint = FingerprintClass(domain.ParserExitCode, info.class, info.lines()...)
+		if res.FailureFingerprint != "" {
+			return res
+		}
+	}
+
+	res.FailureClass = domain.ClassTest
+	res.FailureFingerprint = exitFingerprint(domain.ParserExitCode, res.FailureClass, exitCode, stdout, stderr)
+	return res
+}
+
+// exitFingerprint hashes the tail of stderr (else stdout) under class, falling
+// back to the exit code when both are empty.
+func exitFingerprint(kind domain.ParserKind, class domain.FailureClass, exitCode int, stdout, stderr []byte) string {
 	tail := tailNonEmptyLines(stderr, MaxTailLines)
 	if len(tail) == 0 {
 		tail = tailNonEmptyLines(stdout, MaxTailLines)
 	}
-	fp := Fingerprint(domain.ParserExitCode, tail...)
+	fp := FingerprintClass(kind, class, tail...)
 	if fp == "" {
-		fp = Fingerprint(domain.ParserExitCode, fmt.Sprintf("exit_code=%d", exitCode))
+		fp = FingerprintClass(kind, class, fmt.Sprintf("exit_code=%d", exitCode))
 	}
-	res.FailureFingerprint = fp
-	return res
+	return fp
 }

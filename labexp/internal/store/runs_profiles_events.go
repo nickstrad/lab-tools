@@ -20,22 +20,25 @@ import (
 const runCols = `id, queue_item_id, campaign_id, experiment_id, attempt, backend,
 	git_commit, image_digest, toolchain, argv_json, seed_base, seed_count,
 	seeds_passed, seeds_failed, seeds_skipped, status, exit_code, signal,
-	failure_fingerprint, replay_cmd, artifact_dir, started_at, finished_at, duration_ms`
+	failure_fingerprint, replay_cmd, artifact_dir, started_at, finished_at, duration_ms, failure_class`
 
 func scanRun(sc interface{ Scan(...any) error }) (domain.Run, error) {
 	var r domain.Run
 	var queueID, campaignID, seedBase, seedCount, exitCode, durMS sql.NullInt64
-	var backend, argvJSON, status, started string
+	var backend, argvJSON, status, started, class string
 	var signal, finished sql.NullString
 	if err := sc.Scan(
 		&r.ID, &queueID, &campaignID, &r.ExperimentID, &r.Attempt, &backend,
 		&r.GitCommit, &r.ImageDigest, &r.Toolchain, &argvJSON, &seedBase, &seedCount,
 		&r.SeedsPassed, &r.SeedsFailed, &r.SeedsSkipped, &status, &exitCode, &signal,
-		&r.FailureFingerprint, &r.ReplayCmd, &r.ArtifactDir, &started, &finished, &durMS,
+		&r.FailureFingerprint, &r.ReplayCmd, &r.ArtifactDir, &started, &finished, &durMS, &class,
 	); err != nil {
 		return r, err
 	}
 	var err error
+	if r.FailureClass, err = domain.ParseFailureClass(class); err != nil {
+		return r, corrupt("run", err)
+	}
 	r.QueueItemID = scanOptionalInt64(queueID)
 	r.CampaignID = scanOptionalInt64(campaignID)
 	if r.Backend, err = domain.ParseBackend(backend); err != nil {
@@ -79,6 +82,8 @@ type RunFinishUpdate struct {
 	SeedsFailed                       int64
 	SeedsSkipped                      int64
 	FailureFingerprint                string
+	FailureClass                      domain.FailureClass
+	FailedSeeds                       []domain.FailedSeed
 	ReplayCmd                         string
 	FinishedAt                        time.Time
 	DurationMS                        int64
@@ -106,6 +111,20 @@ func (u RunFinishUpdate) Validate() error {
 	}
 	if _, err := domain.CleanLine("replay_cmd", u.ReplayCmd, domain.MaxTextLen); err != nil {
 		return err
+	}
+	if err := u.FailureClass.Validate(); err != nil {
+		return err
+	}
+	if u.Status == domain.RunPassed && u.FailureClass != domain.ClassNone {
+		return fmt.Errorf("%w: a passed run cannot have failure_class %q", domain.ErrInvalid, u.FailureClass)
+	}
+	if len(u.FailedSeeds) > domain.MaxFailedSeeds {
+		return fmt.Errorf("%w: %d failed seeds, max is %d", domain.ErrInvalid, len(u.FailedSeeds), domain.MaxFailedSeeds)
+	}
+	for _, fs := range u.FailedSeeds {
+		if err := fs.Validate(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -332,13 +351,14 @@ func (s *Store) FinishRun(ctx context.Context, update RunFinishUpdate, resource 
 				status = ?, exit_code = ?, signal = ?,
 				seeds_passed = ?, seeds_failed = ?, seeds_skipped = ?,
 				failure_fingerprint = ?, replay_cmd = ?,
-				finished_at = ?, duration_ms = ?, git_commit = ?, image_digest = ?, toolchain = ?, argv_json = ?
+				finished_at = ?, duration_ms = ?, git_commit = ?, image_digest = ?, toolchain = ?, argv_json = ?,
+				failure_class = ?
 			WHERE id = ? AND status = 'running'`,
 			string(update.Status), nullInt(update.ExitCode), nullString(update.Signal),
 			update.SeedsPassed, update.SeedsFailed, update.SeedsSkipped,
 			update.FailureFingerprint, update.ReplayCmd,
 			domain.FormatTime(finishedAt), update.DurationMS, cur.GitCommit, cur.ImageDigest, cur.Toolchain, string(args),
-			update.RunID,
+			string(update.FailureClass), update.RunID,
 		)
 		if err != nil {
 			return err
@@ -348,6 +368,14 @@ func (s *Store) FinishRun(ctx context.Context, update RunFinishUpdate, resource 
 			return err
 		}
 		domain.Assert(n == 1, "FinishRun expected 1 run updated")
+
+		for _, fs := range update.FailedSeeds {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO run_failed_seeds(run_id, seed, test, replay_cmd, pin)
+				VALUES (?, ?, ?, ?, ?) ON CONFLICT(run_id, seed) DO NOTHING`,
+				update.RunID, fs.Seed, fs.Test, fs.ReplayCmd, fs.Pin); err != nil {
+				return err
+			}
+		}
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO run_resources(
@@ -377,8 +405,34 @@ func (s *Store) FinishRun(ctx context.Context, update RunFinishUpdate, resource 
 			"duration_ms":         update.DurationMS,
 			"oom_killed":          resource.OOMKilled,
 			"failure_fingerprint": out.FailureFingerprint,
+			"failure_class":       string(out.FailureClass),
+			"failed_seeds":        len(update.FailedSeeds),
 		})
 		return err
+	})
+	return out, err
+}
+
+// ListRunFailedSeeds returns every failing seed recorded for a run, by seed.
+func (s *Store) ListRunFailedSeeds(ctx context.Context, runID int64) ([]domain.FailedSeed, error) {
+	if runID <= 0 {
+		return nil, fmt.Errorf("%w: run id must be > 0", domain.ErrInvalid)
+	}
+	out := []domain.FailedSeed{}
+	err := s.withReadTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT seed, test, replay_cmd, pin FROM run_failed_seeds WHERE run_id = ? ORDER BY seed`, runID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var fs domain.FailedSeed
+			if err := rows.Scan(&fs.Seed, &fs.Test, &fs.ReplayCmd, &fs.Pin); err != nil {
+				return err
+			}
+			out = append(out, fs)
+		}
+		return rows.Err()
 	})
 	return out, err
 }
@@ -784,7 +838,7 @@ func (s *Store) ListEvents(ctx context.Context, filter EventFilter) ([]domain.Ev
 // before a replacement worker can create an attempt.
 func (s *Store) finishExpiredAttempts(ctx context.Context, tx *sql.Tx, queueID int64, now time.Time) error {
 	rows, err := tx.QueryContext(ctx, `UPDATE runs
-		SET status = 'infra_error', failure_fingerprint = 'queue_lease_expired',
+		SET status = 'infra_error', failure_fingerprint = 'queue_lease_expired', failure_class = 'infra/lease_expired',
 		finished_at = MAX(started_at, ?), duration_ms = MAX(0, CAST(ROUND((julianday(?) - julianday(started_at)) * 86400000) AS INTEGER))
 		WHERE queue_item_id = ? AND status = 'running' RETURNING id`, domain.FormatTime(now), domain.FormatTime(now), queueID)
 	if err != nil {
@@ -804,7 +858,7 @@ func (s *Store) finishExpiredAttempts(ctx context.Context, tx *sql.Tx, queueID i
 	}
 	for _, id := range ids {
 		if _, err := s.appendEventTx(ctx, tx, "run", &id, "run.finished", map[string]any{
-			"status": string(domain.RunInfraError), "failure_fingerprint": "queue_lease_expired",
+			"status": string(domain.RunInfraError), "failure_fingerprint": "queue_lease_expired", "failure_class": "infra/lease_expired",
 		}); err != nil {
 			return err
 		}

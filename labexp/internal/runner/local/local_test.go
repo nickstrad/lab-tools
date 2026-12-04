@@ -147,6 +147,11 @@ func TestHelperProcess(t *testing.T) {
 		}
 		os.Exit(0)
 
+	case "exit-with":
+		code, _ := strconv.Atoi(modeArgs[1])
+		fmt.Fprintf(os.Stderr, "exiting with %d\n", code)
+		os.Exit(code)
+
 	case "self-sigkill":
 		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
 		time.Sleep(time.Second)
@@ -586,7 +591,9 @@ func TestExecuteBoundedOutputCapsPreventOOMAndDeadlock(t *testing.T) {
 	}
 }
 
-func TestExecuteSelfSIGKILLDetectedAsOOMHeuristic(t *testing.T) {
+// A SIGKILL that labexp did not send is a crash. Only the cgroup oom_kill
+// counter makes a run an OOM.
+func TestExecuteForeignSIGKILLIsCrashNotOOM(t *testing.T) {
 	r := New(Options{})
 	req := baseRequest(t, domain.SeedModeNone, helperArgv("self-sigkill"))
 
@@ -600,8 +607,14 @@ func TestExecuteSelfSIGKILLDetectedAsOOMHeuristic(t *testing.T) {
 	if res.Signal != "SIGKILL" {
 		t.Fatalf("Signal = %q, want SIGKILL", res.Signal)
 	}
-	if !res.Resource.OOMKilled {
-		t.Fatal("expected OOMKilled == true on external SIGKILL")
+	if res.Resource.OOMKilled {
+		t.Fatal("a foreign SIGKILL must not be reported as OOM without the cgroup counter")
+	}
+	if res.Parsed.FailureClass != domain.ClassCrash {
+		t.Fatalf("FailureClass = %q, want crash", res.Parsed.FailureClass)
+	}
+	if res.Parsed.FailureFingerprint == "" {
+		t.Fatal("crash needs a fingerprint")
 	}
 }
 
@@ -862,5 +875,93 @@ func TestExecuteRecordsToolchainAndGitCommit(t *testing.T) {
 	manifest := readArtifactManifest(t, req.ArtifactDir)
 	if manifest.Toolchain != res.Toolchain {
 		t.Fatalf("manifest.Toolchain = %q != %q", manifest.Toolchain, res.Toolchain)
+	}
+}
+
+func TestLoopFailedSeedsAndOneFingerprintAcrossSeeds(t *testing.T) {
+	r := New(Options{})
+	base, count := int64(1), int64(6)
+	req := baseRequest(t, domain.SeedModeLoop, helperArgv("seed-check", "-seed", "{{.Seed}}"))
+	req.SeedBase, req.SeedCount = &base, &count
+	req.Experiment.Spec.Command.Env["FAIL_SEEDS"] = "3,5"
+
+	res, err := r.Execute(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != domain.RunFailed || res.Parsed.FailureClass != domain.ClassTest {
+		t.Fatalf("status/class = %q/%q, want failed/test", res.Status, res.Parsed.FailureClass)
+	}
+	var seeds []int64
+	for _, fs := range res.Parsed.FailedSeeds {
+		seeds = append(seeds, fs.Seed)
+	}
+	if !slices.Equal(seeds, []int64{3, 5}) {
+		t.Fatalf("failed seeds = %v, want [3 5]", seeds)
+	}
+	art := readArtifactResult(t, req.ArtifactDir)
+	if len(art.FailedSeeds) != 2 || art.FailureClass != domain.ClassTest {
+		t.Fatalf("result.json failed_seeds/class = %+v / %q", art.FailedSeeds, art.FailureClass)
+	}
+	if res.Parsed.ReplayCmd == "" || res.Parsed.FailureFingerprint == "" {
+		t.Fatalf("replay %q fingerprint %q", res.Parsed.ReplayCmd, res.Parsed.FailureFingerprint)
+	}
+
+	// The same bug at other seeds is the same fingerprint.
+	req2 := baseRequest(t, domain.SeedModeLoop, helperArgv("seed-check", "-seed", "{{.Seed}}"))
+	b2, c2 := int64(40), int64(1)
+	req2.SeedBase, req2.SeedCount = &b2, &c2
+	req2.Experiment.Spec.Command.Env["FAIL_SEEDS"] = "40"
+	res2, err := r.Execute(context.Background(), req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.Parsed.FailureFingerprint != res.Parsed.FailureFingerprint {
+		t.Fatalf("fingerprint differs across seeds: %q vs %q", res.Parsed.FailureFingerprint, res2.Parsed.FailureFingerprint)
+	}
+}
+
+func TestHardTimeoutIsIncompleteTimeoutHardWithStackDump(t *testing.T) {
+	r := New(Options{QuitGracePeriod: 3 * time.Second, SampleInterval: 25 * time.Millisecond})
+	base, count := int64(1), int64(3)
+	req := baseRequest(t, domain.SeedModeLoop, helperArgv("seed-check", "-seed", "{{.Seed}}"))
+	req.SeedBase, req.SeedCount = &base, &count
+	req.Experiment.Spec.Command.Env["SLEEP_ON_SEED"] = "2"
+	req.Experiment.Spec.Resources.TimeoutSec = 1
+
+	res, err := r.Execute(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != domain.RunIncomplete {
+		t.Fatalf("status = %q, want incomplete", res.Status)
+	}
+	if res.Parsed.FailureClass != domain.ClassTimeoutHard || res.Parsed.FailureFingerprint == "" {
+		t.Fatalf("class/fingerprint = %q/%q", res.Parsed.FailureClass, res.Parsed.FailureFingerprint)
+	}
+	if len(res.Parsed.FailedSeeds) != 1 || res.Parsed.FailedSeeds[0].Seed != 2 {
+		t.Fatalf("failed seeds = %+v, want the hung seed 2", res.Parsed.FailedSeeds)
+	}
+	// SIGQUIT made the Go helper dump its goroutines before it was killed.
+	stderr, _ := os.ReadFile(filepath.Join(req.ArtifactDir, "stderr.log"))
+	if !strings.Contains(string(stderr), "SIGQUIT") || !strings.Contains(string(stderr), "goroutine") {
+		t.Fatalf("expected a SIGQUIT stack dump in stderr.log, got %q", stderr)
+	}
+}
+
+func TestExitStatusTwoIsInfraSetup(t *testing.T) {
+	r := New(Options{})
+	req := baseRequest(t, domain.SeedModeNone, helperArgv("exit-with", "2"))
+	res, err := r.Execute(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != domain.RunInfraError || res.Parsed.FailureClass != domain.InfraClass("setup") {
+		t.Fatalf("status/class = %q/%q, want infra_error/infra/setup", res.Status, res.Parsed.FailureClass)
+	}
+	req = baseRequest(t, domain.SeedModeNone, helperArgv("exit-with", "1"))
+	res, _ = r.Execute(context.Background(), req)
+	if res.Status != domain.RunFailed || res.Parsed.FailureClass != domain.ClassTest {
+		t.Fatalf("exit 1 status/class = %q/%q, want failed/test", res.Status, res.Parsed.FailureClass)
 	}
 }

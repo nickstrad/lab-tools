@@ -41,6 +41,8 @@ func (c *command) prepare(name string, args []string) (action, error) {
 		return c.prepareRunByID(name, args)
 	case "runs list":
 		return c.prepareRunsList(args)
+	case "fingerprint list", "fingerprint note":
+		return c.prepareFingerprint(name, args)
 	case "queue list", "queue plan", "queue cancel":
 		return c.prepareQueue(name, args)
 	case "query":
@@ -331,7 +333,11 @@ func (c *command) prepareRunByID(name string, args []string) (action, error) {
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"run": run, "resource": resource}, nil
+			seeds, err := e.RunFailedSeeds(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"run": run, "resource": resource, "failed_seeds": list(seeds)}, nil
 		}, nil
 	}
 }

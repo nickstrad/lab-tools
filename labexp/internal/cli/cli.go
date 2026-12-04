@@ -26,7 +26,7 @@ import (
 	"github.com/nickstrad/lab-tools/labexp/internal/telemetry"
 )
 
-const usage = "usage: labexp <init|repo|exp|run|campaign|queue|runs|replay|query|daemon|gc> [flags] [arguments]"
+const usage = "usage: labexp <init|repo|exp|run|campaign|queue|runs|fingerprint|replay|query|daemon|gc> [flags] [arguments]"
 
 type action func(context.Context, *engine.Engine) (any, error)
 type command struct {
@@ -90,7 +90,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	name := args[0]
 	args = args[1:]
 	switch name {
-	case "repo", "exp", "campaign", "queue", "runs":
+	case "repo", "exp", "campaign", "queue", "runs", "fingerprint":
 		group := flag.NewFlagSet(name, flag.ContinueOnError)
 		group.SetOutput(io.Discard)
 		c.addGlobalFlags(group, c.db, c.artifacts, c.json)
@@ -153,7 +153,7 @@ func groupUsage(name string) string {
 	groups := map[string]string{
 		"repo": "add|list|sync", "exp": "apply|list|show|enable|disable|quarantine|release",
 		"campaign": "create|list|status|pause|resume|cancel", "queue": "list|plan|cancel",
-		"runs": "list|show|logs",
+		"runs": "list|show|logs", "fingerprint": "list|note",
 	}
 	return fmt.Sprintf("usage: labexp %s <%s> [flags] [arguments]", name, groups[name])
 }

@@ -126,9 +126,10 @@ func parseGoFuzz(stdout, stderr []byte, exitCode int) domain.ParseResult {
 	if len(failLines) == 0 {
 		failLines = append(failLines, tailNonEmptyLines(stdout, MaxTailLines)...)
 	}
-	fp := Fingerprint(domain.ParserGoFuzz, failLines...)
+	res.FailureClass = domain.ClassTest
+	fp := FingerprintClass(domain.ParserGoFuzz, res.FailureClass, failLines...)
 	if fp == "" {
-		fp = Fingerprint(domain.ParserGoFuzz, fmt.Sprintf("exit_code=%d", exitCode))
+		fp = FingerprintClass(domain.ParserGoFuzz, res.FailureClass, fmt.Sprintf("exit_code=%d", exitCode))
 	}
 	res.FailureFingerprint = fp
 	return res

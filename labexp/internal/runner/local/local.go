@@ -28,6 +28,7 @@ import (
 
 const (
 	defaultKillGracePeriod = 2 * time.Second
+	defaultQuitGracePeriod = 5 * time.Second
 	defaultSampleInterval  = 100 * time.Millisecond
 	gitProbeTimeout        = 3 * time.Second
 	toolchainProbeTimeout  = 2 * time.Second
@@ -60,6 +61,10 @@ type Options struct {
 	// KillGracePeriod is the wait between SIGTERM and SIGKILL on cancellation
 	// or timeout. Defaults to 2s.
 	KillGracePeriod time.Duration
+	// QuitGracePeriod is how long a process group that hit its timeoutSec gets
+	// after SIGQUIT (Go dumps every goroutine stack on it) before SIGKILL.
+	// Defaults to 5s.
+	QuitGracePeriod time.Duration
 	// SampleInterval is the Linux /proc/<pid>/status polling period.
 	// Defaults to 100ms.
 	SampleInterval time.Duration
@@ -100,6 +105,9 @@ func New(opts Options) *Runner {
 	}
 	if opts.KillGracePeriod <= 0 {
 		opts.KillGracePeriod = defaultKillGracePeriod
+	}
+	if opts.QuitGracePeriod <= 0 {
+		opts.QuitGracePeriod = defaultQuitGracePeriod
 	}
 	if opts.SampleInterval <= 0 {
 		opts.SampleInterval = defaultSampleInterval
@@ -297,7 +305,9 @@ func (r *Runner) Execute(ctx context.Context, req runner.Request) (runner.Result
 		SeedsFailed:        res.Parsed.SeedsFailed,
 		SeedsSkipped:       res.Parsed.SeedsSkipped,
 		FailureFingerprint: res.Parsed.FailureFingerprint,
+		FailureClass:       res.Parsed.FailureClass,
 		ReplayCmd:          res.Parsed.ReplayCmd,
+		FailedSeeds:        slices.Clone(res.Parsed.FailedSeeds),
 		Metrics:            cloneMetrics(res.Parsed.Metrics),
 		Resources:          res.Resource,
 		StartedAt:          domain.FormatTime(res.StartedAt),
@@ -334,6 +344,7 @@ type singleInvocation struct {
 	peakRSSBytes   int64
 	oomKilled      bool
 	killedByCancel bool
+	timedOut       bool // killedByCancel because the run's deadline passed
 	startErr       error
 }
 
@@ -355,14 +366,14 @@ func (r *Runner) executeSingle(
 	if err != nil {
 		summary.status = domain.RunInfraError
 		summary.errDetail = err.Error()
-		summary.parsed.FailureFingerprint = "template_error"
+		summary.parsed = infraResult("template", "template_error")
 		return summary
 	}
 	resolvedEnv, err := runner.RenderEnv(cmdSpec.Env, vars, r.opts.Renderer)
 	if err != nil {
 		summary.status = domain.RunInfraError
 		summary.errDetail = err.Error()
-		summary.parsed.FailureFingerprint = "template_error"
+		summary.parsed = infraResult("template", "template_error")
 		return summary
 	}
 
@@ -380,6 +391,9 @@ func (r *Runner) executeSingle(
 	if inv.killedByCancel {
 		if status, aborted := cancellationStatus(parentCtx, runCtx); aborted {
 			summary.status = status
+			if status == domain.RunIncomplete {
+				summary.parsed = r.hardTimeout(cmdSpec.Parser, stdoutBuf, stderrBuf, inv, summaryPath)
+			}
 			return summary
 		}
 		summary.status = domain.RunCanceled
@@ -392,7 +406,7 @@ func (r *Runner) executeSingle(
 		}
 		summary.status = domain.RunInfraError
 		summary.errDetail = inv.startErr.Error()
-		summary.parsed.FailureFingerprint = "exec_start_error"
+		summary.parsed = infraResult("exec", "exec_start_error")
 		return summary
 	}
 
@@ -403,15 +417,9 @@ func (r *Runner) executeSingle(
 	parsed, parseErr := r.opts.Parser(cmdSpec.Parser, stdoutBuf.Bytes(), stderrBuf.Bytes(), code, summaryPath)
 	if parseErr != nil {
 		summary.errDetail = fmt.Sprintf("parse output: %v", parseErr)
-		if code == 0 {
-			summary.status = domain.RunInfraError
-			summary.parsed.FailureFingerprint = "parser_error"
-			return summary
-		}
-		parsed = domain.ParseResult{
-			SeedsFailed:        1,
-			FailureFingerprint: fallbackFailureFingerprint(code, inv.signal, inv.oomKilled),
-		}
+		summary.status = domain.RunInfraError
+		summary.parsed = infraResult("parser", "parser_error")
+		return summary
 	}
 	summary.parsed = parsed
 
@@ -419,14 +427,26 @@ func (r *Runner) executeSingle(
 		summary.status = domain.RunPassed
 		return summary
 	}
+	summary.parsed = classifyParsed(cmdSpec.Parser, summary.parsed, inv, code)
 	summary.status = domain.RunFailed
+	if summary.parsed.FailureClass.IsInfra() {
+		summary.status = domain.RunInfraError
+	}
 	if summary.parsed.ReplayCmd == "" {
 		summary.parsed.ReplayCmd = runner.FormatReplayCmd(resolvedArgv, resolvedEnv)
 	}
-	if summary.parsed.FailureFingerprint == "" {
-		summary.parsed.FailureFingerprint = fallbackFailureFingerprint(code, inv.signal, inv.oomKilled)
-	}
 	return summary
+}
+
+// hardTimeout classifies a run killed by its own timeoutSec: the output is
+// parsed (best effort) for the last running test and any failing seeds.
+func (r *Runner) hardTimeout(kind domain.ParserKind, stdoutBuf, stderrBuf *runner.BoundedBuffer, inv singleInvocation, summaryPath string) domain.ParseResult {
+	code := -1
+	if inv.exitCode != nil {
+		code = *inv.exitCode
+	}
+	parsed, _ := r.opts.Parser(kind, stdoutBuf.Bytes(), stderrBuf.Bytes(), code, summaryPath)
+	return hardTimeoutResult(kind, parsed)
 }
 
 func (r *Runner) executeLoop(
@@ -469,14 +489,14 @@ func (r *Runner) executeLoop(
 		if err != nil {
 			summary.status = domain.RunInfraError
 			summary.errDetail = err.Error()
-			summary.parsed.FailureFingerprint = "template_error"
+			summary.parsed = infraResult("template", "template_error")
 			return summary
 		}
 		iterEnv, err := runner.RenderEnv(cmdSpec.Env, vars, r.opts.Renderer)
 		if err != nil {
 			summary.status = domain.RunInfraError
 			summary.errDetail = err.Error()
-			summary.parsed.FailureFingerprint = "template_error"
+			summary.parsed = infraResult("template", "template_error")
 			return summary
 		}
 
@@ -506,6 +526,17 @@ func (r *Runner) executeLoop(
 			}
 			if status, aborted := cancellationStatus(parentCtx, runCtx); aborted {
 				summary.status = status
+				if status == domain.RunIncomplete {
+					// The seed being run when the deadline hit is the failing one.
+					hard := r.hardTimeout(cmdSpec.Parser, stdoutBuf, stderrBuf, inv, summaryPath)
+					if hard.ReplayCmd == "" {
+						hard.ReplayCmd = runner.FormatReplayCmd(iterArgv, iterEnv)
+					}
+					if len(hard.FailedSeeds) == 0 {
+						hard.FailedSeeds = []domain.FailedSeed{{Seed: seed, ReplayCmd: hard.ReplayCmd}}
+					}
+					summary.parsed = mergeFailedSeeds(summary.parsed, hard)
+				}
 			} else {
 				summary.status = domain.RunCanceled
 			}
@@ -518,7 +549,7 @@ func (r *Runner) executeLoop(
 			}
 			summary.status = domain.RunInfraError
 			summary.errDetail = inv.startErr.Error()
-			summary.parsed.FailureFingerprint = "exec_start_error"
+			summary.parsed = infraResult("exec", "exec_start_error")
 			return summary
 		}
 
@@ -531,16 +562,13 @@ func (r *Runner) executeLoop(
 			if summary.errDetail == "" {
 				summary.errDetail = fmt.Sprintf("seed %d parse output: %v", seed, parseErr)
 			}
-			if code == 0 {
-				summary.status = domain.RunInfraError
-				summary.exitCode = cloneIntPtr(inv.exitCode)
-				summary.parsed.FailureFingerprint = "parser_error"
-				return summary
-			}
-			iterParsed = domain.ParseResult{
-				SeedsFailed:        1,
-				FailureFingerprint: fallbackFailureFingerprint(code, inv.signal, inv.oomKilled),
-			}
+			summary.status = domain.RunInfraError
+			summary.exitCode = cloneIntPtr(inv.exitCode)
+			summary.parsed = infraResult("parser", "parser_error")
+			return summary
+		}
+		if code != 0 || iterParsed.SeedsFailed > 0 {
+			iterParsed = classifyParsed(cmdSpec.Parser, iterParsed, inv, code)
 		}
 
 		// Ensure each loop seed iteration accounts for at least 1 outcome if
@@ -569,21 +597,25 @@ func (r *Runner) executeLoop(
 			if firstFailSignal == "" && inv.signal != "" {
 				firstFailSignal = inv.signal
 			}
+			if iterParsed.ReplayCmd == "" {
+				iterParsed.ReplayCmd = runner.FormatReplayCmd(iterArgv, iterEnv)
+			}
 			if summary.parsed.ReplayCmd == "" {
-				if iterParsed.ReplayCmd != "" {
-					summary.parsed.ReplayCmd = iterParsed.ReplayCmd
-				} else {
-					summary.parsed.ReplayCmd = runner.FormatReplayCmd(iterArgv, iterEnv)
-				}
+				summary.parsed.ReplayCmd = iterParsed.ReplayCmd
 			}
 			if summary.parsed.FailureFingerprint == "" {
-				if iterParsed.FailureFingerprint != "" {
-					summary.parsed.FailureFingerprint = iterParsed.FailureFingerprint
-				} else {
-					summary.parsed.FailureFingerprint = fallbackFailureFingerprint(code, inv.signal, inv.oomKilled)
-				}
+				summary.parsed.FailureFingerprint = iterParsed.FailureFingerprint
+				summary.parsed.FailureClass = iterParsed.FailureClass
 			}
-			if req.StopOnFirstFailure {
+			if !iterParsed.FailureClass.IsInfra() {
+				// A loop iteration is one seed: with no seed in the output it is
+				// the failing seed.
+				if len(iterParsed.FailedSeeds) == 0 {
+					iterParsed.FailedSeeds = []domain.FailedSeed{{Seed: seed, ReplayCmd: iterParsed.ReplayCmd}}
+				}
+				summary.parsed = mergeFailedSeeds(summary.parsed, iterParsed)
+			}
+			if iterParsed.FailureClass.IsInfra() || req.StopOnFirstFailure {
 				break
 			}
 		}
@@ -591,6 +623,9 @@ func (r *Runner) executeLoop(
 
 	if anyFailed || summary.parsed.SeedsFailed > 0 {
 		summary.status = domain.RunFailed
+		if summary.parsed.FailureClass.IsInfra() {
+			summary.status = domain.RunInfraError
+		}
 		summary.exitCode = firstNonNilInt(firstFailExit, lastExit)
 		summary.signal = firstFailSignal
 		return summary
@@ -662,7 +697,7 @@ func (r *Runner) execOne(
 	pgid := cmd.Process.Pid
 	done := make(chan struct{})
 	var sampled procSampleResult
-	var killedByCancel atomic.Bool
+	var killedByCancel, timedOut atomic.Bool
 	var wg sync.WaitGroup
 
 	// 1. Bounded procfs peak RSS & cgroup OOM sampler (Linux).
@@ -681,8 +716,15 @@ func (r *Runner) execOne(
 			return
 		case <-runCtx.Done():
 			killedByCancel.Store(true)
-			_ = signalProcessGroup(pgid, syscall.SIGTERM)
-			timer := time.NewTimer(r.opts.KillGracePeriod)
+			sig, grace := syscall.SIGTERM, r.opts.KillGracePeriod
+			if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+				// timeoutSec: SIGQUIT makes a Go binary dump every goroutine's
+				// stack before it exits; SIGKILL follows after the grace.
+				timedOut.Store(true)
+				sig, grace = syscall.SIGQUIT, r.opts.QuitGracePeriod
+			}
+			_ = signalProcessGroup(pgid, sig)
+			timer := time.NewTimer(grace)
 			defer timer.Stop()
 			select {
 			case <-done:
@@ -712,8 +754,10 @@ func (r *Runner) execOne(
 
 	cpuUserMS, cpuSysMS, rusagePeakRSS := extractRusage(cmd.ProcessState)
 	peakRSS := max(rusagePeakRSS, sampled.peakRSSBytes.Load())
-	exitCode, sigName, killedBySIGKILL := extractExitInfo(cmd.ProcessState)
-	oomKilled := (!killedByCancel.Load()) && (sampled.oomKilled.Load() || killedBySIGKILL)
+	exitCode, sigName, _ := extractExitInfo(cmd.ProcessState)
+	// OOM is decided by the cgroup's oom_kill counter only. A SIGKILL that
+	// labexp did not send is classified as a crash, not an OOM.
+	oomKilled := !killedByCancel.Load() && sampled.oomKilled.Load()
 
 	return singleInvocation{
 		exitCode:       exitCode,
@@ -723,6 +767,7 @@ func (r *Runner) execOne(
 		peakRSSBytes:   peakRSS,
 		oomKilled:      oomKilled,
 		killedByCancel: killedByCancel.Load(),
+		timedOut:       timedOut.Load(),
 	}
 }
 
@@ -757,14 +802,27 @@ func cancellationStatus(parentCtx, runCtx context.Context) (domain.RunStatus, bo
 	return "", false
 }
 
-func fallbackFailureFingerprint(exitCode int, signal string, oomKilled bool) string {
-	if oomKilled {
-		return "oom_killed"
+// mergeFailedSeeds folds iter's failing seeds into dst, keeping the first
+// occurrence of each seed and the cap of domain.MaxFailedSeeds.
+func mergeFailedSeeds(dst, iter domain.ParseResult) domain.ParseResult {
+	have := make(map[int64]bool, len(dst.FailedSeeds))
+	for _, fs := range dst.FailedSeeds {
+		have[fs.Seed] = true
 	}
-	if signal != "" {
-		return "signal:" + signal
+	for _, fs := range iter.FailedSeeds {
+		if have[fs.Seed] || len(dst.FailedSeeds) >= domain.MaxFailedSeeds {
+			continue
+		}
+		have[fs.Seed] = true
+		dst.FailedSeeds = append(dst.FailedSeeds, fs)
 	}
-	return fmt.Sprintf("exit:%d", exitCode)
+	if dst.FailureClass == domain.ClassNone {
+		dst.FailureClass, dst.FailureFingerprint = iter.FailureClass, iter.FailureFingerprint
+	}
+	if dst.ReplayCmd == "" {
+		dst.ReplayCmd = iter.ReplayCmd
+	}
+	return dst
 }
 
 func mergeEnv(base []string, overrides map[string]string) []string {

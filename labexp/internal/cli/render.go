@@ -56,6 +56,16 @@ func writeOutput(w io.Writer, value any, jsonMode bool) error {
 		for _, r := range rows {
 			fmt.Fprintf(table, "%d\t%d\t%s\t%s\t%s\n", r.ID, r.ExperimentID, r.Backend, r.Status, r.StartedAt.Format(time.RFC3339))
 		}
+	case []store.FingerprintSummary:
+		fmt.Fprintln(table, "EXPERIMENT\tFINGERPRINT\tCLASS\tCOUNT\tFIRST RUN\tLAST RUN\tFIRST SEEN\tLAST SEEN\tCOMMITS\tNOTE")
+		for _, r := range rows {
+			note := r.NoteState
+			if note == "" {
+				note = "-"
+			}
+			fmt.Fprintf(table, "%s\t%s\t%s\t%d\t%d\t%d\t%s\t%s\t%d\t%s\n", r.Experiment, r.Fingerprint, r.Class, r.Count,
+				r.FirstRunID, r.LastRunID, r.FirstSeen, r.LastSeen, r.DistinctCommits, note)
+		}
 	case *store.QueryResult:
 		writeQueryRow(table, rows.Columns)
 		for _, row := range rows.Rows {

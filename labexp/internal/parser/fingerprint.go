@@ -35,7 +35,25 @@ var (
 	reGoroutine     = regexp.MustCompile(`\bgoroutine \d+\b`)
 	rePID           = regexp.MustCompile(`\bpid[= ]\d+\b`)
 	reSpaces        = regexp.MustCompile(`\s+`)
+	// Seed values vary per failing seed and must not split one bug into many
+	// fingerprints: "seed=N", "seed N", "seed: N", "/seed=N" subtest elements,
+	// "-seed=N", "-rapid.seed=N".
+	reSeedValue = regexp.MustCompile(`(?i)\bseed(?:\s*[=:]\s*|\s+)-?\d+\b`)
+	// DST_SEED, DST_SEED_BASE, DST_SEEDS and any other DST_SEED* variable.
+	reDSTSeed = regexp.MustCompile(`\b(DST_SEED\w*)=-?\d+\b`)
+	// Harness lines carry the seed and a command, never the failure itself.
+	reHarnessLine = regexp.MustCompile(`(?:^|\s)(?:REPLAY|PIN):`)
 )
+
+// IsHarnessLine reports whether line is a REPLAY: or PIN: harness line. Those
+// lines are excluded from fingerprints.
+func IsHarnessLine(line string) bool { return reHarnessLine.MatchString(line) }
+
+// normalizeSeeds replaces seed values with a placeholder.
+func normalizeSeeds(s string) string {
+	s = reDSTSeed.ReplaceAllString(s, "${1}=<SEED>")
+	return reSeedValue.ReplaceAllString(s, "seed=<SEED>")
+}
 
 // NormalizeFailureLine strips run-volatile tokens (timestamps, memory
 // addresses, temporary paths, elapsed durations, goroutine IDs, and PIDs) so
@@ -45,6 +63,7 @@ func NormalizeFailureLine(line string) string {
 	if s == "" {
 		return ""
 	}
+	s = normalizeSeeds(s)
 	s = reRFC3339.ReplaceAllString(s, "<TS>")
 	s = reClockTime.ReplaceAllString(s, "<TIME>")
 	s = reTempPath.ReplaceAllString(s, "<TMP>")
@@ -63,14 +82,28 @@ func NormalizeFailureLine(line string) string {
 // kind and normalized failure lines. If all lines normalize to empty, it
 // returns "".
 func Fingerprint(kind domain.ParserKind, lines ...string) string {
+	return FingerprintClass(kind, domain.ClassNone, lines...)
+}
+
+// FingerprintClass is Fingerprint with the failure class hashed in, so the
+// same lines under two classes never collide. REPLAY: and PIN: lines are
+// excluded. An empty class hashes exactly as Fingerprint always has.
+func FingerprintClass(kind domain.ParserKind, class domain.FailureClass, lines ...string) string {
 	h := sha256.New()
 	_, _ = h.Write([]byte(kind))
 	_, _ = h.Write([]byte{'\n'})
+	if class != domain.ClassNone {
+		_, _ = h.Write([]byte("class=" + string(class)))
+		_, _ = h.Write([]byte{'\n'})
+	}
 
 	count := 0
 	for _, raw := range lines {
 		if count >= MaxFingerprintLines {
 			break
+		}
+		if IsHarnessLine(raw) {
+			continue
 		}
 		norm := NormalizeFailureLine(raw)
 		if norm == "" {

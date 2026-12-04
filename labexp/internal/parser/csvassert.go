@@ -73,9 +73,10 @@ func parseCSVAssert(stdout, stderr []byte, exitCode int) domain.ParseResult {
 		if len(failLines) == 0 {
 			failLines = append(failLines, tailNonEmptyLines(stdout, MaxTailLines)...)
 		}
-		fp := Fingerprint(domain.ParserCSVAssert, failLines...)
+		res.FailureClass = domain.ClassTest
+		fp := FingerprintClass(domain.ParserCSVAssert, res.FailureClass, failLines...)
 		if fp == "" {
-			fp = Fingerprint(domain.ParserCSVAssert, fmt.Sprintf("exit_code=%d", exitCode))
+			fp = FingerprintClass(domain.ParserCSVAssert, res.FailureClass, fmt.Sprintf("exit_code=%d", exitCode))
 		}
 		res.FailureFingerprint = fp
 	}

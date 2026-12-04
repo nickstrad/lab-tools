@@ -116,16 +116,13 @@ func ParseCustomJSON(data, stdout, stderr []byte, exitCode int) (domain.ParseRes
 		if res.ReplayCmd == "" {
 			res.ReplayCmd = findReplayInStreams(stderr, stdout)
 		}
+		// Exit status 2 is a usage or setup error (INTERFACE.md section 4.7).
+		res.FailureClass = domain.ClassTest
+		if exitCode == 2 {
+			res.FailureClass = domain.InfraClass("setup")
+		}
 		if res.FailureFingerprint == "" {
-			tail := tailNonEmptyLines(stderr, MaxTailLines)
-			if len(tail) == 0 {
-				tail = tailNonEmptyLines(stdout, MaxTailLines)
-			}
-			fp := Fingerprint(domain.ParserCustomJSON, tail...)
-			if fp == "" {
-				fp = Fingerprint(domain.ParserCustomJSON, fmt.Sprintf("exit_code=%d", exitCode))
-			}
-			res.FailureFingerprint = fp
+			res.FailureFingerprint = exitFingerprint(domain.ParserCustomJSON, res.FailureClass, exitCode, stdout, stderr)
 		}
 	}
 

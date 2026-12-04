@@ -1,0 +1,15 @@
+{"Time":"2026-12-04T21:59:00.884304427Z","Action":"start","Package":"toy"}
+{"Time":"2026-12-04T21:59:00.886069062Z","Action":"run","Package":"toy","Test":"TestSeeded"}
+{"Time":"2026-12-04T21:59:00.886095912Z","Action":"output","Package":"toy","Test":"TestSeeded","Output":"=== RUN   TestSeeded\n"}
+{"Time":"2026-12-04T21:59:00.886142739Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=10"}
+{"Time":"2026-12-04T21:59:00.886150744Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=10","Output":"=== RUN   TestSeeded/seed=10\n"}
+{"Time":"2026-12-04T21:59:00.886161895Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=10","Output":"    toy_test.go:55: REPLAY: go test . -run '^TestSeeded$/^seed=10$' -seed=10 -count=1\n"}
+{"Time":"2026-12-04T21:59:00.886171603Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=10","Output":"    toy_test.go:56: PIN: echo '10 TestSeeded' \u003e\u003e testdata/seeds.txt\n"}
+{"Time":"2026-12-04T21:59:00.886179227Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=10","Output":"    toy_test.go:57: seed=10: invariant violated: balance mismatch after replication\n"}
+{"Time":"2026-12-04T21:59:00.886189797Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=10","Output":"--- FAIL: TestSeeded/seed=10 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.886197461Z","Action":"fail","Package":"toy","Test":"TestSeeded/seed=10","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.886207089Z","Action":"output","Package":"toy","Test":"TestSeeded","Output":"--- FAIL: TestSeeded (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.886216717Z","Action":"fail","Package":"toy","Test":"TestSeeded","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.886225623Z","Action":"output","Package":"toy","Output":"FAIL\n"}
+{"Time":"2026-12-04T21:59:00.886507909Z","Action":"output","Package":"toy","Output":"FAIL\ttoy\t0.002s\n"}
+{"Time":"2026-12-04T21:59:00.886527716Z","Action":"fail","Package":"toy","Elapsed":0.002}

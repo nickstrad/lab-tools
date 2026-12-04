@@ -1,0 +1,66 @@
+{"Time":"2026-12-04T21:59:00.778668955Z","Action":"start","Package":"toy"}
+{"Time":"2026-12-04T21:59:00.780563642Z","Action":"run","Package":"toy","Test":"TestSeeded"}
+{"Time":"2026-12-04T21:59:00.780590743Z","Action":"output","Package":"toy","Test":"TestSeeded","Output":"=== RUN   TestSeeded\n"}
+{"Time":"2026-12-04T21:59:00.780639183Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=8"}
+{"Time":"2026-12-04T21:59:00.78064826Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=8","Output":"=== RUN   TestSeeded/seed=8\n"}
+{"Time":"2026-12-04T21:59:00.780663448Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=8","Output":"--- PASS: TestSeeded/seed=8 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.780670531Z","Action":"pass","Package":"toy","Test":"TestSeeded/seed=8","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.780681171Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=9"}
+{"Time":"2026-12-04T21:59:00.780690699Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=9","Output":"=== RUN   TestSeeded/seed=9\n"}
+{"Time":"2026-12-04T21:59:00.780700136Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=9","Output":"--- PASS: TestSeeded/seed=9 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.780709213Z","Action":"pass","Package":"toy","Test":"TestSeeded/seed=9","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.78071835Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=10"}
+{"Time":"2026-12-04T21:59:00.780727116Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=10","Output":"=== RUN   TestSeeded/seed=10\n"}
+{"Time":"2026-12-04T21:59:00.780736654Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=10","Output":"    toy_test.go:55: REPLAY: go test . -run '^TestSeeded$/^seed=10$' -seed=10 -count=1\n"}
+{"Time":"2026-12-04T21:59:00.78074512Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=10","Output":"    toy_test.go:56: PIN: echo '10 TestSeeded' \u003e\u003e testdata/seeds.txt\n"}
+{"Time":"2026-12-04T21:59:00.780754447Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=10","Output":"    toy_test.go:57: seed=10: invariant violated: balance mismatch after replication\n"}
+{"Time":"2026-12-04T21:59:00.780764636Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=10","Output":"--- FAIL: TestSeeded/seed=10 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.780772441Z","Action":"fail","Package":"toy","Test":"TestSeeded/seed=10","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.780782249Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=11"}
+{"Time":"2026-12-04T21:59:00.780790805Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=11","Output":"=== RUN   TestSeeded/seed=11\n"}
+{"Time":"2026-12-04T21:59:00.780801204Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=11","Output":"--- PASS: TestSeeded/seed=11 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.780808808Z","Action":"pass","Package":"toy","Test":"TestSeeded/seed=11","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.780818216Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=12"}
+{"Time":"2026-12-04T21:59:00.780826912Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=12","Output":"=== RUN   TestSeeded/seed=12\n"}
+{"Time":"2026-12-04T21:59:00.780837031Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=12","Output":"--- PASS: TestSeeded/seed=12 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.780844685Z","Action":"pass","Package":"toy","Test":"TestSeeded/seed=12","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.780853963Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=13"}
+{"Time":"2026-12-04T21:59:00.780862569Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=13","Output":"=== RUN   TestSeeded/seed=13\n"}
+{"Time":"2026-12-04T21:59:00.780872457Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=13","Output":"--- PASS: TestSeeded/seed=13 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.780880081Z","Action":"pass","Package":"toy","Test":"TestSeeded/seed=13","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.780889288Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=14"}
+{"Time":"2026-12-04T21:59:00.780897924Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=14","Output":"=== RUN   TestSeeded/seed=14\n"}
+{"Time":"2026-12-04T21:59:00.780915477Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=14","Output":"--- PASS: TestSeeded/seed=14 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.780926698Z","Action":"pass","Package":"toy","Test":"TestSeeded/seed=14","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.780934512Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=15"}
+{"Time":"2026-12-04T21:59:00.780943118Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=15","Output":"=== RUN   TestSeeded/seed=15\n"}
+{"Time":"2026-12-04T21:59:00.780952937Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=15","Output":"--- PASS: TestSeeded/seed=15 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.780960942Z","Action":"pass","Package":"toy","Test":"TestSeeded/seed=15","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.780970319Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=16"}
+{"Time":"2026-12-04T21:59:00.780977723Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=16","Output":"=== RUN   TestSeeded/seed=16\n"}
+{"Time":"2026-12-04T21:59:00.780988683Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=16","Output":"--- PASS: TestSeeded/seed=16 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.780996618Z","Action":"pass","Package":"toy","Test":"TestSeeded/seed=16","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.781005855Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=17"}
+{"Time":"2026-12-04T21:59:00.781014171Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=17","Output":"=== RUN   TestSeeded/seed=17\n"}
+{"Time":"2026-12-04T21:59:00.781023698Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=17","Output":"    toy_test.go:55: REPLAY: go test . -run '^TestSeeded$/^seed=17$' -seed=17 -count=1\n"}
+{"Time":"2026-12-04T21:59:00.781032675Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=17","Output":"    toy_test.go:56: PIN: echo '17 TestSeeded' \u003e\u003e testdata/seeds.txt\n"}
+{"Time":"2026-12-04T21:59:00.781047373Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=17","Output":"    toy_test.go:57: seed=17: invariant violated: balance mismatch after replication\n"}
+{"Time":"2026-12-04T21:59:00.781059004Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=17","Output":"--- FAIL: TestSeeded/seed=17 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.781069343Z","Action":"fail","Package":"toy","Test":"TestSeeded/seed=17","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.781083289Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=18"}
+{"Time":"2026-12-04T21:59:00.781090623Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=18","Output":"=== RUN   TestSeeded/seed=18\n"}
+{"Time":"2026-12-04T21:59:00.781101884Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=18","Output":"--- PASS: TestSeeded/seed=18 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.78111029Z","Action":"pass","Package":"toy","Test":"TestSeeded/seed=18","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.781118214Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=19"}
+{"Time":"2026-12-04T21:59:00.781123765Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=19","Output":"=== RUN   TestSeeded/seed=19\n"}
+{"Time":"2026-12-04T21:59:00.781129766Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=19","Output":"--- PASS: TestSeeded/seed=19 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.781135036Z","Action":"pass","Package":"toy","Test":"TestSeeded/seed=19","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.781140456Z","Action":"run","Package":"toy","Test":"TestSeeded/seed=20"}
+{"Time":"2026-12-04T21:59:00.781145024Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=20","Output":"=== RUN   TestSeeded/seed=20\n"}
+{"Time":"2026-12-04T21:59:00.781150815Z","Action":"output","Package":"toy","Test":"TestSeeded/seed=20","Output":"--- PASS: TestSeeded/seed=20 (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.781156556Z","Action":"pass","Package":"toy","Test":"TestSeeded/seed=20","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.781162617Z","Action":"output","Package":"toy","Test":"TestSeeded","Output":"--- FAIL: TestSeeded (0.00s)\n"}
+{"Time":"2026-12-04T21:59:00.781173347Z","Action":"fail","Package":"toy","Test":"TestSeeded","Elapsed":0}
+{"Time":"2026-12-04T21:59:00.781178376Z","Action":"output","Package":"toy","Output":"FAIL\n"}
+{"Time":"2026-12-04T21:59:00.781211177Z","Action":"output","Package":"toy","Output":"FAIL\ttoy\t0.002s\n"}
+{"Time":"2026-12-04T21:59:00.781219763Z","Action":"fail","Package":"toy","Elapsed":0.003}

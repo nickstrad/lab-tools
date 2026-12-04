@@ -1,0 +1,7 @@
+{"ImportPath":"broken [broken.test]","Action":"build-output","Output":"# broken [broken.test]\n"}
+{"ImportPath":"broken [broken.test]","Action":"build-output","Output":"./a_test.go:3:31: declared and not used: x\n"}
+{"ImportPath":"broken [broken.test]","Action":"build-output","Output":"./a_test.go:3:39: cannot use \"s\" (untyped string constant) as int value in variable declaration\n"}
+{"ImportPath":"broken [broken.test]","Action":"build-fail"}
+{"Time":"2026-12-04T21:59:01.051808587Z","Action":"start","Package":"broken"}
+{"Time":"2026-12-04T21:59:01.051850715Z","Action":"output","Package":"broken","Output":"FAIL\tbroken [build failed]\n"}
+{"Time":"2026-12-04T21:59:01.051855564Z","Action":"fail","Package":"broken","Elapsed":0,"FailedBuild":"broken [broken.test]"}

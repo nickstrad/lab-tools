@@ -36,6 +36,7 @@ import (
 	"github.com/nickstrad/lab-tools/labexp/internal/config"
 	"github.com/nickstrad/lab-tools/labexp/internal/domain"
 	"github.com/nickstrad/lab-tools/labexp/internal/hostguard"
+	"github.com/nickstrad/lab-tools/labexp/internal/parser"
 	"github.com/nickstrad/lab-tools/labexp/internal/runner"
 	"github.com/nickstrad/lab-tools/labexp/internal/store"
 	"github.com/nickstrad/lab-tools/labexp/internal/telemetry"
@@ -1005,6 +1006,7 @@ func (e *Engine) executeRun(ctx context.Context, p runExecParams) (domain.Run, d
 			RunID:              createdRun.ID,
 			Status:             domain.RunInfraError,
 			FailureFingerprint: "runner_error",
+			FailureClass:       domain.InfraClass("runner"),
 			FinishedAt:         finishedAt,
 			DurationMS:         durMS,
 		}
@@ -1034,6 +1036,10 @@ func (e *Engine) executeRun(ctx context.Context, p runExecParams) (domain.Run, d
 			FinishedAt:         finishedAt,
 			DurationMS:         durMS,
 		}
+		if status == domain.RunFailed || status == domain.RunIncomplete || status == domain.RunInfraError {
+			update.FailureClass = res.Parsed.FailureClass
+			update.FailedSeeds = res.Parsed.FailedSeeds
+		}
 		resource = res.Resource
 		resource.RunID = createdRun.ID
 		if resource.WallMS == 0 {
@@ -1059,6 +1065,7 @@ func (e *Engine) executeRun(ctx context.Context, p runExecParams) (domain.Run, d
 	if finishedRun.Status != domain.RunPassed {
 		e.failed.Add(1)
 	}
+	e.writeRepro(p, finishedRun, update.FailedSeeds, execErr)
 	e.recordRepoRunTime(p.repo.ID, finishedAt)
 
 	// Recompute rolling resource profile (best effort; does not fail a completed run).
@@ -1909,5 +1916,33 @@ func (e *Engine) maybeCompleteCampaign(ctx context.Context, campaignID int64) {
 	}
 	if err := e.st.UpdateCampaignStatus(ctx, campaignID, domain.CampaignCompleted); err != nil {
 		e.logger.Warn("failed to mark campaign completed", "campaign_id", campaignID, "err", err)
+	}
+}
+
+// writeRepro writes REPRO.md and context.json into the artifact dir of every
+// failed, incomplete or infra_error run (a canceled run has no failure to
+// reproduce). Best effort: a write error is logged, never fails the run.
+func (e *Engine) writeRepro(p runExecParams, run domain.Run, failedSeeds []domain.FailedSeed, execErr error) {
+	switch run.Status {
+	case domain.RunFailed, domain.RunIncomplete, domain.RunInfraError:
+	default:
+		return
+	}
+	var stdout, stderr io.Reader
+	if f, err := os.Open(filepath.Join(run.ArtifactDir, "stdout.log")); err == nil {
+		defer f.Close()
+		stdout = f
+	}
+	if f, err := os.Open(filepath.Join(run.ArtifactDir, "stderr.log")); err == nil {
+		defer f.Close()
+		stderr = f
+	}
+	lines := parser.FailureExcerpt(p.exp.Spec.Command.Parser, stdout, stderr, parser.MaxExcerptLines)
+	c := runner.NewReproContext(run, p.repo.Slug.String()+"/"+p.exp.Slug.String(), p.exp.Spec, failedSeeds, lines)
+	if execErr != nil {
+		c.Error = execErr.Error()
+	}
+	if err := runner.WriteRepro(run.ArtifactDir, c); err != nil {
+		e.logger.Warn("failed to write REPRO.md", "run_id", run.ID, "err", err)
 	}
 }

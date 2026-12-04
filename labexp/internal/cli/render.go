@@ -25,7 +25,11 @@ func writeOutput(w io.Writer, value any, jsonMode bool) error {
 	case []domain.Repo:
 		fmt.Fprintln(table, "REPO\tREF\tPATH")
 		for _, r := range rows {
-			fmt.Fprintf(table, "%s\t%s\t%s\n", r.Slug, r.DefaultRef, r.LocalPath)
+			path := r.LocalPath
+			if r.Artifact != "" {
+				path = "artifact:" + r.Artifact
+			}
+			fmt.Fprintf(table, "%s\t%s\t%s\n", r.Slug, r.DefaultRef, path)
 		}
 	case []domain.Experiment:
 		fmt.Fprintln(table, "EXPERIMENT\tKIND\tBACKEND\tENABLED\tSEED CURSOR")

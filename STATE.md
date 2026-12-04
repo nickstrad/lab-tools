@@ -15,8 +15,31 @@ defaults." That approves all eight §9 defaults:
 - no per-failure notifications: a digest, and Twin raises machine-down only;
 - the bridge at `labexp/labext/`, with lab-tools building the artifacts.
 
-Stage 1 is being built by Opus/Sonnet, and Fable reviews each item. Progress
-is tracked in `~/briefs/labexp-stage1-build-result-2026-12-04.md`. Paragraphs
+### Stage 1 build tracker
+
+Update this at every change of state. Details and verdicts are in
+`~/briefs/labexp-stage1-build-result-2026-12-04.md`.
+
+- **Seats** (Nick's seat change, 2026-12-04): Sonnet agents build; the Opus
+  orchestrator reviews and lands. No Fable, Neon or Astra review for this
+  build.
+- **Running now:** Sonnet builders for B2, B11+B12 and B5, each in its own
+  worktree. Evidence is in `~/.local/share/labexp-stage1-scratch/<item>s/`.
+
+| Item | State |
+| --- | --- |
+| B1 registry sync and lint | not started |
+| B2 fingerprints and capture | building (`sonnet/s1-b2-capture`) |
+| B3 cycle scheduler | not started |
+| B4 assertions enforcement | not started |
+| B5 quarantine and probation | building (`sonnet/s1-b5-quarantine`) |
+| B7 run identity | not started (with B13) |
+| B8 GC timer and STATUS/DIGEST | not started |
+| B11 artifact builder (source form) | building (`sonnet/s1-b11-b12-artifacts`) |
+| B12 artifact store | building (with B11) |
+| B13 queue picks the artifact per commit | not started |
+| Rollout: reinstall, restart, wrappers, rotation on | not started |
+| Gauntlet, fresh-agent repro, 72 h soak | not started | Paragraphs
 below that say "not approved" or "awaiting approval" predate this approval.
 
 

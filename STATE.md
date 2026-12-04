@@ -20,8 +20,11 @@ defaults." That approves all eight §9 defaults:
 Update this at every change of state. Details and verdicts are in
 `~/briefs/labexp-stage1-build-result-2026-12-04.md`.
 
-- **Seats** (Nick's seat change, 2026-12-04): Sonnet agents build; the Opus
-  orchestrator reviews and lands. No Fable, Neon or Astra review for this
+- **Seats and review** (Nick's seat change 2, 2026-12-04, which supersedes
+  the first): Sonnet agents build, and each item lands on origin/main when
+  its test gate is green, with no per-item review gate. After every item has
+  landed and before rollout, Opus does one final pass over the whole Stage 1
+  diff and may change code itself. No Fable, Neon or Astra review for this
   build.
 - **Running now:** Sonnet builders for B2, B11+B12 and B3. B5 landed (98de4ca).
 
@@ -37,6 +40,7 @@ Update this at every change of state. Details and verdicts are in
 | B11 artifact builder (source form) | building (`sonnet/s1-b11-b12-artifacts`) |
 | B12 artifact store | building (with B11) |
 | B13 queue picks the artifact per commit | not started |
+| Opus final pass (whole Stage 1 diff since 77a8e55) | not started |
 | Rollout: reinstall, restart, wrappers, rotation on | not started |
 | Gauntlet, fresh-agent repro, 72 h soak | not started | Paragraphs
 below that say "not approved" or "awaiting approval" predate this approval.

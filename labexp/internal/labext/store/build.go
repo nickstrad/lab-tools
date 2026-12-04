@@ -435,7 +435,7 @@ func (s *Store) produce(ctx context.Context, def labext.Definition, clone, commi
 		return labext.Descriptor{}, fmt.Errorf("the build recipe changed the exported tree (%s became %s)", exported, digest)
 	}
 	desc := labext.NewDescriptor(def, commit, labext.Built{
-		At: s.opt.Now().UTC().Truncate(time.Second), By: s.opt.By, Toolchain: strings.TrimSpace(ver.String()),
+		At: s.opt.Now().UTC().Truncate(time.Microsecond), By: s.opt.By, Toolchain: strings.TrimSpace(ver.String()),
 	}, digest)
 	if err := desc.Validate(); err != nil {
 		return labext.Descriptor{}, fmt.Errorf("V12: %w", err)

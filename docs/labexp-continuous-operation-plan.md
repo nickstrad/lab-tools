@@ -1,7 +1,14 @@
 # labexp continuous operation plan, v2: a self-driving queue
 
-**Status: proposed, awaiting Nick's approval** (2026-12-03). Nothing in
-v1 or v2 is approved yet, including the decoupling revision below.
+**Status: APPROVED by Nick, 2026-12-04 15:01 CT.** Nick approved this in
+chat and Twin relayed it in `~/briefs/labexp-stage1-build-brief-2026-12-04.md`.
+His words: "Approve the decoupled queue model and Stage 1 with the
+recommended defaults." All eight §9 decisions are approved at their
+defaults. Stage 1 is being built. Stages 2 and 3 still need their own
+go-ahead where §9 says so (knob bounds, budget changes).
+
+*(History: this plan was proposed 2026-12-03, and the v1 decisions D1–D6
+were never approved.)*
 
 This is a plan only. It created no campaigns. It changed no units, no
 daemon flags, nothing in the live registry, and nothing in the object-store
@@ -521,9 +528,29 @@ exactly.
 
 ## 9. Decisions for Nick
 
-None of v1's D1–D6 were approved. These replace them, each with a
-recommended default. None of these is approved either. The decoupling
-revision changed what decisions 1, 3 and 6 ask, and added decision 8.
+**All eight decisions below were APPROVED at their recommended defaults
+by Nick on 2026-12-04 at 15:01 CT.** He gave the approval in chat by
+tapping the approval option and typing "Approve the decoupled queue model
+and Stage 1 with the recommended defaults". Twin relayed it in
+`~/briefs/labexp-stage1-build-brief-2026-12-04.md`. The approved defaults
+are:
+1. the model and Stage 1;
+2. round-robin, weight 1, shuffle off;
+3. knobs off in Stage 1;
+4. assertions on wherever an item can switch them, with assertions-off runs
+   only as separate bench items;
+5. the budget stays 2000m / 2 GiB through Stage 2;
+6. only artifacts built from pushed `origin/main`, one immutable bundle per
+   commit;
+7. no per-failure notifications: the store plus a daily `DIGEST.md`, Twin
+   raises machine-down only, and AI triage runs only on Nick's request or
+   schedule;
+8. the bridge lives at `labexp/labext/`, and lab-tools builds the artifacts
+   for now.
+
+v1's D1–D6 were never approved. The decoupling revision changed what
+decisions 1, 3 and 6 ask, and added decision 8. The text below is kept as
+approved.
 
 1. **Approve the model and Stage 1.** Default: **yes.**
    - Repos produce artifacts and know nothing about labexp. The registry is

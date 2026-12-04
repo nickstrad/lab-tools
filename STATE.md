@@ -1,6 +1,24 @@
 # Home Lab Platform — current state
 
-## labexp continuous operation plan v2 (self-driving queue, repos decoupled), 2026-12-03 — awaiting Nick's approval
+## labexp continuous operation plan v2 (self-driving queue, repos decoupled) — APPROVED 2026-12-04, Stage 1 building
+
+**Approval.** Nick approved the plan on 2026-12-04 at 15:01 CT, in chat,
+relayed by Twin in `~/briefs/labexp-stage1-build-brief-2026-12-04.md`. His
+words: "Approve the decoupled queue model and Stage 1 with the recommended
+defaults." That approves all eight §9 defaults:
+- the model and Stage 1;
+- round-robin, weight 1, shuffle off;
+- knobs off in Stage 1;
+- assertions on where an item can switch them;
+- a budget of 2000m / 2 GiB;
+- artifacts from `origin/main` only;
+- no per-failure notifications: a digest, and Twin raises machine-down only;
+- the bridge at `labexp/labext/`, with lab-tools building the artifacts.
+
+Stage 1 is being built by Opus/Sonnet, and Fable reviews each item. Progress
+is tracked in `~/briefs/labexp-stage1-build-result-2026-12-04.md`. Paragraphs
+below that say "not approved" or "awaiting approval" predate this approval.
+
 
 [The plan](docs/labexp-continuous-operation-plan.md) is a plan only. No
 campaigns, unit, live-registry or target-repo changes were made, and nothing

@@ -116,12 +116,14 @@ WHERE regexp_matches(line, '^(Mem|Swap):');
 .print ''
 .print 'Session'
 .print 'The environment paths come from this process. Account paths come from the passwd record.'
+.print "Command: id; getent passwd UID; ps -p PPID -o comm=; HOME and SHELL variables"
 SELECT label AS "Field", nullif(value, '') AS "Value"
 FROM facts WHERE section = 'session' ORDER BY position;
 
 .print ''
 .print 'Operating system and kernel'
 .print 'Distribution metadata comes from os-release. The kernel release comes from the running system.'
+.print "Command: cat /etc/os-release (fallback /usr/lib/os-release); uname -r; systemctl --version | head -n 1"
 SELECT replace(lower(label), '_', ' ') AS "Field", nullif(value, '') AS "Value"
 FROM (
     SELECT 0 AS position, label, value FROM os_fields
@@ -133,12 +135,14 @@ FROM (
 .print 'Privileges and groups'
 .print 'The sudo probe runs without prompting. A password requirement or sudo policy can block it.'
 .print 'The Docker group row lists users explicitly named in the group record.'
+.print "Command: sudo -n true; id -Gn; getent group docker"
 SELECT label AS "Check", nullif(value, '') AS "Result"
 FROM facts WHERE section = 'access' ORDER BY position;
 
 .print ''
 .print 'Optional tools'
 .print 'Paths come from command lookup. For each installed tool, the report shows up to two lines from its version command.'
+.print "Command: command -v TOOL; TOOL --version | head -n 2 (go uses version; ss and ip use -V)"
 WITH version_text AS (
     SELECT name, path,
            CASE WHEN path = '' THEN 'Not installed'
@@ -158,6 +162,7 @@ ORDER BY name, line_number;
 .print ''
 .print 'Root filesystem'
 .print 'Capacity, usage and space available for the filesystem containing /. Sizes use binary units.'
+.print "Command: df -P -B1 -T /"
 SELECT nullif(disk.source, '') AS "Filesystem", nullif(disk.kind, '') AS "Type",
        format_bytes(try_cast(disk.capacity AS BIGINT)) AS "Capacity",
        format_bytes(try_cast(disk.used AS BIGINT)) AS "Used",
@@ -169,6 +174,7 @@ FROM root_disk;
 .print ''
 .print 'Memory and swap'
 .print 'Available estimates RAM that applications can use without swapping. Sizes use binary units.'
+.print "Command: free -b"
 SELECT CASE fields[1] WHEN 'Mem:' THEN 'RAM' ELSE 'Swap' END AS "Resource",
        format_bytes(try_cast(fields[2] AS BIGINT)) AS "Total",
        format_bytes(try_cast(fields[3] AS BIGINT)) AS "Used",

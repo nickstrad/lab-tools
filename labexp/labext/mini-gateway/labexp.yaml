@@ -35,6 +35,9 @@ experiments:
       estMemoryMb: 256
       maxMemoryMb: 768
       timeoutSec: 180
+    rotation:                         # Stage 1: seedless and deterministic, so it runs once per new artifact commit
+      enabled: true
+      perCommit: true
     interface:                        # L0: sweeps fixed seeds 1-200 internally (MG-2 makes it seeded-sweep)
       version: 1
       capabilities: [run, assertions]

@@ -25,6 +25,8 @@ type ArtifactIdentity struct {
 	Name   string `json:"name,omitempty"`
 	Commit string `json:"commit,omitempty"`
 	Digest string `json:"digest,omitempty"`
+	// Store is the labext store root the bundle lives in (set by the engine).
+	Store string `json:"store,omitempty"`
 }
 
 // FailedSeedRepro is a failing seed with the labexp command that reruns it.
@@ -186,6 +188,10 @@ func RenderRepro(c ReproContext) string {
 	}
 	if c.Artifact != nil {
 		line("- Artifact: `%s` commit `%s` digest `%s`", c.Artifact.Name, c.Artifact.Commit, c.Artifact.Digest)
+		if c.Artifact.Store != "" {
+			line("- Artifact store: `%s` (bundle `%s/artifacts/%s/%s/`; `labext show %s@%s --store %s`)",
+				c.Artifact.Store, c.Artifact.Store, c.Artifact.Name, c.Artifact.Commit, c.Artifact.Name, c.Artifact.Commit, c.Artifact.Store)
+		}
 	}
 	if c.Cycle != nil {
 		line("- Rotation cycle: %d", *c.Cycle)

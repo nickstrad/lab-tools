@@ -1999,6 +1999,9 @@ func (e *Engine) writeRepro(p runExecParams, run domain.Run, failedSeeds []domai
 	if execErr != nil {
 		c.Error = execErr.Error()
 	}
+	if c.Artifact != nil && p.repo.Artifact != "" {
+		c.Artifact.Store = artifactStoreRoot(p.repo)
+	}
 	if err := runner.WriteRepro(run.ArtifactDir, c); err != nil {
 		e.logger.Warn("failed to write REPRO.md", "run_id", run.ID, "err", err)
 	}

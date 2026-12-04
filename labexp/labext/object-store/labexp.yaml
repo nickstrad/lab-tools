@@ -42,6 +42,8 @@ experiments:
       estMemoryMb: 512
       maxMemoryMb: 1536
       timeoutSec: 900
+    rotation:                         # Stage 1 rotation (approved 2026-12-04): round-robin, weight 1
+      enabled: true
     interface:                        # L2 (INTERFACE.md section 2): simtest seeds, REPLAY/PIN, run-twice digests
       version: 1
       capabilities: [run, seeded-sweep, replay-line, pinned-seeds, determinism-check, artifacts-dir, assertions]
@@ -62,6 +64,8 @@ experiments:
       estMemoryMb: 384
       maxMemoryMb: 1024
       timeoutSec: 300
+    rotation:                         # Stage 1 rotation (approved 2026-12-04): round-robin, weight 1
+      enabled: true
     interface:                        # L1-: rapid prints its own replay, not a REPLAY: line (OS-3)
       version: 1
       capabilities: [run, property, assertions]

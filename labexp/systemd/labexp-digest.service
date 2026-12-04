@@ -1,0 +1,8 @@
+[Unit]
+Description=Write labexp DIGEST.md for the previous UTC day
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/labexp report digest
+Nice=10

@@ -395,13 +395,22 @@ These are separate from the machine, and the machine never waits on them.
   - **new** fingerprints, with links to `REPRO.md`,
   - quarantine changes, disk use.
 
-  Plus `STATUS.md` on every pass.
+  Plus `STATUS.md` every 5 minutes. Both come from `labexp report
+  status|digest` (B8), which reads the store read-only, so they work with
+  the daemon down. Details: `labexp/README.md`, "Operations".
 - **Liveness (the one thing that must reach someone):** the standing rule is
   that monitoring must act or name who acts. That applies to **the machine
   being down**, not to individual failures.
-  - Twin checks `STATUS.md` age and `labexp_daemon_heartbeat` freshness.
-  - If either is stale, Twin tells Nick with
-    `systemctl --user status labexp-daemon` output.
+  - **Contract.** Twin raises machine-down when **either** holds:
+    1. `~/AI/labexp-ops/STATUS.md` has an mtime older than 15 minutes, or
+       its first line starts with `DOWN` (the report found no daemon
+       activity for 10 minutes, or the store is unreadable);
+    2. Prometheus `time() - timestamp(labexp_daemon_heartbeat) > 300`.
+  - Twin then tells Nick, with the output of
+    `systemctl --user status labexp-daemon labexp-report.timer`.
+  - `DEGRADED` (an item quarantined, free disk under 30 GB, a stale
+    artifact build) is not machine-down. It shows in `STATUS.md` and the
+    digest only.
   - Nick restarts the daemon, or delegates the restart.
 - **AI triage (optional, async):** an agent reads new-fingerprint records
   when asked or on a schedule Nick sets. It replays from the bundle,

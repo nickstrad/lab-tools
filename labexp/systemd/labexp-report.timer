@@ -1,0 +1,11 @@
+[Unit]
+Description=Write labexp STATUS.md every 5 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+# Twin treats STATUS.md older than 15 min as machine-down; keep the timer tight.
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

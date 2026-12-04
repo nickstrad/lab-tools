@@ -1,0 +1,8 @@
+[Unit]
+Description=labexp daily GC: prune run artifacts and old labext bundles
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/Software/lab-tools/labexp/systemd/labexp-gc.sh
+Nice=10

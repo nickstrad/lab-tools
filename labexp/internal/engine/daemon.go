@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"os"
 	"sync"
 	"time"
 
@@ -361,6 +362,7 @@ func (e *Engine) emitDaemonTelemetry(ctx context.Context) {
 	tctx, cancel := context.WithTimeout(ctx, telemetryOpTimeout)
 	defer cancel()
 
+	e.writeHeartbeatFile()
 	snap := e.Snapshot().ToTelemetrySnapshot()
 	if err := e.emitter.RecordScheduler(tctx, snap); err != nil {
 		if ctx.Err() == nil {
@@ -376,5 +378,22 @@ func (e *Engine) emitDaemonTelemetry(ctx context.Context) {
 		if ctx.Err() == nil {
 			e.logger.Warn("telemetry Flush failed", "err", err)
 		}
+	}
+}
+
+// writeHeartbeatFile records the heartbeat time atomically for the report
+// writer. A failure is logged and never stops the daemon.
+func (e *Engine) writeHeartbeatFile() {
+	path := e.cfg.HeartbeatFile
+	if path == "" {
+		return
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(domain.FormatTime(e.now())+"\n"), 0o644); err != nil {
+		e.logger.Warn("heartbeat file write failed", "err", err)
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		e.logger.Warn("heartbeat file rename failed", "err", err)
 	}
 }

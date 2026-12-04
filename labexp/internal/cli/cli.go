@@ -18,6 +18,7 @@ import (
 	"github.com/nickstrad/lab-tools/labexp/internal/engine"
 	"github.com/nickstrad/lab-tools/labexp/internal/hostguard"
 	"github.com/nickstrad/lab-tools/labexp/internal/httpapi"
+	"github.com/nickstrad/lab-tools/labexp/internal/report"
 	"github.com/nickstrad/lab-tools/labexp/internal/runner"
 	"github.com/nickstrad/lab-tools/labexp/internal/runner/k8s"
 	"github.com/nickstrad/lab-tools/labexp/internal/runner/local"
@@ -26,7 +27,7 @@ import (
 	"github.com/nickstrad/lab-tools/labexp/internal/telemetry"
 )
 
-const usage = "usage: labexp <init|repo|exp|registry|lint|run|campaign|queue|runs|fingerprint|replay|query|daemon|gc|version> [flags] [arguments]"
+const usage = "usage: labexp <init|repo|exp|registry|lint|run|campaign|queue|runs|fingerprint|report|replay|query|daemon|gc|version> [flags] [arguments]"
 
 type action func(context.Context, *engine.Engine) (any, error)
 type command struct {
@@ -102,7 +103,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return output(versionInfo().String(), nil, 0)
 	}
 	switch name {
-	case "repo", "exp", "registry", "campaign", "queue", "runs", "fingerprint":
+	case "repo", "exp", "registry", "campaign", "queue", "runs", "fingerprint", "report":
 		group := flag.NewFlagSet(name, flag.ContinueOnError)
 		group.SetOutput(io.Discard)
 		c.addGlobalFlags(group, c.db, c.artifacts, c.json)
@@ -169,7 +170,7 @@ func groupUsage(name string) string {
 	groups := map[string]string{
 		"repo": "add|list|sync", "exp": "apply|list|show|enable|disable|quarantine|release", "registry": "sync",
 		"campaign": "create|list|status|pause|resume|cancel", "queue": "list|plan|cancel",
-		"runs": "list|show|logs", "fingerprint": "list|note",
+		"runs": "list|show|logs", "fingerprint": "list|note", "report": "status|digest",
 	}
 	return fmt.Sprintf("usage: labexp %s <%s> [flags] [arguments]", name, groups[name])
 }
@@ -251,6 +252,9 @@ func (c *command) execute(ctx context.Context, name string, do action) (result a
 			return nil, fmt.Errorf("create artifact directory: %w", err)
 		}
 	}
+	if strings.HasPrefix(name, "report ") {
+		return do(ctx, nil) // read-only: never opens the store for writing or migrates it
+	}
 	st, err := store.Open(ctx, c.db)
 	if err != nil {
 		return nil, err
@@ -311,7 +315,11 @@ func (c *command) execute(ctx context.Context, name string, do action) (result a
 		}
 		runners[domain.BackendK8sScenario] = scenario.New(scenario.Options{Backend: backend})
 	}
-	e, err := engine.New(engine.Config{ArtifactRoot: root, Budget: c.budget, RotationOrder: c.rotationOrder, RotationSeed: c.rotationSeed}, st, runners, emitter, guard, logger)
+	cfg := engine.Config{ArtifactRoot: root, Budget: c.budget, RotationOrder: c.rotationOrder, RotationSeed: c.rotationSeed}
+	if name == "daemon" {
+		cfg.HeartbeatFile = filepath.Join(filepath.Dir(c.db), report.HeartbeatFileName)
+	}
+	e, err := engine.New(cfg, st, runners, emitter, guard, logger)
 	if err != nil {
 		return nil, err
 	}

@@ -91,6 +91,9 @@ type Config struct {
 	// the shuffle (0 draws and records a random one).
 	RotationOrder string
 	RotationSeed  int64
+	// HeartbeatFile, when set, is rewritten with the current UTC time on every
+	// daemon heartbeat tick. `labexp report status` reads it as liveness evidence.
+	HeartbeatFile string
 }
 
 func (c Config) withDefaults() (Config, error) {

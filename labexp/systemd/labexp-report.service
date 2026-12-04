@@ -1,0 +1,10 @@
+[Unit]
+Description=Write labexp STATUS.md (liveness and state)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Writes ~/AI/labexp-ops/STATUS.md atomically. Exits 0 even when the verdict is DOWN:
+# the file is the signal, not the unit result.
+ExecStart=%h/.local/bin/labexp report status
+Nice=10

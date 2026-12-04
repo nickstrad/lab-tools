@@ -53,6 +53,8 @@ type GCReport struct {
 	BytesBefore             int64      `json:"bytes_before"`
 	BytesFreed              int64      `json:"bytes_freed"`
 	BytesAfter              int64      `json:"bytes_after"`
+	OrphanDirsRemoved       int        `json:"orphan_dirs_removed"`
+	OrphanBytesFreed        int64      `json:"orphan_bytes_freed"`
 	Actions                 []GCAction `json:"actions"`
 }
 
@@ -312,6 +314,10 @@ func (e *Engine) GC(ctx context.Context, opts GCOpts) (GCReport, error) {
 		}
 	}
 
+	if err := e.sweepOrphanRunDirs(ctx, runs, now, opts.DryRun, &report); err != nil {
+		return report, err
+	}
+
 	report.BytesAfter = report.BytesBefore - report.BytesFreed
 	if report.BytesAfter < 0 {
 		report.BytesAfter = 0
@@ -330,6 +336,8 @@ func (e *Engine) GC(ctx context.Context, opts GCOpts) (GCReport, error) {
 				"backed_up_runs":            report.BackedUpRuns,
 				"bytes_freed":               report.BytesFreed,
 				"bytes_after":               report.BytesAfter,
+				"orphan_dirs_removed":       report.OrphanDirsRemoved,
+				"orphan_bytes_freed":        report.OrphanBytesFreed,
 			}),
 		}); err != nil {
 			e.logger.Warn("failed to append gc.completed event", "err", err)

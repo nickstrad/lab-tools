@@ -153,6 +153,98 @@ switched it on". `exp apply`, `exp enable` and `exp disable` never change it.
   is quarantined or on probation. `labexp_queue_depth{state="paused_failures"}`
   counts items in the quarantined state.
 
+## Operations: status, digest and GC
+
+Nothing here notifies anyone about an individual failure. The store holds
+every failure, a daily `DIGEST.md` summarizes them, and the one thing that
+reaches a person is **the machine being down** (plan section 6.3).
+
+```sh
+labexp report status [--out DIR] [--json]               # STATUS.md, every 5 min
+labexp report digest [--out DIR] [--day YYYY-MM-DD] [--json]   # DIGEST.md for the previous UTC day
+labexp gc [--dry-run] [--max-gb 10] [--backup-failures] [--keep-artifact-commits FILE]
+```
+
+`--out` defaults to `~/AI/labexp-ops/` (`LABEXP_OPS_DIR`). Both reports open
+the database read-only, so they work whether or not the daemon is up, and
+every value comes from the store, the labext store or the host. Testing
+flags: `--now RFC3339` (inject the clock), `--unit NAME` (systemd unit
+checked for `is-active`, default `labexp-daemon`), `--labext-store DIR`.
+`--json` returns the same data the file was rendered from.
+
+**`STATUS.md`** is written atomically (temp file, then rename). Line 1 is the
+verdict:
+
+| Line 1 | Meaning |
+| --- | --- |
+| `DOWN: <reason>` | No daemon activity for more than 10 minutes, none ever found, or the store is unreadable. |
+| `DEGRADED: <reasons>` | The daemon is alive, but an item is quarantined, free disk on the data filesystem is under 30 GB, or an artifact has not built for 24 h while the builder has seen a newer commit. |
+| `OK` | None of the above. |
+
+Daemon activity is the newest of the `daemon.heartbeat` file the daemon
+rewrites every 30 s (beside the database), the newest `daemon` event and the
+newest run start or finish. The body also shows `systemctl --user is-active
+labexp-daemon` (`unknown` if it cannot be asked within 3 s), the rotation
+cycle (when B3's data exists), queue depth by state, runs in the last 1 h and
+24 h by status and class, quarantined items with their next probation time,
+fingerprints first seen in the last 24 h, per-artifact current commit, build
+age and last build failure, and disk: free space, artifact dir, labext store
+and database sizes, and growth since the first sample of the UTC day (kept in
+`.status-state.json` beside `STATUS.md`).
+
+**`DIGEST.md`** covers one UTC day (the previous one by default). It is also
+kept as `DIGEST-YYYY-MM-DD.md`, newest 14. It lists cycles completed, seeds
+swept, runs by outcome and class, **NEW** fingerprints (experiment, class,
+runs that day, first run, path to that run's `REPRO.md`), known fingerprints
+that recurred, **regressions** (a fingerprint whose `fingerprint_notes` state
+is `fixed-in` that failed again after the note), quarantine changes, artifact
+builds (ok/failed), GC summaries and the disk delta between the first status
+samples of that day and the next. It is machine output only: no AI.
+
+### Liveness contract (what Twin checks)
+
+The only alert path. Twin raises **machine-down** and nothing else, when any of
+these holds:
+
+1. `~/AI/labexp-ops/STATUS.md` has an mtime older than **15 minutes**, or its
+   first line starts with `DOWN`.
+2. Prometheus `time() - timestamp(labexp_daemon_heartbeat) > 300` (seconds).
+
+Twin then tells Nick, with the output of
+`systemctl --user status labexp-daemon labexp-report.timer`. A `DEGRADED` line
+is not machine-down: it is read in the digest and in `STATUS.md`. (A stale
+`STATUS.md` means the report timer or the whole box is down; a `DOWN` line
+means the report ran and the daemon is silent.)
+
+### Timers (units are in `systemd/`; installing them is a separate step)
+
+| Unit | Schedule | Runs |
+| --- | --- | --- |
+| `labexp-report.timer` / `.service` | 1 min after boot, then every 5 min | `labexp report status` |
+| `labexp-digest.timer` / `.service` | daily 00:10 UTC | `labexp report digest` |
+| `labexp-gc.timer` / `.service` | daily 04:00 UTC, after artifact-backup's 03:30, 10 min random delay | `systemd/labexp-gc.sh` |
+
+### GC
+
+`labexp gc` keeps its semantics: passed runs older than 14 days and failed runs
+older than 90 days lose `stdout.log`, `stderr.log` and `artifacts/` (a 10 GiB
+cap prunes oldest passed runs first), the newest run of every fingerprint is
+kept, and rows, `result.json` and `manifest.json` are never deleted. It now
+also deletes **orphan run directories**: `<artifacts>/<repo>/<experiment>/<id>[-suffix]`
+that no run row owns, older than 24 h, not symlinks, and inside the artifact
+root. `gc --dry-run` reports them as `removed_orphan_dir` without deleting.
+
+`--keep-artifact-commits FILE` writes one `name@commit` line for the artifact
+build that the newest run of each failure fingerprint executed from, so
+`labext gc` keeps the bundle a kept failure needs to replay. Lines starting
+with `#` are notes. Until build item B13 adds `runs.artifact_name` and
+`runs.artifact_commit`, the file holds only a note.
+
+`systemd/labexp-gc.sh` runs `labexp gc --max-gb 10 --keep-artifact-commits F`
+and then `labext gc --keep 5 --keep-commit ...` for every line of `F`. It
+exits 0 when the labext store does not exist yet, and never runs `labext gc`
+after a failed `labexp gc`. `LABEXP_GC_DRY_RUN=1` makes both dry runs.
+
 ## Kubernetes scenarios
 
 Scenarios create a private namespace for each run and remove it during

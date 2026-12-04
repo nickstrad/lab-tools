@@ -76,6 +76,7 @@ func (c *command) prepare(name string, args []string) (action, error) {
 		c.flags.BoolVar(&opts.DryRun, "dry-run", false, "preview artifact deletions")
 		maxGB := c.flags.Int64("max-gb", 10, "maximum artifact storage in GiB")
 		backup := c.flags.Bool("backup-failures", false, "back up prunable failures with artifact-backup")
+		keepFile := c.flags.String("keep-artifact-commits", "", "write name@commit lines of artifact builds still referenced by the newest run per fingerprint to this file")
 		if err := c.parse(args, 0, 0); err != nil {
 			return nil, err
 		}
@@ -87,8 +88,19 @@ func (c *command) prepare(name string, args []string) (action, error) {
 			opts.BackupHook = c.backupFailure
 		}
 		return func(ctx context.Context, e *engine.Engine) (any, error) {
-			return e.GC(ctx, opts)
+			rep, err := e.GC(ctx, opts)
+			if err != nil {
+				return rep, err
+			}
+			if *keepFile != "" {
+				if err := writeKeepFile(ctx, e, *keepFile); err != nil {
+					return rep, err
+				}
+			}
+			return rep, nil
 		}, nil
+	case "report status", "report digest":
+		return c.prepareReport(name, args)
 	default:
 		c.json = requestedJSON(c.flags, args, c.json)
 		return nil, fmt.Errorf("unknown command %q", name)

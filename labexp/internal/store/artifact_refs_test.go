@@ -13,20 +13,7 @@ func TestKeptArtifactCommits(t *testing.T) {
 	_, exp := seedRepoAndExp(t, s)
 	ctx := context.Background()
 
-	refs, ok, err := s.KeptArtifactCommits(ctx)
-	if err != nil || ok || len(refs) != 0 {
-		t.Fatalf("without B13 columns: refs=%v ok=%v err=%v", refs, ok, err)
-	}
-
-	// Simulate B13's columns (that item owns the real migration).
-	for _, q := range []string{
-		`ALTER TABLE runs ADD COLUMN artifact_name TEXT`,
-		`ALTER TABLE runs ADD COLUMN artifact_commit TEXT`,
-	} {
-		if _, err := s.write.ExecContext(ctx, q); err != nil {
-			t.Fatal(err)
-		}
-	}
+	// B13's migration provides runs.artifact_name / artifact_commit.
 	old := finishWith(t, s, exp, "c1", "fp-a", domain.ClassTest, domain.RunFailed, nil)
 	newest := finishWith(t, s, exp, "c2", "fp-a", domain.ClassTest, domain.RunFailed, nil)
 	other := finishWith(t, s, exp, "c3", "fp-b", domain.ClassPanic, domain.RunFailed, nil)
@@ -36,7 +23,7 @@ func TestKeptArtifactCommits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	refs, ok, err = s.KeptArtifactCommits(ctx)
+	refs, ok, err := s.KeptArtifactCommits(ctx)
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}

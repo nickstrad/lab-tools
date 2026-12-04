@@ -84,10 +84,12 @@ func TestGCRemovesOnlyStaleOrphanRunDirs(t *testing.T) {
 	}
 }
 
-func TestKeptArtifactCommitsWithoutB13Columns(t *testing.T) {
+// With B13's run-identity columns present and no runs, the keep list is
+// empty and reported as authoritative (ok=true).
+func TestKeptArtifactCommitsEmptyStore(t *testing.T) {
 	eng, _, _, _, _, _ := newTestHarness(t, nil)
 	refs, ok, err := eng.KeptArtifactCommits(context.Background())
-	if err != nil || ok || len(refs) != 0 {
-		t.Fatalf("want empty, ok=false, nil; got %v %v %v", refs, ok, err)
+	if err != nil || !ok || len(refs) != 0 {
+		t.Fatalf("want empty, ok=true, nil; got %v %v %v", refs, ok, err)
 	}
 }

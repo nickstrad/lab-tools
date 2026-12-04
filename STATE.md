@@ -26,7 +26,7 @@ Update this at every change of state. Details and verdicts are in
   landed and before rollout, Opus does one final pass over the whole Stage 1
   diff and may change code itself. No Fable, Neon or Astra review for this
   build.
-- **Running now:** Opus final pass over the whole Stage 1 diff (77a8e55..ba5f00c). All build items landed.
+- **Running now:** Rollout: reinstall labexp/labext from 85c5fcc, install timers, restart the daemon on the same flags, registry sync, rotation on.
 
 | Item | State |
 | --- | --- |
@@ -40,10 +40,11 @@ Update this at every change of state. Details and verdicts are in
 | B11 artifact builder (source form) | landed (69c766d) |
 | B12 artifact store | landed (69c766d) |
 | B13 queue picks the artifact per commit | landed (e0f8c42) |
-| Opus final pass (whole Stage 1 diff since 77a8e55) | in progress (started 22:49Z) |
-| Rollout: reinstall, restart, wrappers, rotation on | not started |
-| Gauntlet, fresh-agent repro, 72 h soak | not started | Paragraphs
-below that say "not approved" or "awaiting approval" predate this approval.
+| Opus final pass (whole Stage 1 diff since 77a8e55) | PASS (fixes landed through 85c5fcc) |
+| Rollout: reinstall, restart, wrappers, rotation on | in progress |
+| Gauntlet, fresh-agent repro, 72 h soak | gauntlet PASS (a)-(g); fresh-agent repro PASS; 72 h soak not started |
+
+Paragraphs below that say "not approved" or "awaiting approval" predate this approval.
 
 
 [The plan](docs/labexp-continuous-operation-plan.md) is a plan only. No

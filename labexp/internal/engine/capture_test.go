@@ -77,7 +77,7 @@ func TestFailedRunRecordsClassSeedsAndWritesRepro(t *testing.T) {
 	if err != nil || json.Unmarshal(raw, &c) != nil {
 		t.Fatalf("context.json: %v", err)
 	}
-	if c.RunID != run.ID || len(c.FailedSeeds) != 2 || c.Cycle != nil || c.Artifact != nil || c.LabexpVersion != "" {
+	if c.RunID != run.ID || len(c.FailedSeeds) != 2 || c.Cycle != nil || c.Artifact != nil || c.LabexpVersion == "" || c.LabexpVersion != run.LabexpVersion {
 		t.Fatalf("context = %+v", c)
 	}
 	if strings.Contains(string(raw), `"cycle"`) || strings.Contains(string(raw), `"artifact"`) || strings.Contains(string(raw), `"assertions_on"`) {

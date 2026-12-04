@@ -283,7 +283,7 @@ func refuseRun(req runner.Request, argv []string, r *refusal, started, finished 
 		Status:       domain.RunInfraError,
 		GitCommit:    req.Identity.ArtifactCommit,
 		ResolvedArgv: argv,
-		Parsed:       domain.ParseResult{FailureFingerprint: r.fingerprint},
+		Parsed:       domain.ParseResult{FailureFingerprint: r.fingerprint, FailureClass: domain.FailureClass(r.fingerprint)},
 		StartedAt:    started,
 		FinishedAt:   finished,
 	}
@@ -292,6 +292,7 @@ func refuseRun(req runner.Request, argv []string, r *refusal, started, finished 
 		RunID:              req.RunID,
 		Status:             res.Status,
 		FailureFingerprint: r.fingerprint,
+		FailureClass:       domain.FailureClass(r.fingerprint),
 		StartedAt:          domain.FormatTime(started),
 		FinishedAt:         domain.FormatTime(finished),
 		Error:              r.detail,

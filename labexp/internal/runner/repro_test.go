@@ -72,3 +72,14 @@ func TestRenderReproCarriesEverythingAndAssertions(t *testing.T) {
 		}
 	}
 }
+
+// The run's artifact identity, rotation cycle and labexp version reach
+// context.json and REPRO.md (Stage 1 final pass).
+func TestReproContextCarriesRunIdentity(t *testing.T) {
+	run := domain.Run{ID: 7, Status: domain.RunFailed, FailureClass: domain.ClassTest, FailureFingerprint: "fp",
+		ArtifactName: "toy", ArtifactCommit: "c0ffee", ArtifactDigest: "sha256:ab", Cycle: 4, LabexpVersion: "v1"}
+	c := NewReproContext(run, "r/x", domain.ExperimentSpec{}, nil, nil)
+	if c.Artifact == nil || c.Artifact.Commit != "c0ffee" || c.Cycle == nil || *c.Cycle != 4 || c.LabexpVersion != "v1" {
+		t.Fatalf("context = %+v", c)
+	}
+}

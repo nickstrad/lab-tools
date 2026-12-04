@@ -499,3 +499,23 @@ func TestRotationPropertyExactlyWeightTurnsPerCycle(t *testing.T) {
 		// every idle member that was due has been issued (checked by progress).
 	}
 }
+
+// Round-robin follows queue.yaml positions (B1), with unlisted members last
+// in (repo, slug) order (Stage 1 final pass).
+func TestCycleOrderFollowsQueuePosition(t *testing.T) {
+	pos := func(n int) *int { return &n }
+	mk := func(id int64, repo, slug string, p *int) domain.Experiment {
+		return domain.Experiment{ID: id, RepoSlug: domain.MustSlug(repo), Slug: domain.MustSlug(slug), QueuePosition: p}
+	}
+	members := []domain.Experiment{
+		mk(1, "a", "z", nil),
+		mk(2, "b", "x", pos(2)),
+		mk(3, "c", "y", pos(1)),
+		mk(4, "a", "a", nil),
+		mk(5, "z", "z", pos(3)),
+	}
+	order, seed := cycleOrder(domain.RotationOrderRoundRobin, 0, 1, members)
+	if want := []int64{3, 2, 5, 4, 1}; !slices.Equal(order, want) || seed != 0 {
+		t.Fatalf("order = %v (seed %d), want %v", order, seed, want)
+	}
+}

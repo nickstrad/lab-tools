@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -35,15 +36,24 @@ type rotationMemberRef struct {
 // cycleOrder returns the order in which the members take their turns in the
 // given cycle, as experiment ids, plus the PRNG seed used (0 for round-robin).
 //
-// Round-robin is the deterministic order by (repo slug, experiment slug).
-// Shuffle draws a permutation of that sorted list from a PRNG seeded by
-// H(policySeed, cycle), so the order is reproducible from the recorded seed.
-//
-// This is the single place that defines cycle order: a later item (registry
-// sync from labext/queue.yaml) switches it to queue.yaml order here.
+// Round-robin follows labexp/labext/queue.yaml: items in queue position order
+// (set by `labexp registry sync`), then any unlisted members by (repo slug,
+// experiment slug). Shuffle draws a permutation of that list from a PRNG
+// seeded by H(policySeed, cycle), so the order is reproducible from the
+// recorded seed.
 func cycleOrder(mode string, policySeed, cycle int64, members []domain.Experiment) (order []int64, cycleSeed int64) {
 	sorted := slices.Clone(members)
 	slices.SortFunc(sorted, func(a, b domain.Experiment) int {
+		switch {
+		case a.QueuePosition != nil && b.QueuePosition != nil:
+			if c := cmp.Compare(*a.QueuePosition, *b.QueuePosition); c != 0 {
+				return c
+			}
+		case a.QueuePosition != nil:
+			return -1
+		case b.QueuePosition != nil:
+			return 1
+		}
 		if c := strings.Compare(a.RepoSlug.String(), b.RepoSlug.String()); c != 0 {
 			return c
 		}

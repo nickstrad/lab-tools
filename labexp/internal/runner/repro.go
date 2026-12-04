@@ -104,6 +104,16 @@ func NewReproContext(run domain.Run, experiment string, spec domain.ExperimentSp
 		c.Assertions = spec.Interface.Assertions
 	}
 	c.AssertionsMode, c.AssertionsOn = run.AssertionsMode, run.AssertionsOn
+	// Run identity from B13/B7 and the rotation turn from B3 (filled in the
+	// Stage 1 final pass; the run row is the source of truth).
+	if run.ArtifactName != "" {
+		c.Artifact = &ArtifactIdentity{Name: run.ArtifactName, Commit: run.ArtifactCommit, Digest: run.ArtifactDigest}
+	}
+	if run.Cycle > 0 {
+		cy := run.Cycle
+		c.Cycle = &cy
+	}
+	c.LabexpVersion = run.LabexpVersion
 	for _, seed := range failedSeeds {
 		c.FailedSeeds = append(c.FailedSeeds, FailedSeedRepro{
 			FailedSeed:   seed,
@@ -177,6 +187,12 @@ func RenderRepro(c ReproContext) string {
 	if c.Artifact != nil {
 		line("- Artifact: `%s` commit `%s` digest `%s`", c.Artifact.Name, c.Artifact.Commit, c.Artifact.Digest)
 	}
+	if c.Cycle != nil {
+		line("- Rotation cycle: %d", *c.Cycle)
+	}
+	if c.LabexpVersion != "" {
+		line("- labexp: `%s`", c.LabexpVersion)
+	}
 	if c.ExitCode != nil {
 		line("- Exit code: %d", *c.ExitCode)
 	}
@@ -197,6 +213,10 @@ func RenderRepro(c ReproContext) string {
 
 	line("## Replay")
 	line("")
+	if c.Artifact != nil {
+		line("Replay runs the recorded artifact commit's bundle (rebuilt if it was collected), so it is exact; add `--current` to run the newest bundle instead.")
+		line("")
+	}
 	line("Whole chunk, as recorded:")
 	line("")
 	line("```sh")

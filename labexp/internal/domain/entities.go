@@ -83,8 +83,12 @@ type Experiment struct {
 	// Quarantine is the automatic failure quarantine, separate from Enabled.
 	// It is owned by the engine and never written by manifest apply.
 	Quarantine Quarantine `json:"quarantine"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	// QueuePosition is the item's 1-based position in labexp/labext/queue.yaml,
+	// set by `labexp registry sync` (B1); nil when the item is not listed. The
+	// rotation's round-robin order follows it.
+	QueuePosition *int      `json:"queue_position,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 // Validate checks Experiment invariants.

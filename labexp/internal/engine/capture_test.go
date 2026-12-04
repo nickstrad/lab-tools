@@ -117,19 +117,20 @@ func TestRunnerErrorRunIsInfraRunnerWithRepro(t *testing.T) {
 	}
 }
 
-// The consecutive-failure breaker still trips on identical fingerprints, and
-// counts build failures that are now infra_error.
-func TestBreakerCountsFailedAndBuildInfraRuns(t *testing.T) {
+// Build failures are infra_error since B2. Under B5's quarantine rule three
+// in a row trip with reason infra; mixing them with test failures is not one
+// streak.
+func TestQuarantineTripsOnBuildInfraRuns(t *testing.T) {
 	mk := func(id int64, st domain.RunStatus, class domain.FailureClass, fp string) domain.Run {
 		return domain.Run{ID: id, Status: st, FailureClass: class, FailureFingerprint: fp}
 	}
 	build := domain.InfraClass("build")
-	runs := []domain.Run{mk(3, domain.RunInfraError, build, "f"), mk(2, domain.RunFailed, domain.ClassTest, "f"), mk(1, domain.RunInfraError, build, "f")}
-	if ok, fp, _ := ShouldTripCircuitBreaker(runs, 3, 0); !ok || fp != "f" {
-		t.Fatalf("breaker should trip on failed + build infra runs: %v %q", ok, fp)
+	runs := []domain.Run{mk(3, domain.RunInfraError, build, "f"), mk(2, domain.RunInfraError, build, "f"), mk(1, domain.RunInfraError, build, "f")}
+	if v, ok := domain.EvaluateQuarantineTrip(runs, 3); !ok || v.Reason != domain.QuarantineReasonInfra {
+		t.Fatalf("three build-infra runs should quarantine with reason infra: %v %+v", ok, v)
 	}
-	runs[0] = mk(3, domain.RunInfraError, domain.InfraClass("runner"), "f")
-	if ok, _, _ := ShouldTripCircuitBreaker(runs, 3, 0); ok {
-		t.Fatal("a runner infra error must not count toward the breaker")
+	runs[1] = mk(2, domain.RunFailed, domain.ClassTest, "f")
+	if _, ok := domain.EvaluateQuarantineTrip(runs, 3); ok {
+		t.Fatal("a test failure between infra runs must break the streak")
 	}
 }

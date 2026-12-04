@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nickstrad/lab-tools/labexp/internal/config"
+	"github.com/nickstrad/lab-tools/labexp/internal/domain"
 	"github.com/nickstrad/lab-tools/labexp/internal/labext"
 	"github.com/nickstrad/lab-tools/labexp/internal/yamlcheck"
 )
@@ -207,6 +208,7 @@ func lintManifest(r *Report, m config.Manifest, def *labext.Definition, file str
 		r.Items = append(r.Items, Item{Item: item, Level: Level(caps), Capabilities: capList(e), Listed: isListed})
 		checkV2(r, item, e, caps)
 		checkV4(r, item, e)
+		checkAssertionsDeclared(r, item, e)
 		if def == nil {
 			continue
 		}
@@ -568,4 +570,16 @@ func Text(r Report) string {
 	}
 	fmt.Fprintf(&b, "\n%d error(s), %d warning(s)\n", r.Errors, r.Warnings)
 	return b.String()
+}
+
+// checkAssertionsDeclared warns when an item declares no assertions mode
+// (B4): its runs then record assertions_on as unknown. The text is B4's
+// domain.AssertionLintWarnings, so lint and the domain agree.
+func checkAssertionsDeclared(r *Report, item string, e config.ExperimentInput) {
+	if e.Interface != nil && e.Interface.Assertions != nil {
+		return
+	}
+	for _, w := range domain.AssertionLintWarnings(domain.ExperimentSpec{}) {
+		r.add(Warning, "B4", item, "%s", w)
+	}
 }

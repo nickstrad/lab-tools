@@ -191,6 +191,7 @@ func TestLintFindings(t *testing.T) {
 		{"V11 item missing from artifact", swapArt("name: prop", "name: other"), Error, "V11", "prop"},
 		{"V11 unlisted manifest item", swapQ("      - {name: prop}\n", ""), Warning, "V11", "not listed"},
 		{"V11 queue strictness", swapQ("kind: Queue", "kind: Queue\nextra: 1"), Error, "V11", "extra"},
+		{"B4 no assertions declaration", swap("capabilities: [run, property, replay-line, artifacts-dir, assertions]\n      assertions: {mode: always}", "capabilities: [run, property, replay-line, artifacts-dir]"), Warning, "B4", "no assertions declaration"},
 		{"V8 anchor in queue", swapQ("items:\n      - {name: sweep}", "items: &i\n      - {name: sweep}"), Error, "V8", "anchor"},
 	}
 	for _, tc := range cases {

@@ -9,8 +9,9 @@ A 5–10 minute daily lab following Brendan Gregg’s *Systems Performance*, sec
 | [Orientation: Host inventory](lessons/00-orientation/01-host-inventory/lesson.md) | 2026-12-02 | Compare host CPU count with process CPU placement. |
 | [Chapter 1, lesson 1: Map one request](lessons/01-introduction/01-map-one-request/lesson.md) | 2026-12-02 | Trace the gateway queue, lease and PostgreSQL socket. |
 | [Chapter 1, lesson 2: Elapsed versus CPU time](lessons/01-introduction/02-elapsed-vs-cpu/lesson.md) | 2026-12-03 | Compare the same checksum workload with and without a wait. |
+| [Chapter 1, lesson 3: Host baseline](lessons/01-introduction/03-host-baseline/lesson.md) | 2026-12-04 | Compare 15 seconds of ordinary host activity with a bounded checksum workload. |
 
-Migrated on December 4, 2026. Host execution is unconfirmed. Next: Chapter 1, lesson 3 — Host baseline.
+Migrated on December 4, 2026. Host execution is unconfirmed. Next: Chapter 1, lesson 4 — Operation timing.
 
 From an existing lab-tools checkout on main, run `git pull --ff-only`. Open the next lesson's `lesson.md` and follow its walkthrough. Each folder holds its runnable code and, if needed, an `install.sh`. Read `optional.md` only if you want to go deeper. The [tools index](tools/index.md) explains commands, flags and output.
 

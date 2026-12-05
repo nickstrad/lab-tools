@@ -9,10 +9,13 @@ Each command is linked to the lesson where it was introduced. Example values are
 | [git rev-parse](#git-rev-parse), [git grep](#git-grep) | [Map one request](../lessons/01-introduction/01-map-one-request/lesson.md) | Inspect committed source |
 | [time](#time), [timeout](#timeout), [head](#head), [sha256sum](#sha256sum), [sleep](#sleep), [/dev/zero](#dev-zero) | [Elapsed versus CPU](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md) | Controlled timing and input |
 | [mktemp](#mktemp), [cat](#cat), [rm](#rm) | [Timing optional](../lessons/01-introduction/02-elapsed-vs-cpu/optional.md) | Private evidence file |
+| [vmstat](#vmstat), [/dev/null](#dev-null) | [Host baseline](../lessons/01-introduction/03-host-baseline/lesson.md) | Sample system activity; discard unneeded output |
 
 ## Bash
 
 Runs scripts, connects commands with pipes and handles variables. `bash run.sh` runs a script in the current directory. `set -e` exits on unhandled failure, `-u` errors on unset variables, and `-o pipefail` makes pipeline failures visible. `read -r -p 'Path: ' repo` reads a path without treating backslashes as escapes. `bash -c 'sleep "$1"' _ 2` passes 2 as the first positional argument; underscore fills $0. Quote variables to preserve spaces. `printf '%s\n' hello` prints a string and newline.
+
+In [Host baseline](../lessons/01-introduction/03-host-baseline/lesson.md), `vmstat -y -w 1 15 &` starts the finite sampler in the background; `$!` is its PID, and `wait "$monitor"` waits for that specific child to finish and returns its exit status. `command -v vmstat` checks that Bash can resolve the command; the experiment exits before launching work if a required tool is missing. `[[ -r /proc/stat ]]` tests readability. The timed command is separate from the sampler.
 
 ## uname
 
@@ -54,6 +57,8 @@ From mini-gateway, `git grep -n -e ActDBWrite HEAD -- internal/shell/engine.go` 
 
 `timeout 1s sleep 2` sends a termination signal at the deadline; GNU timeout normally exits 124 when its deadline expires. It is not a guarantee of immediate termination for all processes. [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
 
+In [Host baseline](../lessons/01-introduction/03-host-baseline/lesson.md), `timeout -k 2s 20s COMMAND` requests termination at 20 seconds and sends SIGKILL two seconds later if the managed command has not stopped. Only the disposable checksum workload is managed. A timeout or nonzero exit invalidates the comparison.
+
 ## head
 
 `head -c 8 /dev/zero | wc -c` prints 8: -c selects bytes; wc -c counts bytes. The lesson uses 8388608 bytes (8 MiB). [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
@@ -85,3 +90,11 @@ From mini-gateway, `git grep -n -e ActDBWrite HEAD -- internal/shell/engine.go` 
 ## git pull
 
 `git pull --ff-only` fetches upstream changes and updates a branch only if it can fast-forward. Run on main from lab-tools. Divergence fails rather than silently merging. [Course README](../README.md).
+
+## vmstat
+
+The procps vmstat utility summarizes Linux task, memory, swap, I/O and CPU activity. Try `vmstat -y -w 1 3` for three one-second samples. `-y` omits the since-boot first report, `-w` uses wider columns, 1 is seconds between samples and 3 is the sample count. `r` counts runnable tasks, `b` counts tasks blocked for I/O, and both are instantaneous observations; `us`, `sy`, `id`, `wa`, `st` describe CPU-time percentages over the interval. `cs` and `in` are context-switch and interrupt rates per second. For example, `id=99` means roughly 99% of visible system CPU time was idle in that interval. It is not a statement about a specific pod or core. `si/so` describe swap traffic and `bi/bo` describe block-device traffic. A short sample or rounded percentage can miss bursts. Compare across windows, not isolated peaks. [First lesson](../lessons/01-introduction/03-host-baseline/lesson.md); [manual](https://man7.org/linux/man-pages/man8/vmstat.8.html).
+
+## Dev null
+
+/dev/null is a device that discards bytes written to it. `printf '%s\\n' hello >/dev/null` completes without printing hello to your terminal or storing it in a regular file. Bash's `>` redirects stdout (not stderr); the checksum phase discards digests to keep vmstat readable while retaining errors and command exit status. Do not confuse it with /dev/zero, which supplies zero bytes on reads. [First lesson](../lessons/01-introduction/03-host-baseline/lesson.md).

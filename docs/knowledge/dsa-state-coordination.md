@@ -69,3 +69,20 @@ Arbitration additions (Astra, 2026-12-06; implementation `42c67e4`):
 Final arbitration evidence and exact commands:
 `/root/runs/dsa-ch456/shared-state-arbitration.result.md`. These findings do not
 approve installation, protocol adoption or daemon-owned job launchers.
+
+Local stop followup (2026-12-06):
+
+- Exit evidence publication is also a retry boundary. Persist the watchdog's
+  exact run-exit request UUID/payload before making final exit.json visible;
+  otherwise a stop caller can observe genuine local cleanup before an outbox
+  record exists. Local stop must replay that bound observation before chain
+  stop, even when the supervisor is dead or blocked. Preserve both intents on
+  authority failure; do not loosen the authority's all-runs-exited check.
+  The CLI regression kills only a synthetic supervisor, pauses watchdog outbox
+  publication, and fails the authority note subprocess to verify recovery.
+  Older runs lacking the durable request require the original outbox intent
+  or explicit evidence/recovery after reconciliation.
+
+Followup evidence: `/root/runs/dsa-ch456/shared-state-stop.result.md`.
+No separate reusable script was needed; the regression belongs in the existing
+indexed Python suite.

@@ -42,3 +42,30 @@ Reusable validation lives under `dsa-state/tests/` and is indexed in
 [the script index](../../agent_work/scripts/README.md). The deployment/protocol
 adoption remains a separate owner gate. No project state is mirrored into the
 VM knowledge-store CLI.
+
+Arbitration additions (Astra, 2026-12-06; implementation `42c67e4`):
+
+- An error from an external transaction is not proof that no effect happened.
+  Keep transient failures retryable under their original UUID. Record file
+  intent before writes, and retain uncertainty if a later audit fails. A
+  promoted upload's retry must finish its audit, not merely find the final
+  directory. Regression tests use a real sstate subprocess shim to fail notes
+  before and after commit and after file effects.
+- Unrelated requests can interleave between recovery attempts. A note's actor
+  alone cannot identify its effect: match type, plan, chunk and exact text,
+  including the request ID and evidence. Otherwise a different lead note can
+  silently substitute for the intended audit.
+- Clock reconciliation needs a path even when no attempt has ever existed.
+  Lead `reconcile-clock --reason TEXT` requires all attempts stopped and no
+  other pending journal, then audits the baseline change. Freeze the sampled
+  baseline in the journal: replay must not bless a later reboot or clock jump.
+  `recover` records stop evidence but does not implicitly reset the clock.
+- A partially registered worker is not authorized to launch after lease loss.
+  Replay of an incomplete run-begin checks the live lease again; an expired
+  registration remains fenced for explicit stop-backed resolution. Applied
+  receipts still finish from stored responses; the supervisor independently
+  uses its fresh heartbeat's send-time safe deadline before launching.
+
+Final arbitration evidence and exact commands:
+`/root/runs/dsa-ch456/shared-state-arbitration.result.md`. These findings do not
+approve installation, protocol adoption or daemon-owned job launchers.

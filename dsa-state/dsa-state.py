@@ -478,13 +478,17 @@ class Authority:
                 self.validate_final(p, load(p / 'manifest.json'))
             except (Error, OSError, ValueError) as e:
                 issues.append({'artifact': str(p), 'recovery': 'retain invalid final as evidence; upload a correction under a new run ID', 'error': str(e)})
-        identity = {'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'wall': time.time(), 'boot': clock()}
-        stamp = self.coord / 'clock.json'
-        if stamp.exists():
-            old = load(stamp)
-            if old['boot_id'] != identity['boot_id'] or abs((identity['wall'] - old['wall']) - (identity['boot'] - old['boot'])) > 30:
-                issues.append({'recovery': 'reconcile every non-stopped attempt after reboot/clock jump', 'clock_reconciliation': True})
+        if self.clock_changed():
+            issues.append({'recovery': 'reconcile every non-stopped attempt after reboot/clock jump', 'clock_reconciliation': True})
         return {'schema': 1, 'issues': issues, 'authority_utc': utc(), 'event_watermark': self.watermark() if (self.coord / 'state.db').exists() else 0}
+
+    def clock_changed(self):
+        stamp = self.coord / 'clock.json'
+        if not stamp.exists():
+            return False
+        old = load(stamp)
+        boot_id = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        return old['boot_id'] != boot_id or abs((time.time() - old['wall']) - (clock() - old['boot'])) > 30
 
     def mutate(self, q):
         op = q['op']
@@ -585,7 +589,7 @@ class Authority:
                 return {'attempt': aid, 'lease': a['lease'], 'actor': a['actor'], 'expires_at': a['expires_at'], 'ttl': self.cfg.get('ttl', 900)}
             require(not self.reserved(q['chunk']), 'reserved for landing', 3)
             require(not any(a['chunk'] == q['chunk'] and not a.get('stopped') for a in self.active()), 'chunk held or quarantined; record stop evidence before takeover', 3)
-            require(not any(x.get('clock_reconciliation') for x in self.doctor()['issues']), 'clock/reboot reconciliation required', 5)
+            require(not self.clock_changed(), 'clock/reboot reconciliation required', 5)
             admission = load(self.coord / 'admissions' / (ident(q['admission']) + '.json'))
             require(admission['chunk'] == q['chunk'] and admission['host'] == q['host'] and admission['phase'] in {'build', 'repair'}, 'admission mismatch', 3)
             used = self.coord / 'consumed' / (q['admission'] + '.json')
@@ -897,10 +901,19 @@ class Client:
         return p, result['manifest']
 
     def sync(self):
-        results, errors = [], []
-        for p in sorted((self.local / 'outbox').glob('*/request.json')):
+        results, errors, blocked_attempts = [], [], set()
+        def priority(path):
+            try:
+                return ({'run-exit': 0, 'stop': 1, 'upload': 2}.get(load(path)['op'], 3), path.name)
+            except (OSError, ValueError, KeyError):
+                return (3, path.name)
+        for p in sorted((self.local / 'outbox').glob('*/request.json'), key=priority):
+            q = {}
             try:
                 q = load(p)
+                if q['op'] == 'stop' and q.get('attempt') in blocked_attempts:
+                    errors.append({'path': str(p), 'error': 'waiting for observed run exit', 'exit': 5})
+                    continue
                 if q['op'] == 'upload':
                     self.transfer(p.parent / 'files', q['manifest'], q['upload_id'])
                 result = self.rpc(q)
@@ -908,6 +921,8 @@ class Client:
                 put(p.with_name('receipt.json'), result)
                 p.unlink()
             except (Error, OSError, ValueError, KeyError) as e:
+                if q.get('op') == 'run-exit':
+                    blocked_attempts.add(q.get('attempt'))
                 errors.append({'path': str(p), 'error': str(e), 'exit': getattr(e, 'code', 1)})
         status = self.rpc({'op': 'status'})
         for name in status.get('brief_ids', []):
@@ -1257,6 +1272,8 @@ def supervise(client, args):
     for key in ['exit_request', 'stop_request']:
         p = client.local / 'outbox' / cleanup[key] / 'request.json'
         if p.exists():
+            if key == 'stop_request' and (client.local / 'outbox' / cleanup['exit_request'] / 'request.json').exists():
+                continue
             client.deferred(load(p))
     return {'run_id': run_id, 'directory': str(directory), 'exit': ex}
 

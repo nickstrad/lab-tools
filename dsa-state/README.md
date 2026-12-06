@@ -100,7 +100,7 @@ and sanitize all allowlisted files; the tool does not promise universal secret
 recognition. A deliberate `DSA_FIXTURE_SECRET_` marker is refused by validation.
 
 Watchdog stop receipts survive in the local outbox. `sync` after reconnection
-reconciles group exit and slot release. A restarted `run` with the same run ID
+reconciles group exit and slot release. Outbox retries deliver observed exits before stop/release requests, independently of UUID ordering; a failed exit receipt keeps its stop intent pending. A restarted `run` with the same run ID
 starts stopped and refuses adoption. Existing worker adoption is deliberately
 absent. No process is killed using a remote PID. Locally, explicit stop checks
 boot ID, watchdog PID start time and cwd, then asks the watchdog to stop its entire descendant tree and requires its exit evidence. An absent watchdog without verified exit evidence stays quarantined.

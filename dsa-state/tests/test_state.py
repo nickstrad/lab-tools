@@ -616,5 +616,42 @@ class StateTests(unittest.TestCase):
         self.assertEqual(e.exception.code, 3)
         self.assertTrue(d.load(self.a.attempt_path(q['attempt']))['stopped'])
 
+    def test_speculative_dependency_and_cross_host_fresh_review(self):
+        self.cfg['ttl'] = 120
+        deps = {'dep': SHA}
+        admission = self.q('admit', chunk='special', phase='build', target_host='vm1', deps=deps)
+        attempt = uid(); scope = str(self.path / attempt)
+        receipt = self.q('claim', chunk='special', attempt=attempt, admission=admission['id'], scope=scope)
+        common = {'chunk': 'special', 'attempt': attempt, 'lease': receipt['lease']}
+        for phase in ['build', 'review']:
+            self.q('brief-put', id='spec-' + phase, manifest={'chunk': 'special', 'phase': phase, 'base_sha': SHA, 'dependencies': deps, 'sha256': d.digest(b'fictional')}, content=base64.b64encode(b'fictional').decode())
+        self.assertEqual(self.a.ss('chunk', 'show', 'dep')['status'], 'todo')
+        self.assertTrue(self.q('run-begin', **common, phase='build', run_id='spec-build', brief='spec-build', base_sha=SHA, head_sha=SHA, scope=scope, branch='build/' + attempt[:8])['authorized'])
+        self.q('run-exit', **common, run_id='spec-build', group_empty=True, evidence={'fixture': 'observed exit'})
+        # Reusing the builder's worktree is rejected; a fresh lab review needs no slot.
+        with self.assertRaises(d.Error):
+            self.q('run-begin', **common, phase='review', run_id='spec-review', brief='spec-review', base_sha=SHA, head_sha=SHA, scope=scope, branch='review/' + attempt[:8])
+        reviewed = self.a.handle(dict(op='run-begin', host='lab', request_id=uid(), **common, phase='review', run_id='spec-review', brief='spec-review', base_sha=SHA, head_sha=SHA, scope='/tmp/fresh-lab-review-' + attempt, branch='review/' + attempt[:8]))
+        self.assertTrue(reviewed['authorized'])
+        self.assertFalse(d.load(self.a.slot_path(attempt))['active'])
+        self.a.handle(dict(op='heartbeat', host='lab', request_id=uid(), **common))
+        self.assertEqual(self.a.ss('chunk', 'show', 'dep')['status'], 'todo')
+
+    def test_outbox_observed_exit_precedes_stop_regardless_of_uuid(self):
+        self.cfg['ttl'] = 120
+        q, receipt = self.claim()
+        common = {'chunk': 'x', 'attempt': q['attempt'], 'lease': receipt['lease']}
+        d.put(self.a.coord / 'runs' / 'outbox-run.json', dict(attempt=q['attempt'], host='vm1', run_id='outbox-run', exited=False))
+        c = d.Client(self.cfg)
+        evidence = {'kind': 'group-empty', 'verified': True, 'attempt': q['attempt'], 'host': 'vm1', 'observed_at': d.utc(), 'detail': 'fixture verified stop'}
+        stop = dict(op='stop', **common, reason='offline fixture', evidence=evidence, request_id='00000000-0000-0000-0000-000000000001')
+        exited = dict(op='run-exit', **common, run_id='outbox-run', group_empty=True, evidence=evidence, request_id='ffffffff-ffff-ffff-ffff-ffffffffffff')
+        for record in [stop, exited]:
+            d.put(c.local / 'outbox' / record['request_id'] / 'request.json', record)
+        synced = c.sync()
+        self.assertTrue(synced['synced'], synced)
+        self.assertFalse(list((c.local / 'outbox').glob('*/request.json')))
+        self.assertTrue(d.load(self.a.attempt_path(q['attempt']))['stopped'])
+
 if __name__ == '__main__':
     unittest.main()

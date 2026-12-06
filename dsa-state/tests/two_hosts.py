@@ -127,7 +127,7 @@ except m.Error as e:
         request = dict(op='claim', host='lab', request_id=uid(), chunk='offline-worker', attempt=attempt, admission=admission['id'], scope=labwork + '/worker')
         # Claim uses the real lab client and SSH before the partition is injected.
         local.write_text(race_script); run(SCP + [str(local), 'nick@100.70.66.48:' + remote])
-        receipt = json.loads(run(SSH + ['python3 ' + remote + ' ' + labfile], input=d.data(request)))['result']
+        # The worker claims only after preparing its cache, preserving the short TTL for actual work.
         briefbytes = b'Fictional offline lab worker. Harmless child processes only.'
         q('brief-put', id='offline-brief', manifest={'chunk': 'offline-worker', 'phase': 'build', 'base_sha': head, 'dependencies': {}, 'sha256': d.digest(briefbytes)}, content=__import__('base64').b64encode(briefbytes).decode())
         worker_source = race_script[:race_script.index('q=json.load(sys.stdin)')] + """
@@ -141,6 +141,8 @@ def partition(q):
  return real(q)
 c.rpc=partition
 q=json.load(sys.stdin)
+receipt=real(q)
+q['lease']=receipt['lease']
 os.chdir(q['scope'])
 args=argparse.Namespace(chunk=q['chunk'],attempt=q['attempt'],lease=q['lease'],phase='build',run_id='offline-real-lab',brief='offline-brief',admission=None,seat='fixture',company='fixture',argv=['python3','-c','import os,signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); os.fork(); time.sleep(60)'])
 r=m.supervise(c,args)
@@ -177,7 +179,7 @@ print(json.dumps({'lab_partition_worker':'PASS','outbox_reconnect':'PASS','archi
 """
         local.write_text(worker_source); run(SCP + [str(local), 'nick@100.70.66.48:' + remote])
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
-            future = pool.submit(run, SSH + ['python3 ' + remote + ' ' + labfile], input=d.data(dict(request, lease=receipt['lease'])))
+            future = pool.submit(run, SSH + ['python3 ' + remote + ' ' + labfile], input=d.data(request))
             # Independent vm-1 work progresses while the lab client cannot renew.
             adm = q('admit', chunk='other', phase='build', target_host='vm1', deps={})
             q('claim', chunk='other', attempt=uid(), admission=adm['id'], scope='/tmp/fictional-independent')

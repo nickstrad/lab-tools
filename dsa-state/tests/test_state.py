@@ -122,6 +122,18 @@ class StateTests(unittest.TestCase):
         (p / 'run.log').unlink(); (p / 'run.log').symlink_to(p / 'brief.md')
         with self.assertRaises(d.Error):
             self.a.validate_final(p, m)
+        (p / 'run.log').unlink()
+        os.mkfifo(p / 'run.log')
+        with self.assertRaises(d.Error):
+            self.a.validate_final(p, m)
+        (p / 'run.log').unlink()
+        (p / 'run.log').write_text('changed checksum')
+        with self.assertRaises(d.Error):
+            self.a.validate_final(p, m)
+        (p / 'run.log').write_text('fictional')
+        m['files']['../traversal'] = {'bytes': 0, 'sha256': '0' * 64}
+        with self.assertRaises(d.Error):
+            self.a.validate_final(p, m)
 
     def test_doctor_incomplete(self):
         q, _ = self.claim()

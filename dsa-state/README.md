@@ -75,6 +75,7 @@ under one UUID are rejected.
 | `decide C --attempt UUID --expected-revision N --state STATE --reason TEXT [--next-owner OWNER] [--merge SHA --verification FILE]` | Lead compare-and-set disposition. Rejection needs next owner; landed needs origin/main evidence and landed dependencies. |
 | `stop C --attempt UUID --reason TEXT [--evidence FILE]` | Kill/verify local qualified worker group before release; otherwise require explicit stop evidence. |
 | `recover C --attempt UUID --evidence FILE --reason TEXT` | Lead records verified stop/poweroff evidence. Never impersonates old holder. Takeover still waits for old lease expiry. |
+| `reconcile-clock --reason TEXT` | Lead audits a new clock baseline only when every attempt is stopped and no other request is incomplete. Also handles a fresh authority with no attempts. |
 | `note --chunk C --text TEXT` | Host-attributed sstate note; coarse quota notes only. |
 | `status [--cached]`, `events --after N`, `queue` | Authority reads, or explicitly aged read-only cache. |
 | `sync` | Retry outbox, cache status/events/briefs and readable board/queue. |
@@ -151,10 +152,11 @@ request journals. Completed requests are archived under `coord/receipts/` for di
 after a lost response the handler inspects serialized events before repeating.
 Files are durably replaced through one path-validation helper. This is a
 recoverable sequence across files and sstate, not a multi-system SQL transaction.
+Transient failures retain retryable journals under the same UUID. File-effect intent is recorded before writes, so a failed audit note cannot erase a promoted upload or worker registration from recovery. Upload retries finish the audit even when the final directory already exists; note replay matches its exact text, plan and chunk. An incomplete run registration must still have a live lease before it can authorize launch.
 Uncertain replay fails closed with request ID; `doctor` lists recovery context.
 Run `status` or retry the identical request to reconcile before further writes on its affected chunk. A reserved enqueue can reconcile an expired worker lease using a separately journaled lead status-repair actor; it never renews the old attempt or launches work.
 For an attempt-scoped unresolved operation, the lead can use `doctor --resolve UUID --evidence FILE --reason TEXT` after independently verifying all worker groups stopped. It records an audit note, tombstones the old attempt, clears its observed slot, rejects any partial queue reservation and archives an explicit aborted response. It never impersonates the old holder, renews its lease, or aborts a landed decision/initialization. Takeover still waits for lease expiry. Do not delete an uncertain journal or fabricate a success. Reboot/clock changes
-require reconciliation of active attempts; stop evidence clears quarantine.
+require reconciliation of active attempts; stop evidence clears quarantine. After verifying all attempts stopped, run `reconcile-clock --reason TEXT` to record the new baseline. With no attempts, run it directly. `recover` no longer resets the clock implicitly. Replaying an old reconciliation cannot bless a later reboot or clock jump.
 Exports publish a whole generation through an atomic `exports/current` symlink.
 An export failure is visible and does not undo a prior claim.
 

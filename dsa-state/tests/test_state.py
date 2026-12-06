@@ -704,5 +704,196 @@ class StateTests(unittest.TestCase):
             self.assertEqual(ex['reason'], 'supervisor-died' if mode == 'sigkill' else 'safe-deadline')
             self.assertTrue(d.empty_group(d.load(directory / 'started.json')['started']['pgid']))
 
+    def failing_sstate(self, mode='before', code=4):
+        # Real subprocess boundary: fail the note CLI before/after its transaction.
+        switch = self.path / 'fail-note'
+        switch.write_text(mode)
+        shim = self.path / 'sstate-fault'
+        shim.write_text('#!/usr/bin/env python3\nimport pathlib,subprocess,sys\n'
+                        + 'flag=pathlib.Path(' + repr(str(switch)) + ')\n'
+                        + 'fail=sys.argv[1]=="note" and flag.exists()\n'
+                        + 'if fail and flag.read_text()=="before":\n print("{}")\n sys.exit(' + str(code) + ')\n'
+                        + 'r=subprocess.run([' + repr(SSTATE) + ']+sys.argv[1:])\n'
+                        + 'sys.exit(' + str(code) + ' if fail else r.returncode)\n')
+        shim.chmod(0o755)
+        self.cfg['sstate'] = str(shim)
+        return switch
+
+    def begin_fixture(self):
+        self.cfg['ttl'] = 120
+        q, receipt = self.claim()
+        self.q('brief-put', id='begin', manifest={'chunk': 'x', 'phase': 'build', 'base_sha': SHA, 'sha256': d.digest(b'brief'), 'dependencies': {}}, content=base64.b64encode(b'brief').decode())
+        return dict(op='run-begin', host='vm1', request_id=uid(), chunk='x', attempt=q['attempt'], lease=receipt['lease'], phase='build', run_id='begin', brief='begin', base_sha=SHA, scope=q['scope'], branch='work/' + q['attempt'][:8])
+
+    def test_arbitration_clock_empty_stopped_and_future_fault(self):
+        stamp = self.a.coord / 'clock.json'
+        def reboot():
+            old = d.load(stamp); old['boot_id'] = uid(); d.put(stamp, old)
+        reboot()
+        with self.assertRaises(d.Error):
+            self.claim()
+        request = dict(op='reconcile-clock', host='vm1', request_id=uid(), reason='scratch reboot, no workers')
+        with self.assertRaises(d.Error):
+            self.a.handle(dict(request, host='lab'))
+        result = self.a.handle(request)
+        self.assertTrue(result['reconciled'])
+        self.assertFalse(self.a.clock_changed())
+        q, _ = self.claim()
+        reboot()
+        with self.assertRaises(d.Error):
+            self.q('reconcile-clock', reason='active attempt cannot be blessed')
+        self.assertEqual(self.a.handle(request), result)
+        self.assertTrue(self.a.clock_changed())
+        self.stop(q)
+        self.assertTrue(self.a.clock_changed())
+        self.q('reconcile-clock', reason='only stopped historical attempts')
+        self.assertFalse(self.a.clock_changed())
+        self.claim()
+
+    def test_arbitration_clock_uncertain_and_interrupted(self):
+        switch = self.failing_sstate()
+        note = dict(op='note', host='vm1', request_id=uid(), chunk='x', text='pending')
+        with self.assertRaises(d.Error):
+            self.a.handle(note)
+        with self.assertRaises(d.Error):
+            self.q('reconcile-clock', reason='pending transaction')
+        switch.unlink()
+        self.a.handle(note)
+        request = dict(op='reconcile-clock', host='vm1', request_id=uid(), reason='empty scratch')
+        switch.write_text('before')
+        with self.assertRaises(d.Error):
+            self.a.handle(request)
+        journal = d.load(self.a.coord / 'requests' / (request['request_id'] + '.json'))
+        # Simulate a second clock epoch after the saved reconciliation snapshot.
+        from unittest.mock import patch
+        switch.unlink()
+        with patch.object(d.time, 'time', return_value=journal['clock_stamp']['wall'] + 3600):
+            self.assertTrue(self.a.handle(request)['reconciled'])
+            self.assertTrue(self.a.clock_changed())
+            with self.assertRaises(d.Error):
+                self.claim()
+
+    def test_arbitration_transient_notes_exact_replay(self):
+        for mode in ['before', 'after']:
+            with self.subTest(mode=mode):
+                switch = self.failing_sstate(mode)
+                request = dict(op='note', host='vm1', request_id=uid(), chunk='x', text='retry-' + mode)
+                with self.assertRaises(d.Error):
+                    self.a.handle(request)
+                self.assertTrue((self.a.coord / 'requests' / (request['request_id'] + '.json')).exists())
+                # Same actor/text on a different chunk, and a different text on x,
+                # must not satisfy this request's lost-response audit match.
+                real = d.Authority(dict(self.cfg, sstate=SSTATE))
+                text = 'vm1: ' + request['text'] + ' [request ' + request['request_id'] + ']'
+                real.ss('note', '--chunk', 'y', text, actor='vm1')
+                real.ss('note', '--chunk', 'x', 'unrelated', actor='vm1')
+                switch.unlink()
+                self.a.handle(request)
+                self.a.handle(request)
+                events = self.a.ss('events', '--limit', '0')
+                self.assertEqual(len([e for e in events if e['type'] == 'note' and e['chunk'] == 'x' and e['payload']['text'] == text]), 1)
+
+    def test_arbitration_file_effects_survive_note_failure(self):
+        request = self.begin_fixture()
+        switch = self.failing_sstate(code=1)
+        with self.assertRaises(d.Error):
+            self.a.handle(request)
+        self.assertFalse(d.load(self.a.coord / 'runs' / 'begin.json')['exited'])
+        journal = self.a.coord / 'requests' / (request['request_id'] + '.json')
+        self.assertTrue(d.load(journal)['file_effects'])
+        switch.unlink()
+        self.assertTrue(self.a.handle(request)['authorized'])
+        # Prepare actual incoming files, then fail the note after atomic promotion.
+        upload_id = uid()
+        incoming = self.a.root / 'incoming' / 'vm1' / upload_id
+        incoming.mkdir(parents=True)
+        for name in d.REQUIRED:
+            (incoming / name).write_text('fixture')
+        d.put(incoming / 'run.json', dict(attempt=request['attempt'], run_id='begin', host='vm1', chunk='x'))
+        manifest = {'schema': 1, 'files': {p.name: {'bytes': p.stat().st_size, 'sha256': d.digest(p.read_bytes())} for p in incoming.iterdir()}}
+        upload = dict(op='upload', host='vm1', request_id=uid(), chunk='x', attempt=request['attempt'], run_id='begin', upload_id=upload_id, manifest=manifest)
+        switch.write_text('before')
+        with self.assertRaises(d.Error):
+            self.a.handle(upload)
+        final = self.a.root / 'runs' / 'vm1' / request['attempt'] / 'begin' / 'final'
+        self.assertTrue(final.exists())
+        self.assertFalse(incoming.exists())
+        self.assertTrue((self.a.coord / 'requests' / (upload['request_id'] + '.json')).exists())
+        switch.unlink()
+        self.assertTrue(self.a.handle(upload)['promoted'])
+        self.a.handle(upload)
+        events = self.a.ss('events', '--limit', '0')
+        for rid in [request['request_id'], upload['request_id']]:
+            self.assertEqual(len([e for e in events if e['type'] == 'note' and rid in e['payload']['text']]), 1)
+
+    def test_arbitration_run_begin_expiry_stays_fenced(self):
+        request = self.begin_fixture()
+        switch = self.failing_sstate()
+        with self.assertRaises(d.Error):
+            self.a.handle(request)
+        switch.unlink()
+        self.a.ss('release', 'x', actor='vm1-' + request['attempt'])
+        with self.assertRaises(d.Error):
+            self.a.handle(request)
+        self.assertTrue((self.a.coord / 'requests' / (request['request_id'] + '.json')).exists())
+        self.claim('y')
+        with self.assertRaises(d.Error):
+            self.q('reconcile-clock', reason='uncertain worker registration')
+
+    def test_arbitration_first_pipe_epipe(self):
+        directory = self.path / 'broken-pipe'; directory.mkdir()
+        rc, wc = os.pipe(); rr, wr = os.pipe()
+        os.close(rr)
+        pid = os.fork()
+        if pid == 0:
+            os.close(wc)
+            d.guardian(rc, wr, ['sleep', '60'], self.path, directory, d.clock() + 2)
+            os._exit(0)
+        os.close(rc); os.close(wr); os.close(wc)
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+        ex = d.load(directory / 'exit.json')
+        self.assertEqual(ex['reason'], 'supervisor-died')
+        self.assertTrue(ex['group_empty'])
+
+    def test_arbitration_claim_does_not_hash_artifacts(self):
+        from unittest.mock import patch
+        with patch.object(self.a, 'doctor', side_effect=AssertionError('claim ran doctor')), patch.object(self.a, 'validate_final', side_effect=AssertionError('claim hashed artifacts')):
+            self.claim()
+
+    def test_arbitration_lead_note_requires_own_audit(self):
+        switch = self.failing_sstate()
+        request = dict(op='admit', host='vm1', request_id=uid(), chunk='x', phase='build', target_host='vm1', deps={})
+        with self.assertRaises(d.Error):
+            self.a.handle(request)
+        real = d.Authority(dict(self.cfg, sstate=SSTATE))
+        real.ss('note', '--chunk', 'y', 'admission ' + request['request_id'])
+        real.ss('note', '--chunk', 'x', 'unrelated admission')
+        switch.unlink()
+        self.assertEqual(self.a.handle(request)['id'], request['request_id'])
+        events = self.a.ss('events', '--limit', '0')
+        self.assertEqual(len([e for e in events if e['type'] == 'note' and e['actor'] == 'lead' and e['chunk'] == 'x' and e['payload']['text'] == 'admission ' + request['request_id']]), 1)
+
+    def test_arbitration_outbox_failed_exit_keeps_stop_pending(self):
+        self.cfg['ttl'] = 120
+        q, receipt = self.claim()
+        d.put(self.a.coord / 'runs' / 'outbox-run.json', dict(attempt=q['attempt'], host='vm1', run_id='outbox-run', exited=False))
+        evidence = {'kind': 'group-empty', 'verified': True, 'attempt': q['attempt'], 'host': 'vm1', 'observed_at': d.utc(), 'detail': 'fixture verified stop'}
+        common = dict(chunk='x', attempt=q['attempt'], lease=receipt['lease'])
+        stop = dict(op='stop', **common, reason='offline fixture', evidence=evidence, request_id='00000000-0000-0000-0000-000000000001')
+        exited = dict(op='run-exit', **common, run_id='outbox-run', group_empty=True, evidence=evidence, request_id='ffffffff-ffff-ffff-ffff-ffffffffffff')
+        switch = self.failing_sstate()
+        client = d.Client(self.cfg)
+        for record in [stop, exited]:
+            d.put(client.local / 'outbox' / record['request_id'] / 'request.json', record)
+        self.assertFalse(client.sync()['synced'])
+        self.assertFalse((self.a.coord / 'receipts' / (stop['request_id'] + '.json')).exists())
+        self.assertFalse(d.load(self.a.attempt_path(q['attempt']))['stopped'])
+        switch.unlink()
+        self.assertTrue(client.sync()['synced'])
+        self.assertTrue(client.sync()['synced'])
+        self.assertFalse(list((client.local / 'outbox').glob('*/request.json')))
+        self.assertTrue(d.load(self.a.attempt_path(q['attempt']))['stopped'])
+
 if __name__ == '__main__':
     unittest.main()

@@ -27,7 +27,7 @@ SLUG = re.compile(r'[a-z0-9][a-z0-9._-]{0,63}\Z', re.ASCII)
 SHA = re.compile(r'[0-9a-f]{40}\Z', re.ASCII)
 FILES = {'brief.md', 'launch.sh', 'run.json', 'run.log', 'result.md', 'exit.json', 'gates.json', 'review.json'}
 REQUIRED = FILES - {'review.json'}
-LEAD = {'init', 'brief-put', 'admit', 'decide', 'recover', 'export', 'resolve-request'}
+LEAD = {'init', 'brief-put', 'admit', 'decide', 'recover', 'export', 'resolve-request', 'reconcile-clock'}
 READS = {'status', 'events', 'queue', 'brief-get', 'doctor'}
 
 class Error(Exception):
@@ -194,6 +194,11 @@ class Authority:
             return step['result']
         events = self.ss('events', '--after', str(step['before']), '--limit', '0') if (self.coord / 'state.db').exists() else []
         matched = [e for e in events if e['actor'] == actor]
+        if argv[0] == 'note':
+            chunk = argv[argv.index('--chunk') + 1] if '--chunk' in argv else None
+            matched = [e for e in matched if e['type'] == 'note'
+                       and e['plan'] == self.cfg.get('plan', 'dsa-ch456')
+                       and e['chunk'] == chunk and e['payload'].get('text') == argv[-1]]
         if j['request']['op'] == 'enqueue' and argv[0] in {'review', 'release'}:
             c = self.ss('chunk', 'show', j['request']['chunk'])
             l = c['lease']
@@ -233,7 +238,7 @@ class Authority:
                 self.save()
                 return result
         if matched:
-            # Lock prevents interleaving; an unfinished step is the only possible writer.
+            # Notes match exact request text and scope, even after unrelated work interleaves.
             command = argv[0]
             if command == 'claim':
                 c = self.ss('chunk', 'show', argv[-1])
@@ -316,7 +321,26 @@ class Authority:
                 fd = os.open(parent, os.O_DIRECTORY)
                 os.fsync(fd); os.close(fd)
 
+    def file_effect(self):
+        # Persist intent BEFORE a file mutation: a crash or failed audit may follow it.
+        if not self.current.get('file_effects'):
+            self.current['file_effects'] = True
+            self.save()
+
+    def terminal_failure(self, error):
+        j = self.current
+        return (not j.get('file_effects') and not (isinstance(error, OSError) and not isinstance(error, FileNotFoundError))
+                and getattr(error, 'code', None) != 4
+                and all('result' not in step and step.get('error', {}).get('exit') in {1, 2, 3, 5}
+                        for step in j['steps']))
+
     def record(self, path, obj):
+        path = safe(path)
+        # A rejected immutable overwrite has no effect of its own.
+        if path.exists():
+            require(path.is_file() and path.read_bytes() == data(obj), 'changed immutable record: ' + str(path), 3)
+        else:
+            self.file_effect()
         put(path, obj, immutable=True)
         self.checkpoint('file-' + path.name)
 
@@ -377,7 +401,7 @@ class Authority:
                 try:
                     self.finish()
                 except (Error, OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration) as e:
-                    if not j['steps'] or all('error' in step for step in j['steps']):
+                    if self.terminal_failure(e):
                         j.update(state='done', response={'error': str(e), 'exit': getattr(e, 'code', 1), 'detail': getattr(e, 'detail', None)})
                         self.save()
                     elif j['request'].get('chunk') == q.get('chunk') or j['request']['op'] == 'init':
@@ -400,12 +424,12 @@ class Authority:
                 return self.finish()
             except Error as e:
                 # No effects => rejected input is terminal, never blocks unrelated work.
-                if not self.current['steps'] or all('error' in s for s in self.current['steps']):
+                if self.terminal_failure(e):
                     self.current.update(state='done', response={'error': str(e), 'exit': e.code, 'detail': e.detail})
                     self.save()
                 raise
             except (OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration) as e:
-                if not self.current['steps']:
+                if self.terminal_failure(e):
                     self.current.update(state='done', response={'error': str(e), 'exit': 1})
                     self.save()
                     raise Error(str(e), 1) from e
@@ -479,7 +503,7 @@ class Authority:
             except (Error, OSError, ValueError) as e:
                 issues.append({'artifact': str(p), 'recovery': 'retain invalid final as evidence; upload a correction under a new run ID', 'error': str(e)})
         if self.clock_changed():
-            issues.append({'recovery': 'reconcile every non-stopped attempt after reboot/clock jump', 'clock_reconciliation': True})
+            issues.append({'recovery': 'verify stop of every non-stopped attempt, then lead reconcile-clock --reason TEXT', 'clock_reconciliation': True})
         return {'schema': 1, 'issues': issues, 'authority_utc': utc(), 'event_watermark': self.watermark() if (self.coord / 'state.db').exists() else 0}
 
     def clock_changed(self):
@@ -511,6 +535,19 @@ class Authority:
                 put(self.coord / 'clock.json', {'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'wall': time.time(), 'boot': clock()})
             return {'initialized': True}
         require((self.root / 'install.json').exists(), 'authority root is not initialized', 5)
+        if op == 'reconcile-clock':
+            require(q['reason'].strip(), 'reason required')
+            require(all(a.get('stopped') for a in self.active()), 'active or uncertain attempts still require verified stop evidence', 5)
+            require(not any(p.stem != rid for p in (self.coord / 'requests').glob('*.json')), 'resolve incomplete requests before clock reconciliation', 5)
+            # A retry must never bless a later boot/jump using an earlier audit.
+            if 'clock_stamp' not in self.current:
+                self.current['clock_stamp'] = {'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'wall': time.time(), 'boot': clock()}
+                self.current['previous_clock_stamp'] = load(self.coord / 'clock.json')
+                self.save()
+            stamp = self.current['clock_stamp']
+            self.note(q, 'clock reconciled empty active set ' + json.dumps({'previous': self.current['previous_clock_stamp'], 'new': stamp}, sort_keys=True) + ' reason ' + q['reason'] + ' request ' + rid)
+            put(self.coord / 'clock.json', stamp)
+            return {'reconciled': True, 'clock': stamp}
         if op == 'resolve-request':
             target_id = ident(q['target_request'])
             pending = self.coord / 'requests' / (target_id + '.json')
@@ -565,6 +602,8 @@ class Authority:
             for v in m.get('dependencies', {}).values():
                 sha(v)
             p = self.root / 'briefs' / slug(q['id'])
+            if not (p / 'brief.md').exists():
+                self.file_effect()
             replace(p / 'brief.md', b, immutable=True)
             self.record(p / 'manifest.json', m)
             self.note(q, 'brief published ' + q['id'] + ' request ' + rid)
@@ -613,7 +652,8 @@ class Authority:
             require(len(q['text']) <= 8000, 'note too long')
             return {'event': self.note(q, q['host'] + ': ' + q['text'] + ' [request ' + rid + ']', q['host'])}
         if op == 'run-begin':
-            a = self.attempt(q, live=not self.current['steps'])
+            # An incomplete audit is not permission to launch after lease loss.
+            a = self.attempt(q)
             require(Path(q['scope']).is_absolute() and a['attempt'][:8] in q['branch'], 'worktree/branch scope mismatch', 3)
             require(q['phase'] in {'build', 'repair', 'review'}, 'invalid phase')
             brief = self.read({'op': 'brief-get', 'id': q['brief']})['manifest']
@@ -646,6 +686,7 @@ class Authority:
             p = self.coord / 'runs' / (slug(q['run_id']) + '.json')
             run = load(p)
             require(run['attempt'] == q['attempt'] and run['host'] == q['host'] and q['group_empty'] is True, 'verified empty group required', 5)
+            self.file_effect()
             run.update(exited=True, exit_evidence=q['evidence'])
             put(p, run)
             put(self.slot_path(a['attempt']), {'attempt': a['attempt'], 'active': False})
@@ -673,8 +714,6 @@ class Authority:
                 if l and l['id'] == a['lease'] and l['released_at'] is None:
                     self.effect(['release', '--message', q['reason'], q['chunk']], a['actor'])
             # Recovery does not impersonate the old holder. Expiry must precede takeover.
-            if op == 'recover' and all(x.get('stopped') for x in self.active()):
-                put(self.coord / 'clock.json', {'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'wall': time.time(), 'boot': clock()})
             return {'stopped': True, 'attempt': a['attempt']}
         if op == 'snapshot':
             a = self.attempt(q, live=False)
@@ -823,6 +862,7 @@ class Authority:
         if final.exists():
             require(load(final / 'manifest.json') == q['manifest'], 'changed duplicate upload', 3)
             self.validate_final(final, q['manifest'])
+            self.note(q, 'artifacts promoted ' + run_id + ' request ' + q['request_id'], a['actor'])
             return {'promoted': True, 'manifest_sha256': digest((final / 'manifest.json').read_bytes())}
         self.validate_final(incoming, q['manifest'])
         meta = load(incoming / 'run.json')
@@ -1096,7 +1136,10 @@ def guardian(read_fd, write_fd, argv, cwd, directory, deadline, cleanup=None):
             statline = Path('/proc/' + str(child.pid) + '/stat').read_text()
             guardian_stat = Path('/proc/self/stat').read_text()
             identity = {'guardian_pid': os.getpid(), 'guardian_start_ticks': guardian_stat[guardian_stat.rfind(')') + 2:].split()[19], 'pid': child.pid, 'pgid': child.pid, 'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'start_ticks': statline[statline.rfind(')') + 2:].split()[19], 'host': os.uname().nodename, 'cwd': str(cwd)}
-            os.write(write_fd, data({'started': identity}))
+            try:
+                os.write(write_fd, data({'started': identity}))
+            except BrokenPipeError:
+                raise InterruptedError
             pending = b''
             while True:
                 result = child.poll()
@@ -1326,6 +1369,7 @@ def parser():
     s = sub.add_parser('events'); s.add_argument('--after', type=int, default=0)
     for op in ['queue', 'sync', 'export']:
         sub.add_parser(op)
+    s = sub.add_parser('reconcile-clock'); s.add_argument('--reason', required=True)
     s = sub.add_parser('doctor'); s.add_argument('--resolve'); s.add_argument('--evidence'); s.add_argument('--reason')
     return p
 

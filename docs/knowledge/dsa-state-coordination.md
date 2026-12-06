@@ -86,3 +86,22 @@ Local stop followup (2026-12-06):
 Followup evidence: `/root/runs/dsa-ch456/shared-state-stop.result.md`.
 No separate reusable script was needed; the regression belongs in the existing
 indexed Python suite.
+
+Terminal rejection followup (2026-12-06; implementation `a698625`):
+
+- Retiring a retry intent requires more than an error exit code. The authority
+  marks a rejection terminal only after saving its no-effect journal receipt.
+  The client checks that receipt's request ID and digest against the actual wire
+  payload (including host and test session), saves the rejected request and
+  response locally, then unlinks the retry intent. Transport failures, incomplete
+  requests and unmarked old responses remain pending. Local and SSH transports
+  preserve the same structured receipt and original sstate error detail.
+- A rejected stop remains an error for its delivering call; later syncs can
+  proceed without repeatedly retrying that terminal request. The retained
+  rejection is evidence of refusal, never evidence of worker exit or release.
+  Old successful receipts without the original bound exit intent likewise
+  cannot establish an exit observation. Reconcile explicitly instead.
+
+Validation and handoff: `/root/runs/dsa-ch456/shared-state-stop-nits.result.md`.
+The existing indexed Python suite owns these regressions; no separate reusable
+work script is warranted. Installation and adoption remain the parent's gates.

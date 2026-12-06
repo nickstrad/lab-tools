@@ -104,7 +104,7 @@ Watchdog stop receipts survive in the local outbox. `sync` after reconnection
 reconciles group exit and slot release. Outbox retries deliver observed exits before stop/release requests, independently of UUID ordering; a failed exit receipt keeps its stop intent pending. A restarted `run` with the same run ID
 starts stopped and refuses adoption. Existing worker adoption is deliberately
 absent. No process is killed using a remote PID. Locally, explicit stop checks
-boot ID, watchdog PID start time and cwd, then asks the watchdog to stop its entire descendant tree and requires its exit evidence. An absent watchdog without verified exit evidence stays quarantined.
+boot ID, watchdog PID start time and cwd, then asks the watchdog to stop its entire descendant tree and requires its exit evidence. An absent watchdog without verified exit evidence stays quarantined. Local stop replays the watchdog’s exact persisted run-exit UUID before requesting chain release, even if the supervisor died or the watchdog has not yet queued its outbox record. Both intents survive authority failure for `sync`. Runs created by older versions need their original exit intent still in the outbox; without it, use explicit evidence or recovery after reconciliation.
 
 Expired attempts without stop evidence are quarantined and still count against
 the budget. Recover accepts evidence JSON

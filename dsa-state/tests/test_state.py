@@ -704,6 +704,90 @@ class StateTests(unittest.TestCase):
             self.assertEqual(ex['reason'], 'supervisor-died' if mode == 'sigkill' else 'safe-deadline')
             self.assertTrue(d.empty_group(d.load(directory / 'started.json')['started']['pgid']))
 
+    def test_local_stop_replays_watchdog_exit_before_chain_stop(self):
+        import argparse
+        import signal
+        repo = self.path / 'repo'
+        subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+        subprocess.run(['git', '-C', str(repo), '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', 'fixture'], check=True)
+        head = d.git(repo, 'rev-parse', 'HEAD')
+        self.cfg['ttl'] = 120
+        for chunk, mode in zip(['x', 'y', 'z'], ['queued', 'publication-gap', 'offline']):
+            with self.subTest(mode=mode):
+                attempt = uid()
+                scope = self.path / attempt
+                subprocess.run(['git', '-C', str(repo), 'worktree', 'add', '-qb', 'work/' + attempt[:8], str(scope)], check=True)
+                adm = self.q('admit', chunk=chunk, phase='build', target_host='vm1', deps={})
+                receipt = self.q('claim', chunk=chunk, attempt=attempt, admission=adm['id'], scope=str(scope))
+                self.q('brief-put', id=mode, manifest={'chunk': chunk, 'phase': 'build', 'base_sha': head, 'dependencies': {}, 'sha256': d.digest(b'fictional')}, content=base64.b64encode(b'fictional').decode())
+                c = d.Client(self.cfg)
+                directory = c.local / 'local-runs' / mode
+                release = self.path / 'release-watchdog'
+                release.unlink(missing_ok=True)
+                supervisor = os.fork()
+                if supervisor == 0:
+                    try:
+                        os.chdir(scope)
+                        real_put = d.put
+                        def put(path, value, **kw):
+                            if mode == 'publication-gap' and Path(path).name == 'request.json' and 'outbox' in Path(path).parts:
+                                until = d.clock() + 15
+                                while not release.exists() and d.clock() < until:
+                                    time.sleep(.01)
+                            return real_put(path, value, **kw)
+                        d.put = put
+                        d.supervise(c, argparse.Namespace(chunk=chunk, attempt=attempt, lease=receipt['lease'], phase='build', run_id=mode, brief=mode, admission=None, seat='fixture', company='fixture', argv=['python3', '-c', 'import time; time.sleep(60)']))
+                        os._exit(0)
+                    except BaseException:
+                        os._exit(1)
+                try:
+                    until = d.clock() + 10
+                    while not (directory / 'identity.json').exists() and d.clock() < until:
+                        time.sleep(.01)
+                    self.assertTrue((directory / 'identity.json').exists())
+                finally:
+                    os.kill(supervisor, signal.SIGKILL)
+                    os.waitpid(supervisor, 0)
+                until = d.clock() + 10
+                while not (directory / 'exit.json').exists() and d.clock() < until:
+                    time.sleep(.01)
+                self.assertTrue(d.load(directory / 'exit.json')['group_empty'])
+                self.assertFalse(d.load(self.a.coord / 'runs' / (mode + '.json'))['exited'])
+                if mode != 'publication-gap':
+                    while not any(d.load(p).get('run_id') == mode for p in (c.local / 'outbox').glob('*/request.json')) and d.clock() < until:
+                        time.sleep(.01)
+                else:
+                    self.assertFalse(any(d.load(p).get('run_id') == mode for p in (c.local / 'outbox').glob('*/request.json')))
+                switch = self.failing_sstate() if mode == 'offline' else None
+                config = self.path / 'config.json'
+                d.put(config, self.cfg)
+                request_id = uid()
+                cmd = ['python3', d.__file__, '--config', str(config), '--json', 'stop', chunk, '--attempt', attempt, '--reason', 'synthetic local stop', '--request-id', request_id]
+                try:
+                    result = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+                    self.assertEqual(result.returncode, 4 if switch else 0, result.stdout + result.stderr)
+                    exit_request = d.load(directory / 'exit-request.json')
+                    if switch:
+                        self.assertTrue((c.local / 'outbox' / exit_request['request_id'] / 'request.json').exists())
+                        self.assertTrue((c.local / 'outbox' / request_id / 'request.json').exists())
+                        self.assertFalse(d.load(self.a.attempt_path(attempt))['stopped'])
+                        switch.unlink()
+                        self.assertTrue(c.sync()['synced'])
+                    self.assertTrue(d.load(self.a.coord / 'runs' / (mode + '.json'))['exited'])
+                    self.assertTrue(d.load(self.a.attempt_path(attempt))['stopped'])
+                    self.assertFalse(d.load(self.a.slot_path(attempt))['active'])
+                    self.assertIsNone(self.a.ss('chunk', 'show', chunk)['lease'])
+                    # Replaying the durable exit UUID is identical, including after stop.
+                    self.assertEqual(c.rpc(exit_request), c.rpc(exit_request))
+                finally:
+                    release.touch()
+                # Let the watchdog publish its remaining intents before scratch cleanup.
+                until = d.clock() + 5
+                while not any(d.load(p).get('attempt') == attempt and d.load(p).get('op') == 'stop' for p in (c.local / 'outbox').glob('*/request.json')) and d.clock() < until:
+                    time.sleep(.01)
+                self.assertTrue(c.sync()['synced'])
+                self.assertTrue(c.sync()['synced'])
+
     def failing_sstate(self, mode='before', code=4):
         # Real subprocess boundary: fail the note CLI before/after its transaction.
         switch = self.path / 'fail-note'

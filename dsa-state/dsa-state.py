@@ -959,7 +959,7 @@ class Client:
                 result = self.rpc(q)
                 results.append(result)
                 put(p.with_name('receipt.json'), result)
-                p.unlink()
+                p.unlink(missing_ok=True)
             except (Error, OSError, ValueError, KeyError) as e:
                 if q.get('op') == 'run-exit':
                     blocked_attempts.add(q.get('attempt'))
@@ -1016,15 +1016,22 @@ class Client:
         (outbox / 'request.json').unlink()
         return result
 
-    def deferred(self, q):
+    def pending(self, q):
         q.setdefault('request_id', str(uuid.uuid4()))
         p = self.local / 'outbox' / q['request_id'] / 'request.json'
         put(p, q, immutable=True)
+        return p
+
+    def deliver(self, q):
+        p = self.pending(q)
+        result = self.rpc(q)
+        put(p.with_name('receipt.json'), result)
+        p.unlink(missing_ok=True)
+        return result
+
+    def deferred(self, q):
         try:
-            result = self.rpc(q)
-            put(p.with_name('receipt.json'), result)
-            p.unlink()
-            return result
+            return self.deliver(q)
         except Error:
             return {'retained_in_outbox': True}
 
@@ -1176,7 +1183,6 @@ def guardian(read_fd, write_fd, argv, cwd, directory, deadline, cleanup=None):
                 child.wait(timeout=2)
         reap()
         ex = {'code': code, 'reason': reason, 'started_at': started, 'ended_at': utc(), 'group_empty': clean}
-        put(directory / 'exit.json', ex)
         if (directory / 'run.json').exists():
             meta = load(directory / 'run.json')
             try:
@@ -1186,17 +1192,21 @@ def guardian(read_fd, write_fd, argv, cwd, directory, deadline, cleanup=None):
                 put(directory / 'run.json', meta)
             except Error:
                 ex['metadata_incomplete'] = True
-                put(directory / 'exit.json', ex)
         if not (directory / 'result.md').exists():
             replace(directory / 'result.md', ('Run finished: ' + reason + '; exit ' + str(code) + '. Worker did not supply a report.\n').encode())
         if not (directory / 'gates.json').exists():
             put(directory / 'gates.json', {'tested_sha': '', 'commands': [], 'incomplete': True})
+        records = []
         if cleanup and clean:
             common = cleanup['common']
             evidence = {'kind': 'group-empty', 'verified': True, 'attempt': common['attempt'], 'host': cleanup['host'], 'observed_at': ex['ended_at'], 'detail': {'exit': ex, 'identity': identity if child else None}}
             records = [{'op': 'run-exit', **common, 'run_id': cleanup['run_id'], 'group_empty': True, 'evidence': evidence, 'request_id': cleanup['exit_request']}]
             if reason != 'child-exit' or code != 0:
                 records.append({'op': 'stop', **common, 'reason': reason, 'evidence': evidence, 'request_id': cleanup['stop_request']})
+            # Publish the exact UUID/payload before exit.json becomes visible.
+            put(directory / 'exit-request.json', records[0], immutable=True)
+        put(directory / 'exit.json', ex)
+        if records:
             for q in records:
                 put(Path(cleanup['local']) / 'outbox' / q['request_id'] / 'request.json', q, immutable=True)
         with contextlib.suppress(OSError):
@@ -1433,6 +1443,7 @@ def main():
                 q['deps'] = load(q['deps'])
             if op == 'enqueue':
                 q['request'] = load(q['request'])
+            local_exits = []
             if op in {'stop', 'recover'}:
                 if q.get('evidence'):
                     q['evidence'] = load(q['evidence'])
@@ -1445,7 +1456,7 @@ def main():
                             identity = load(path.with_name('identity.json'))
                             # Qualified identity prevents a reused local PID from being killed.
                             guardian_path = Path('/proc') / str(identity['guardian_pid'])
-                            if guardian_path.exists():
+                            if not path.with_name('exit.json').exists() and guardian_path.exists():
                                 text = (guardian_path / 'stat').read_text()
                                 current_start = text[text.rfind(')') + 2:].split()[19]
                                 require(identity['boot_id'] == Path('/proc/sys/kernel/random/boot_id').read_text().strip() and current_start == identity['guardian_start_ticks'] and str((guardian_path / 'cwd').resolve()) == identity['cwd'], 'watchdog identity mismatch; manual recovery needed', 5)
@@ -1455,9 +1466,30 @@ def main():
                                     time.sleep(.05)
                             require(path.with_name('exit.json').exists() and load(path.with_name('exit.json')).get('group_empty') is True, 'tracked descendant cleanup unverified; recover explicitly', 5)
                             require(empty_group(identity['pgid']), 'worker process group is not empty', 5)
+                            # Older runs can already have the intent in the outbox.
+                            intent = path.with_name('exit-request.json')
+                            until = clock() + 5
+                            while True:
+                                exits = ([load(intent)] if intent.exists() else
+                                         [load(p) for p in (c.local / 'outbox').glob('*/request.json')])
+                                exits = [e for e in exits if e.get('op') == 'run-exit' and e.get('run_id') == meta['run_id'] and e.get('attempt') == meta['attempt']]
+                                if exits or clock() >= until:
+                                    break
+                                time.sleep(.05)
+                            require(len(exits) == 1, 'persisted worker exit intent missing; sync or recover explicitly', 5)
+                            exit_q = exits[0]
+                            evidence = exit_q.get('evidence', {})
+                            require(all(exit_q.get(k) == meta[k] for k in ['chunk', 'attempt', 'lease', 'run_id']) and meta['chunk'] == q['chunk'] and meta['host'] == cfg['host'] and exit_q.get('group_empty') is True and evidence.get('host') == cfg['host'] and evidence.get('detail') == {'exit': load(path.with_name('exit.json')), 'identity': identity}, 'persisted worker exit binding mismatch', 5)
+                            local_exits.append(exit_q)
                             candidates.append(identity)
                     require(candidates, 'no verified local run; supply evidence', 5)
                     q['evidence'] = {'kind': 'group-empty', 'verified': True, 'attempt': q['attempt'], 'host': cfg['host'], 'observed_at': utc(), 'detail': candidates}
+            if local_exits:
+                for exit_q in local_exits:
+                    c.pending(exit_q)
+                c.pending(q)
+                for exit_q in local_exits:
+                    c.deliver(exit_q)
             if op == 'decide' and q.get('verification'):
                 q['verification'] = load(q['verification'])
             if op == 'gate':
@@ -1487,6 +1519,8 @@ def main():
                     seq, observed = observation(directory, 'observation')
                     q.update(seq=seq, status=observed, tail=(directory / 'run.log').read_bytes()[-32768:].decode(errors='replace'))
                     result = c.rpc(q)
+            elif local_exits:
+                result = c.deliver(q)
             elif not (op == 'brief' and args.brief_command == 'get'):
                 result = c.rpc(q)
         if isinstance(result, dict) and 'error' in result:

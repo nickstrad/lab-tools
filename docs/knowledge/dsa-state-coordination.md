@@ -1,0 +1,44 @@
+# Shared-state wrapper invariants
+
+Codex Sol, 2026-12-06. Source: [dsa-state](../../dsa-state/README.md),
+its executable and regression suite. Build spec and test evidence:
+`/root/runs/dsa-ch456/shared-state-design.md` and
+`/root/runs/dsa-ch456/shared-state-build.result.md`.
+
+- sstate owns SQLite and its transactional lease/event invariants; the wrapper
+  does not write SQL. A fresh actor per attempt plus expected lease ID fences
+  late work. Never copy a live database/WAL as coordination authority.
+- A lease expiring is not proof that a remote worker stopped. Uncertain work
+  retains quarantine and its build/repair reservation until verified stop
+  evidence. Reviews do not consume the global build/repair budget.
+- Live-lease validation cannot simply be repeated after a crash. An applied
+  journal finishes from its saved response; an expired prepared heartbeat ends
+  as a conflict. A durable enqueue reservation can repair status with a separate
+  lead reconciliation actor, without renewing the old worker. Completed
+  receipts live outside the unfinished-request scan; log tails are digests in
+  archived snapshot receipts.
+- Unresolved work isolates its chunk. Reads expose unfinished request IDs and
+  other chunks continue. Lead resolution requires recorded stop evidence and
+  creates an explicit aborted receipt/tombstone; it cannot erase a landed
+  decision or invent successful work.
+- Each worker phase gets a fresh worktree. The chain capability may cross hosts
+  for review without a second chunk claim. Final evidence binds the actual
+  brief bytes, phase, host, run ID, base/head/dependency SHAs, seat/company,
+  successful gates, and complete descendant exit. Opus model aliases still
+  require Fable review. Queueing requires an observed exit for every registered
+  worker and marks the attempt stopped. Offline retries deliver run-exit observations before stop intents, irrespective of random UUID order; failed exit acknowledgement prevents an early stop attempt from becoming a permanent rejection receipt.
+- A process group is insufficient: coding CLIs and gates can start new
+  sessions. The finite watchdog is a Linux subreaper and repeatedly walks,
+  terminates and reaps its entire descendant tree. TERM dispositions are reset
+  in the worker. Killing the watchdog without exit evidence stays conservative.
+  External daemon-owned work requires a separately verified cancellation and
+  stop-evidence arrangement before that launcher is admitted.
+- Two-host tests use a second fixed stdin endpoint and generated `/tmp` roots.
+  Never test by redirecting the production authority config. Both winner paths,
+  a real lab partition, interrupted scp and SSH retries are exercised; production
+  plans and the pipeline are not adopted by installation.
+
+Reusable validation lives under `dsa-state/tests/` and is indexed in
+[the script index](../../agent_work/scripts/README.md). The deployment/protocol
+adoption remains a separate owner gate. No project state is mirrored into the
+VM knowledge-store CLI.

@@ -653,5 +653,44 @@ class StateTests(unittest.TestCase):
         self.assertFalse(list((c.local / 'outbox').glob('*/request.json')))
         self.assertTrue(d.load(self.a.attempt_path(q['attempt']))['stopped'])
 
+    def test_suspend_jump_and_actual_supervisor_sigkill(self):
+        import signal
+        for mode in ['suspend', 'sigkill']:
+            directory = self.path / mode
+            directory.mkdir()
+            supervisor = os.fork()
+            if supervisor == 0:
+                rc, wc = os.pipe(); rr, wr = os.pipe()
+                watcher = os.fork()
+                if watcher == 0:
+                    os.close(wc); os.close(rr)
+                    real_clock = d.clock
+                    began = real_clock()
+                    if mode == 'suspend':
+                        d.clock = lambda: real_clock() + (1000 if real_clock() - began > .2 else 0)
+                    d.guardian(rc, wr, ['python3', '-c', 'import os,signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); os.fork(); time.sleep(60)'], self.path, directory, real_clock() + 1.5)
+                os.close(rc); os.close(wr)
+                first = json.loads(os.read(rr, 65536))
+                d.put(directory / 'started.json', first)
+                if mode == 'sigkill':
+                    time.sleep(60)
+                else:
+                    os.waitpid(watcher, 0)
+                    os.close(wc); os.close(rr)
+                    os._exit(0)
+            until = d.clock() + 5
+            while not (directory / 'started.json').exists() and d.clock() < until:
+                time.sleep(.01)
+            self.assertTrue((directory / 'started.json').exists())
+            if mode == 'sigkill':
+                os.kill(supervisor, signal.SIGKILL)
+            os.waitpid(supervisor, 0)
+            while not (directory / 'exit.json').exists() and d.clock() < until:
+                time.sleep(.01)
+            ex = d.load(directory / 'exit.json')
+            self.assertTrue(ex['group_empty'])
+            self.assertEqual(ex['reason'], 'supervisor-died' if mode == 'sigkill' else 'safe-deadline')
+            self.assertTrue(d.empty_group(d.load(directory / 'started.json')['started']['pgid']))
+
 if __name__ == '__main__':
     unittest.main()

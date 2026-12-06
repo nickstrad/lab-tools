@@ -17,6 +17,8 @@ Runs scripts, connects commands with pipes and handles variables. `bash run.sh` 
 
 In [Host baseline](../lessons/01-introduction/03-host-baseline/lesson.md), `vmstat -y -w 1 15 &` starts the finite sampler in the background; `$!` is its PID, and `wait "$monitor"` waits for that specific child to finish and returns its exit status. `command -v vmstat` checks that Bash can resolve the command; the experiment exits before launching work if a required tool is missing. `[[ -r /proc/stat ]]` tests readability. The timed command is separate from the sampler.
 
+In [Operation timing](../lessons/01-introduction/04-operation-timing/lesson.md), `bash -c 'exit 7'` returns a deliberate failure; `command || status=$?` captures the nonzero exit code immediately. `case "$status" in 0) ...;; 124) ...;; *) ...;; esac` selects an outcome. A function groups each attempt, `local` scopes variables, `shift 2` removes its first two arguments, and `"$@"` forwards the remaining arguments without splitting them. `$((started + 1))` adds one to a count. `{ time COMMAND; } 2>&1` combines timing and command output. Expected nonzero exits are handled without terminating the whole experiment under `set -e`. The script checks that all four attempts reach a terminal observation and that each exit status matches its fixture.
+
 ## uname
 
 `uname -sr` prints the running kernel name (-s) and release (-r), not Ubuntu release. E.g. Linux 6.x identifies the kernel family. Ubuntu userspace release is separate in /etc/os-release. [First lesson](../lessons/00-orientation/01-host-inventory/lesson.md).
@@ -53,11 +55,15 @@ From mini-gateway, `git grep -n -e ActDBWrite HEAD -- internal/shell/engine.go` 
 
 `time sleep 1` in Bash reports real (elapsed), user and sys CPU seconds. GNU /usr/bin/time -f formats %e elapsed, %U user, %S system, %x exit. Bash TIMEFORMAT uses %3R, %3U, %3S. Summed CPU time can exceed elapsed on multiple cores. [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
 
+[Operation timing](../lessons/01-introduction/04-operation-timing/lesson.md) uses Bash's `time` around each `timeout` invocation, with `TIMEFORMAT='elapsed_s=%3R user_s=%3U system_s=%3S'`. This measures the local wrapper/child lifecycle, including startup and teardown. Compare elapsed seconds across outcome classes; do not interpret CPU time as network latency or divide by an average duration to infer concurrent throughput.
+
 ## timeout
 
 `timeout 1s sleep 2` sends a termination signal at the deadline; GNU timeout normally exits 124 when its deadline expires. It is not a guarantee of immediate termination for all processes. [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
 
 In [Host baseline](../lessons/01-introduction/03-host-baseline/lesson.md), `timeout -k 2s 20s COMMAND` requests termination at 20 seconds and sends SIGKILL two seconds later if the managed command has not stopped. Only the disposable checksum workload is managed. A timeout or nonzero exit invalidates the comparison.
+
+In [Operation timing](../lessons/01-introduction/04-operation-timing/lesson.md), `timeout -k 1s 2s sleep 4` normally returns 124 after about two seconds. Zero means the managed command succeeded; 124 normally indicates a deadline (a command can also independently return 124); other nonzero codes indicate a command failure or wrapper error. A forced kill may return 137, which alone does not establish the cause. The controlled fixture uses 7 for deliberate rejection and reserves 124 for deadline. The one-second grace is not an extra success budget. For real services record explicit outcomes rather than assuming process status alone proves cancellation.
 
 ## head
 

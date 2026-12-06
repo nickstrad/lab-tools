@@ -146,16 +146,20 @@ class StateTests(unittest.TestCase):
             run_id = phase + '-fixture'
             p = self.a.root / 'incoming' / q['host'] / uid()
             p.mkdir(parents=True)
-            meta = {'attempt': q['attempt'], 'head_sha': head, 'phase': phase}
+            brief_id = 'fixture' if phase == 'build' else 'fixture-review'
+            if phase == 'review':
+                self.q('brief-put', id=brief_id, manifest=dict(manifest, phase='review'), content=base64.b64encode(b'fixture brief').decode())
+            meta = {'attempt': q['attempt'], 'head_sha': head, 'phase': phase, 'base_sha': head, 'brief_sha256': manifest['sha256'], 'brief_id': brief_id, 'run_id': run_id, 'host': q['host'], 'chunk': chunk, 'seat': 'opus' if phase == 'build' else 'fable', 'company': 'anthropic'}
             for name in d.REQUIRED:
                 (p / name).write_text('fixture')
+            (p / 'brief.md').write_bytes(b'fixture brief')
             d.put(p / 'run.json', meta)
-            d.put(p / 'exit.json', {'code': 0})
+            d.put(p / 'exit.json', {'code': 0, 'group_empty': True})
             d.put(p / 'gates.json', {'tested_sha': head, 'commands': [{'command': 'true', 'exit_code': 0, 'log': 'run.log'}]})
             if phase == 'review':
                 d.put(p / 'review.json', review)
             m = {'schema': 1, 'files': {f.name: {'sha256': d.digest(f.read_bytes()), 'bytes': f.stat().st_size} for f in p.iterdir()}}
-            d.put(self.a.coord / 'runs' / (run_id + '.json'), {'attempt': q['attempt']})
+            d.put(self.a.coord / 'runs' / (run_id + '.json'), {'attempt': q['attempt'], 'exited': True, 'run_id': run_id, 'host': q['host']})
             upload = self.q('upload', chunk=chunk, attempt=q['attempt'], run_id=run_id, upload_id=p.name, manifest=m)
             artifacts.append({'host': q['host'], 'attempt': q['attempt'], 'run_id': run_id, 'manifest_sha256': upload['manifest_sha256']})
         request = {'schema': 1, 'chunk': chunk, 'attempt': q['attempt'], 'lease': receipt['lease'], 'actor': receipt['actor'], 'host': q['host'], 'head_sha': head, 'base_sha': head, 'dependencies': {}, 'branch': branch, 'brief_id': 'fixture', 'brief_sha256': manifest['sha256'], 'builder_seat': 'opus', 'builder_company': 'anthropic', 'artifacts': artifacts, 'reviews': [review]}
@@ -310,7 +314,7 @@ class StateTests(unittest.TestCase):
             argv = ['python3', '-c', 'import os,signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); os.fork(); time.sleep(60)']
             if failure == 'normal':
                 argv = ['python3', '-c', 'pass']
-            args = argparse.Namespace(chunk=chunk, attempt=attempt, lease=receipt['lease'], phase='build', run_id='run-' + str(index), brief=brief, admission=None, seat='fixture', argv=argv)
+            args = argparse.Namespace(chunk=chunk, attempt=attempt, lease=receipt['lease'], phase='build', run_id='run-' + str(index), brief=brief, admission=None, seat='fixture', company='fixture', argv=argv)
             os.chdir(scope)
             result = d.supervise(c, args)
             self.assertTrue(result['exit']['group_empty'])
@@ -349,6 +353,268 @@ class StateTests(unittest.TestCase):
         manifest['files']['run.log'] = {'bytes': len(secret), 'sha256': d.digest(secret)}
         with self.assertRaises(d.Error):
             self.a.validate_final(final, manifest)
+
+    def test_every_durable_claim_queue_landed_boundary(self):
+        import shutil
+        self.cfg['ttl'] = 600
+        def exercise(request, check):
+            snapshot = self.path / ('snapshot-' + uid())
+            shutil.copytree(self.a.root, snapshot)
+            original_replace = os.replace
+            count = [0]
+            def launch(root, stop_at):
+                cfg = dict(self.cfg, root=str(root))
+                a = d.Authority(cfg)
+                ss = a.ss
+                def boundary():
+                    count[0] += 1
+                    if count[0] == stop_at:
+                        os._exit(86)
+                def replace(*args, **kw):
+                    original_replace(*args, **kw)
+                    boundary()
+                def state(*args, **kw):
+                    result = ss(*args, **kw)
+                    if args[0] in {'claim', 'review', 'release', 'complete', 'note'}:
+                        boundary()
+                    return result
+                os.replace = replace
+                a.ss = state
+                try:
+                    return a.handle(request)
+                finally:
+                    os.replace = original_replace
+            baseline = self.path / ('baseline-' + uid())
+            shutil.copytree(snapshot, baseline)
+            launch(baseline, -1)
+            boundaries = count[0]
+            self.assertGreater(boundaries, 5)
+            for stop_at in range(1, boundaries + 1):
+                root = self.path / ('boundary-' + uid())
+                shutil.copytree(snapshot, root)
+                pid = os.fork()
+                if pid == 0:
+                    count[0] = 0
+                    launch(root, stop_at)
+                    os._exit(0)
+                _, status = os.waitpid(pid, 0)
+                self.assertEqual(os.waitstatus_to_exitcode(status), 86, (request['op'], stop_at))
+                a = d.Authority(dict(self.cfg, root=str(root)))
+                try:
+                    result = a.handle(request)
+                except Exception as e:
+                    self.fail(str((request['op'], stop_at, boundaries, str(e))))
+                check(a, result)
+            return boundaries
+        admission = self.q('admit', chunk='four', phase='build', target_host='vm1', deps={})
+        request = dict(op='claim', host='vm1', request_id=uid(), chunk='four', attempt=uid(), admission=admission['id'], scope='/tmp/synthetic')
+        def check_claim(a, result):
+            self.assertEqual(len(a.ss('chunk', 'show', 'four')['leases']), 1)
+        claim_boundaries = exercise(request, check_claim)
+        queued, repo = self.queue_fixture('special')
+        def check_queue(a, result):
+            self.assertTrue(a.reserved('special'))
+            self.assertIsNone(a.ss('chunk', 'show', 'special')['lease'])
+        queue_boundaries = exercise(queued, check_queue)
+        self.a.handle(queued)
+        self.a.ss('claim', 'dep', actor='fixture')
+        self.a.ss('complete', 'dep', actor='fixture')
+        head = queued['request']['head_sha']
+        subprocess.run(['git', '-C', str(repo), 'update-ref', 'refs/remotes/origin/main', head], check=True)
+        landed = dict(op='decide', host='vm1', request_id=uid(), chunk='special', attempt=queued['attempt'], expected_revision=0, state='landed', reason='synthetic', merge=head, verification={'origin_main_sha': head, 'verified_at': d.utc(), 'evidence': 'scratch only'})
+        def check_landed(a, result):
+            self.assertEqual(a.ss('chunk', 'show', 'special')['status'], 'done')
+            self.assertEqual(a.queue_entries()[0]['decision']['state'], 'landed')
+        landed_boundaries = exercise(landed, check_landed)
+        print('Crash matrix durable boundaries:', claim_boundaries, queue_boundaries, landed_boundaries, flush=True)
+
+    def test_malformed_requests_snapshot_immutability_and_clock_jump(self):
+        # Invalid payloads cannot poison the recovery queue for unrelated chunks.
+        with self.assertRaises(d.Error):
+            self.q('admit', chunk='x', phase='build', target_host='vm1', deps=[])
+        self.claim('y')
+        self.cfg['ttl'] = 120
+        q, receipt = self.claim('x')
+        d.put(self.a.coord / 'runs' / 'snapshot-fixture.json', {'attempt': q['attempt'], 'host': q['host']})
+        status = {'observed_at': d.utc(), 'seq': 5, 'state': 'running'}
+        snap = dict(op='snapshot', host='vm1', request_id=uid(), chunk='x', attempt=q['attempt'], run_id='snapshot-fixture', seq=5, status=status, tail='fictional')
+        self.a.handle(snap)
+        self.a.handle(dict(snap, request_id=uid()))
+        with self.assertRaises(d.Error):
+            self.a.handle(dict(snap, request_id=uid(), tail='changed'))
+        self.a.handle(dict(snap, request_id=uid(), seq=4, status=dict(status, seq=4)))
+        observations = self.q('status')['observations']
+        self.assertEqual(observations[0]['seq'], 5)
+        self.assertGreaterEqual(observations[0]['observation_age_seconds'], 0)
+        stamp = self.a.coord / 'clock.json'
+        value = d.load(stamp); value['wall'] += 3600; d.put(stamp, value)
+        self.assertTrue(any(x.get('clock_reconciliation') for x in self.a.doctor()['issues']))
+        with self.assertRaises(d.Error) as e:
+            self.claim('z')
+        self.assertEqual(e.exception.code, 5)
+
+    def test_enqueue_recovery_after_lease_expiry(self):
+        self.cfg['ttl'] = 3
+        q, repo = self.queue_fixture()
+        # Renew fixture after its setup so the accepted enqueue is initially live.
+        self.q('heartbeat', chunk='x', attempt=q['attempt'], lease=q['lease'])
+        pid = os.fork()
+        if pid == 0:
+            self.a.cfg = dict(self.cfg, test_fault='file-request.json')
+            self.a.handle(q)
+            os._exit(0)
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 86)
+        time.sleep(3.1)
+        result = self.a.handle(q)
+        self.assertEqual(result['state'], 'pending')
+        self.assertEqual(self.a.ss('chunk', 'show', 'x')['status'], 'review')
+        self.assertIsNone(self.a.ss('chunk', 'show', 'x')['lease'])
+        self.assertTrue(self.a.reserved('x'))
+        # The old worker actor was never renewed. Reconciliation uses a lead-only actor.
+        self.assertTrue(any(e['actor'].startswith('reconcile-') for e in self.a.ss('events', '--limit', '0')))
+
+    def test_review_repair_admissions_and_export_failure(self):
+        self.cfg['ttl'] = 120
+        q, receipt = self.claim()
+        common = {'chunk': 'x', 'attempt': q['attempt'], 'lease': receipt['lease']}
+        scope = d.load(self.a.attempt_path(q['attempt']))['scope']
+        def brief(name, phase):
+            self.q('brief-put', id=name, manifest={'chunk': 'x', 'phase': phase, 'base_sha': SHA, 'dependencies': {}, 'sha256': d.digest(b'fixture')}, content=base64.b64encode(b'fixture').decode())
+        brief('build', 'build'); brief('review', 'review'); brief('repair', 'repair')
+        self.q('run-begin', **common, phase='build', run_id='build', brief='build', base_sha=SHA, head_sha=SHA, scope=scope, branch='work/' + q['attempt'][:8])
+        self.q('run-exit', **common, run_id='build', group_empty=True, evidence={'fixture': 'observed exit'})
+        self.assertFalse(d.load(self.a.slot_path(q['attempt']))['active'])
+        self.q('run-begin', **common, phase='review', run_id='review', brief='review', base_sha=SHA, head_sha=SHA, scope=scope + '-review', branch='review/' + q['attempt'][:8])
+        self.assertFalse(d.load(self.a.slot_path(q['attempt']))['active'])
+        self.q('run-exit', **common, run_id='review', group_empty=True, evidence={'fixture': 'observed exit'})
+        with self.assertRaises(d.Error):
+            self.q('run-begin', **common, phase='repair', run_id='repair', brief='repair', base_sha=SHA, head_sha=SHA, scope=scope + '-repair', branch='repair/' + q['attempt'][:8], admission=q['admission'])
+        fresh = self.q('admit', chunk='x', phase='repair', target_host='vm1', deps={})
+        self.q('run-begin', **common, phase='repair', run_id='repair', brief='repair', base_sha=SHA, head_sha=SHA, scope=scope + '-repair', branch='repair/' + q['attempt'][:8], admission=fresh['id'])
+        self.assertTrue(d.load(self.a.slot_path(q['attempt']))['active'])
+        # Uncertain running work retains its slot even if its lease is considered stale.
+        self.assertFalse(d.load(self.a.attempt_path(q['attempt']))['stopped'])
+        original = self.a.export
+        self.a.export = lambda: (_ for _ in ()).throw(d.Error('synthetic export failure'))
+        with self.assertRaises(d.Error):
+            self.q('export')
+        self.assertEqual(self.q('heartbeat', **common)['lease'], receipt['lease'])
+        self.a.export = original
+        self.assertIn('generation', self.q('export'))
+
+    def test_queue_rejects_failed_gate_and_missing_report(self):
+        import copy
+        self.cfg['ttl'] = 120
+        request, repo = self.queue_fixture()
+        artifact = request['request']['artifacts'][0]
+        directory = self.a.root / 'runs' / artifact['host'] / artifact['attempt'] / artifact['run_id'] / 'final'
+        original = {p.name: p.read_bytes() for p in directory.iterdir()}
+        for mutation in ['failed-gate', 'missing-report', 'failed-exit', 'missing-build']:
+            for name, content in original.items():
+                (directory / name).write_bytes(content)
+            bad = copy.deepcopy(request); bad['request_id'] = uid()
+            if mutation == 'failed-gate':
+                gates = d.load(directory / 'gates.json'); gates['commands'][0]['exit_code'] = 1; d.put(directory / 'gates.json', gates)
+            elif mutation == 'missing-report':
+                (directory / 'result.md').unlink()
+            elif mutation == 'failed-exit':
+                d.put(directory / 'exit.json', {'code': 1, 'group_empty': True})
+            else:
+                bad['request']['artifacts'] = bad['request']['artifacts'][1:]
+            if mutation != 'missing-build':
+                manifest = {'schema': 1, 'files': {p.name: {'bytes': p.stat().st_size, 'sha256': d.digest(p.read_bytes())} for p in directory.iterdir() if p.name != 'manifest.json'}}
+                d.put(directory / 'manifest.json', manifest)
+                bad['request']['artifacts'][0]['manifest_sha256'] = d.digest((directory / 'manifest.json').read_bytes())
+            with self.assertRaises(d.Error) as e:
+                self.a.handle(bad)
+            self.assertEqual(e.exception.code, 5)
+            self.assertFalse(self.a.reserved('x'))
+        for name, content in original.items():
+            (directory / name).write_bytes(content)
+        self.assertEqual(self.a.handle(request)['state'], 'pending')
+
+    def test_bad_and_expired_journals_do_not_wedge_authority(self):
+        self.cfg['ttl'] = 2
+        for op, kwargs in [('heartbeat', {'chunk': 'x', 'attempt': uid(), 'lease': 1}), ('decide', {'chunk': 'x', 'attempt': uid(), 'state': 'landed', 'expected_revision': 0, 'reason': 'missing'})]:
+            with self.assertRaises(d.Error):
+                self.q(op, **kwargs)
+            self.assertIn('chunks', self.q('status'))
+        q, receipt = self.claim('x')
+        for stage in ['prepared', 'applied']:
+            request = dict(op='heartbeat', host='vm1', request_id=uid(), chunk='x', attempt=q['attempt'], lease=receipt['lease'])
+            if stage == 'applied':
+                # Use a fresh lease on another chunk for the applied case.
+                q, receipt = self.claim('y')
+                request.update(chunk='y', attempt=q['attempt'], lease=receipt['lease'])
+            pid = os.fork()
+            if pid == 0:
+                self.a.cfg = dict(self.cfg, test_fault=stage)
+                self.a.handle(request)
+                os._exit(0)
+            _, status = os.waitpid(pid, 0)
+            self.assertEqual(os.waitstatus_to_exitcode(status), 86)
+            time.sleep(2.1)
+            self.assertIn('chunks', self.q('status'))
+            retried = self.a.handle(request)
+            self.assertEqual('error' in retried, stage == 'prepared')
+        self.claim('z')
+        self.assertFalse(list((self.a.coord / 'requests').glob('*.json')))
+        self.assertTrue(list((self.a.coord / 'receipts').glob('*.json')))
+
+    def test_watchdog_tracks_setsid_and_signal_disposition(self):
+        directory = self.path / 'setsid'
+        directory.mkdir()
+        rc, wc = os.pipe(); rr, wr = os.pipe()
+        pid = os.fork()
+        if pid == 0:
+            os.close(wc); os.close(rr)
+            script = "import subprocess,time,signal; assert signal.getsignal(signal.SIGTERM)==signal.SIG_DFL; subprocess.Popen(['python3','-c','import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); time.sleep(60)'],start_new_session=True); time.sleep(60)"
+            d.guardian(rc, wr, ['python3', '-c', script], self.path, directory, d.clock() + 1.2)
+        os.close(rc); os.close(wr)
+        first = json.loads(os.read(rr, 65536))
+        time.sleep(.3)
+        tracked = d.descendants(pid)
+        self.assertGreaterEqual(len(tracked), 2)
+        os.waitpid(pid, 0)
+        os.close(wc); os.close(rr)
+        ex = d.load(directory / 'exit.json')
+        self.assertTrue(ex['group_empty'])
+        self.assertFalse(any(Path('/proc', str(p)).exists() for p in tracked))
+
+    def test_completed_receipts_do_not_enter_recovery_scan(self):
+        # Large archived log tails are pruned; UUID lookup is direct, no receipt scans.
+        q, receipt = self.claim()
+        d.put(self.a.coord / 'runs' / 'snapshot-fixture.json', {'attempt': q['attempt'], 'host': q['host']})
+        request = dict(op='snapshot', host='vm1', request_id=uid(), chunk='x', attempt=q['attempt'], run_id='snapshot-fixture', seq=1, status={'seq': 1, 'observed_at': d.utc()}, tail='bounded-' * 4000)
+        self.a.handle(request)
+        record = d.load(self.a.coord / 'receipts' / (request['request_id'] + '.json'))
+        self.assertNotIn('tail', record['request'])
+        self.assertEqual(self.a.handle(request)['seq'], 1)
+        receipts = self.a.coord / 'receipts'
+        for i in range(1000):
+            (receipts / ('unused-' + str(i) + '.json')).write_text('not parsed in a status or heartbeat')
+        self.assertIn('chunks', self.q('status'))
+        self.q('heartbeat', chunk='x', attempt=q['attempt'], lease=receipt['lease'])
+
+    def test_lead_resolution_of_uncertain_chunk_preserves_other_work(self):
+        self.cfg['ttl'] = 120
+        q, receipt = self.claim()
+        target = uid()
+        original = dict(op='note', host='vm1', chunk='x', attempt=q['attempt'], text='uncertain synthetic note', request_id=target)
+        d.put(self.a.coord / 'requests' / (target + '.json'), {'id': target, 'state': 'prepared', 'created_at': d.utc(), 'request': original, 'steps': [{'argv': ['note', 'deliberately-divergent'], 'actor': 'vm1', 'before': 0, 'result': {}}]})
+        self.assertIn(target, self.q('status')['incomplete_requests'])
+        self.claim('y')
+        with self.assertRaises(d.Error):
+            self.q('heartbeat', chunk='x', attempt=q['attempt'], lease=receipt['lease'])
+        evidence = {'kind': 'group-empty', 'verified': True, 'attempt': q['attempt'], 'host': 'vm1', 'observed_at': d.utc(), 'detail': 'synthetic attempt never launched'}
+        result = self.q('resolve-request', target_request=target, evidence=evidence, reason='verified synthetic stop')
+        self.assertEqual(result['resolved'], target)
+        self.assertNotIn(target, self.q('status')['incomplete_requests'])
+        with self.assertRaises(d.Error) as e:
+            self.q('heartbeat', chunk='x', attempt=q['attempt'], lease=receipt['lease'])
+        self.assertEqual(e.exception.code, 3)
+        self.assertTrue(d.load(self.a.attempt_path(q['attempt']))['stopped'])
 
 if __name__ == '__main__':
     unittest.main()

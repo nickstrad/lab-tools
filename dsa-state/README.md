@@ -9,7 +9,7 @@ Installation leaves the production plan uninitialized. Adoption and protocol
 changes remain Nick's separate gate.
 
 Requires Linux, Python 3.10+, `/proc`, `CLOCK_BOOTTIME`, SSH/scp, git, and sstate
-on the authority. The finite watchdog requires Linux `PR_SET_CHILD_SUBREAPER`.
+on the authority. The finite watchdog requires Linux `PR_SET_CHILD_SUBREAPER`. It tracks and reaps the full descendant tree, including double-forks and new sessions, rather than trusting process-group emptiness alone.
 Go 1.26+ builds sstate. The tested repository revision is
 `cc66134584108f800717aa3cb337b3642508e5a2` (last sstate change
 `61804dc7fa9b5ccf9f2e1dc64727058622d17b6d`). The wrapper never writes SQL.
@@ -67,7 +67,7 @@ under one UUID are rejected.
 | `admit --chunk C --phase build\|repair --host H --deps FILE` | Lead issues one-use admission; deps JSON is `{chunk:full_sha}`. ID is returned request UUID. |
 | `claim C --attempt UUID --admission UUID --scope PATH` | Fresh identity, chain lease and conservative build/repair slot reservation. Absolute scope must be the worker's own worktree. |
 | `heartbeat C --attempt UUID --lease ID` | Renew matching live lease only. An expired identity cannot claim again. |
-| `run C --attempt UUID --lease ID --phase PHASE --run-id ID --brief ID [--seat SEAT] [--admission UUID] -- ARGV...` | Finite worker supervisor. Review needs no slot; repair after review needs a fresh admission. |
+| `run C --attempt UUID --lease ID --phase PHASE --run-id ID --brief ID [--seat SEAT --company COMPANY] [--admission UUID] -- ARGV...` | Finite worker supervisor. Review needs no slot; repair after review needs a fresh admission. |
 | `gate -- ARGV...` | Serialize a heavy gate locally using `~/runs/dsa-ch456/gates.lock` or config `gates_lock`. Invoke from supervised workers; descendants remain in their group. |
 | `snapshot --run-id ID` | Immutable monotone local and authority observation, bounded log tail. An observation is never proof of liveness. |
 | `upload --run-id ID --manifest FILE` | Retryable outbox, allowlisted scp, hash validation, atomic final promotion. Producer must sanitize first. |
@@ -82,13 +82,12 @@ under one UUID are rejected.
 
 The supervisor checks a separate git worktree, attempt suffix in its branch,
 brief chunk/phase, pinned base and dependencies, and matching authority scope
-before launch. TTL defaults to 900 seconds, renewal to 60 seconds, safe margin
+before launch. Each build, review and repair uses a fresh worktree; reviews may run on the other host using the same chain lease capability, without acquiring a second claim. Use `--seat` and `--company` to record the producing seat; both are bound to the queue's structured review evidence. TTL defaults to 900 seconds, renewal to 60 seconds, safe margin
 to 120 seconds. Deadline is computed using suspend-aware BOOTTIME at **send**,
 never receive time. Late replies cannot extend an elapsed deadline. On RPC
 failure it stops shared writes and new launches; the independent finite
-watchdog kills TERM-resistant descendants by the safe deadline, even if the
-supervisor dies. Workers must stay in their supervised group. Deliberately
-escaping supervision is outside the trusted-worker protocol.
+watchdog kills and reaps TERM-resistant descendants, including those in new sessions, by the safe deadline, even if the
+supervisor dies. Workers and gates must remain descendants of the watchdog. Session/group changes are supported. Work submitted to an external daemon needs an explicit cancellation and stop-evidence arrangement; killing its client cannot prove daemon-owned work stopped. Do not admit an external-daemon launcher without verifying that arrangement. This tool does not adopt daemon-owned jobs.
 
 Workers receive `DSA_STATE_RUN_DIR` for their reports and gates. The watchdog
 writes `run.log`, exact brief, sanitized-by-construction launcher, run metadata,
@@ -104,14 +103,13 @@ Watchdog stop receipts survive in the local outbox. `sync` after reconnection
 reconciles group exit and slot release. A restarted `run` with the same run ID
 starts stopped and refuses adoption. Existing worker adoption is deliberately
 absent. No process is killed using a remote PID. Locally, explicit stop checks
-boot ID, PID start time and cwd before acting on a live leader; group membership
-is inspected even if the leader has exited.
+boot ID, watchdog PID start time and cwd, then asks the watchdog to stop its entire descendant tree and requires its exit evidence. An absent watchdog without verified exit evidence stays quarantined.
 
 Expired attempts without stop evidence are quarantined and still count against
 the budget. Recover accepts evidence JSON
 `{kind:"group-empty"|"host-powered-off",verified:true,attempt,host,observed_at,detail}`.
 This is a trusted lead attestation, not an automatic remote death inference.
-Only actual observed exit frees a slot. At most three build/repair reservations
+Only actual observed exit frees a slot. Enqueue checks that every registered worker has exited, then marks the attempt stopped; rejection can permit a fresh admitted attempt without fabricated recovery evidence. Landed and rejected decisions are terminal. At most three build/repair reservations
 exist globally; reducing config `slot_cap` can lower the cap to two. Claims
 reserve conservatively before actual launch. Reviews consume no slot.
 
@@ -134,7 +132,7 @@ builder_company, artifacts, reviews`. Each artifact has
 `{run_id,seat,company,verdict,reviewed_sha}` and exactly matches that run's
 `review.json`. Only exact-SHA PASS evidence is eligible. Resolve NITS through a
 PASS confirmation first. Opus requires Fable; other builders require a different
-company. The lead still reads reports and performs its standing merged-tree
+company. Full model aliases such as `claude-opus-5-5` normalize to their seat family. Canonical companies are `anthropic`, `openai`, `meta` (Wonder Full), and `google`; unknown seats may archive output but cannot queue. The lead still reads reports and performs its standing merged-tree
 checks. Structured metadata is producer evidence, not a substitute for review.
 
 Queue decisions are pending, held, rejected or landed. Every revision records
@@ -149,13 +147,13 @@ Future adoption must put 4.L's approved extra prerequisite in `landing_requires`
 this build never reads or initializes the live DSA plan.
 
 All shared mutations use bounded flock plus fsynced prepared/applied/done
-request journals. Each sstate transaction records its preceding event watermark;
+request journals. Completed requests are archived under `coord/receipts/` for direct UUID lookup; only incomplete requests enter the recovery scan. Archived snapshot receipts keep the payload digest rather than log-tail bytes. Reads remain available with an explicit incomplete-request list; uncertain work blocks its affected chunk, while unrelated heartbeats and mutations continue. An applied journal completes from its stored response even after lease expiry. Each sstate transaction records its preceding event watermark;
 after a lost response the handler inspects serialized events before repeating.
 Files are durably replaced through one path-validation helper. This is a
 recoverable sequence across files and sstate, not a multi-system SQL transaction.
 Uncertain replay fails closed with request ID; `doctor` lists recovery context.
-Run `status` or retry the identical request to reconcile before further writes.
-Do not delete an uncertain journal or fabricate a success. Reboot/clock changes
+Run `status` or retry the identical request to reconcile before further writes on its affected chunk. A reserved enqueue can reconcile an expired worker lease using a separately journaled lead status-repair actor; it never renews the old attempt or launches work.
+For an attempt-scoped unresolved operation, the lead can use `doctor --resolve UUID --evidence FILE --reason TEXT` after independently verifying all worker groups stopped. It records an audit note, tombstones the old attempt, clears its observed slot, rejects any partial queue reservation and archives an explicit aborted response. It never impersonates the old holder, renews its lease, or aborts a landed decision/initialization. Takeover still waits for lease expiry. Do not delete an uncertain journal or fabricate a success. Reboot/clock changes
 require reconciliation of active attempts; stop evidence clears quarantine.
 Exports publish a whole generation through an atomic `exports/current` symlink.
 An export failure is visible and does not undo a prior claim.
@@ -169,10 +167,16 @@ python3 dsa-state/tests/two_hosts.py
 (cd sstate && SSTATE=/root/.local/bin/sstate sh examples/quickstart.sh)
 ```
 
-The two-host harness temporarily points the newly installed authority at a fresh
-`/tmp` root, restores its config in `finally`, uses fictional chunks only, and
-uses real strict SSH/scp in both directions. Do not run it during adoption or
-once this authority serves live clients. The unit/integration suite itself uses
-scratch roots and harmless processes; run it on both hosts with `SSTATE` pointing
-to the pinned local test binary. Exact results, gaps and commands are recorded
+The two-host harness uses a second **fixed** command,
+`/root/.local/bin/dsa-state serve-test-stdio`, with a validated session UUID.
+That handler always uses `/tmp/dsa-state-tests/UUID/authority`, plan `fictional`,
+and the pinned sstate binary. It never opens or changes the installed production
+config/root, ignores any supplied host identity, and cannot perform lead
+operations remotely. The harness alternates arrival offsets to exercise both
+host winners, retries lost-response UUIDs through the actual lab SSH client,
+stops a real harmless lab worker during a client-only partition, tests a killed
+rate-limited scp and its retry, and cleans its scratch roots on both hosts.
+The unit/integration suite itself uses scratch roots and harmless processes;
+run it on both hosts with `SSTATE` pointing to the pinned local test binary.
+Exact results, gaps and commands are recorded
 in `/root/runs/dsa-ch456/shared-state-build.result.md`.

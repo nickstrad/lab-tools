@@ -27,7 +27,7 @@ SLUG = re.compile(r'[a-z0-9][a-z0-9._-]{0,63}\Z', re.ASCII)
 SHA = re.compile(r'[0-9a-f]{40}\Z', re.ASCII)
 FILES = {'brief.md', 'launch.sh', 'run.json', 'run.log', 'result.md', 'exit.json', 'gates.json', 'review.json'}
 REQUIRED = FILES - {'review.json'}
-LEAD = {'init', 'brief-put', 'admit', 'decide', 'recover', 'export'}
+LEAD = {'init', 'brief-put', 'admit', 'decide', 'recover', 'export', 'resolve-request'}
 READS = {'status', 'events', 'queue', 'brief-get', 'doctor'}
 
 class Error(Exception):
@@ -66,6 +66,25 @@ def ident(s):
 def sha(s):
     require(isinstance(s, str) and SHA.fullmatch(s), 'expected full commit SHA')
     return s
+
+def seat_family(value):
+    value = value.lower().strip()
+    for family in ['opus', 'fable', 'sonnet', 'haiku']:
+        if value == family or value.startswith(family + ' ') or value.startswith('claude-' + family + '-'):
+            return family
+    for family in ['astra', 'sol', 'luna']:
+        if value == family or (value.startswith('gpt-') and value.endswith('-' + family)):
+            return family
+    if value in {'wonder-full', 'wonder full'} or value.startswith('muse-wonder-full-'):
+        return 'wonder-full'
+    if value == 'neon' or value.startswith('gemini-neon'):
+        return 'neon'
+    raise Error('unknown producing seat family; archival evidence is allowed, queueing is not', 5)
+
+
+def seat_company(family):
+    return {'opus': 'anthropic', 'fable': 'anthropic', 'sonnet': 'anthropic', 'haiku': 'anthropic', 'astra': 'openai', 'sol': 'openai', 'luna': 'openai', 'wonder-full': 'meta', 'neon': 'google'}[family]
+
 
 def host(s):
     require(s in {'lab', 'vm1'}, 'host must be lab or vm1')
@@ -175,6 +194,44 @@ class Authority:
             return step['result']
         events = self.ss('events', '--after', str(step['before']), '--limit', '0') if (self.coord / 'state.db').exists() else []
         matched = [e for e in events if e['actor'] == actor]
+        if j['request']['op'] == 'enqueue' and argv[0] in {'review', 'release'}:
+            c = self.ss('chunk', 'show', j['request']['chunk'])
+            l = c['lease']
+            if argv[0] == 'review' and (c['status'] == 'review' or not l or not l['live'] or l['holder'] != actor):
+                result = self.reconcile_queue_review(step, c)
+                step['result'] = result
+                self.save()
+                return result
+            if argv[0] == 'release' and c['status'] == 'review' and not l:
+                step['result'] = c
+                self.save()
+                return c
+        if j['request']['op'] == 'decide' and argv[0] == 'complete':
+            c = self.ss('chunk', 'show', j['request']['chunk'])
+            l = c['lease']
+            if c['status'] == 'done':
+                step['result'] = c
+                self.save()
+                return c
+            if not l or not l['live'] or l['holder'] != actor:
+                recovery = step.get('recovery_actor')
+                if recovery is None:
+                    recovery = 'finish-' + str(uuid.uuid4())
+                    step['recovery_actor'] = recovery
+                    self.save()
+                require(not l or not l['live'] or l['holder'] == recovery, 'unexpected live landing lease', 5)
+                if l and l['holder'] == recovery and not l['live']:
+                    self.ss('release', j['request']['chunk'], actor=recovery)
+                    recovery = 'finish-' + str(uuid.uuid4())
+                    step['recovery_actor'] = recovery
+                    self.save()
+                    l = None
+                if not l or l['holder'] != recovery:
+                    self.ss('claim', '--ttl', '15m', j['request']['chunk'], actor=recovery)
+                result = self.ss(*argv, actor=recovery)
+                step['result'] = result
+                self.save()
+                return result
         if matched:
             # Lock prevents interleaving; an unfinished step is the only possible writer.
             command = argv[0]
@@ -207,8 +264,57 @@ class Authority:
         self.save()
         return result
 
+    def reconcile_queue_review(self, step, c):
+        """Resume an already validated/reserved enqueue after its worker lease expired.
+
+        A separate lead reconciliation actor can only repair status, never launch work.
+        The original actor is never renewed or impersonated. Each boundary is recoverable
+        from status and lease identity under the authority lock.
+        """
+        q = self.current['request']
+        queued = self.root / 'queue' / q['chunk'] / q['attempt'] / 'request.json'
+        require(queued.exists() and load(queued) == q['request'], 'enqueue reservation missing', 5)
+        recovery = step.get('recovery_actor')
+        if recovery is None:
+            recovery = 'reconcile-' + self.current['id']
+            step['recovery_actor'] = recovery
+            self.save()
+        l = c['lease']
+        if c['status'] != 'review':
+            if not l or l['holder'] != recovery or not l['live']:
+                # A live different actor would mean out-of-protocol writes. Fail closed.
+                require(not l or not l['live'], 'unexpected live lease during queue reconciliation', 5)
+                if l and l['holder'] == recovery:
+                    self.ss('release', '--message', 'expired status-repair lease', q['chunk'], actor=recovery)
+                    recovery = 'reconcile-' + str(uuid.uuid4())
+                    step['recovery_actor'] = recovery
+                    self.save()
+                self.ss('claim', '--ttl', '15m', q['chunk'], actor=recovery)
+            self.ss('review', q['chunk'], actor=recovery)
+            c = self.ss('chunk', 'show', q['chunk'])
+            l = c['lease']
+        if l and l['holder'] == recovery:
+            self.ss('release', '--message', 'queue reconciliation complete', q['chunk'], actor=recovery)
+            c = self.ss('chunk', 'show', q['chunk'])
+        return c
+
     def save(self):
-        put(self.coord / 'requests' / (self.current['id'] + '.json'), self.current)
+        path = self.coord / 'requests' / (self.current['id'] + '.json')
+        journal = self.current
+        if journal['state'] == 'done' and journal['request']['op'] == 'snapshot' and 'request_digest' not in journal:
+            original = journal['request']
+            slim = dict(original)
+            tail = slim.pop('tail', '')
+            slim['tail_sha256'] = digest(tail.encode())
+            journal = dict(journal, request=slim, request_digest=digest(data(original)))
+        put(path, journal)
+        if self.current['state'] == 'done':
+            target = safe(self.coord / 'receipts' / path.name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(path, target)
+            for parent in (path.parent, target.parent):
+                fd = os.open(parent, os.O_DIRECTORY)
+                os.fsync(fd); os.close(fd)
 
     def record(self, path, obj):
         put(path, obj, immutable=True)
@@ -219,10 +325,11 @@ class Authority:
 
     def attempt(self, q, live=True):
         a = load(self.attempt_path(q['attempt']))
-        require(a['chunk'] == q['chunk'] and (a['host'] == q['host'] or (q['op'] == 'recover' and q['host'] == 'vm1')), 'attempt scope/host conflict', 3)
+        require(a['chunk'] == q['chunk'] and (a['host'] == q['host'] or (q['op'] == 'recover' and q['host'] == 'vm1') or q['op'] in {'heartbeat', 'run-begin', 'run-exit', 'snapshot', 'upload', 'stop'}), 'attempt scope/host conflict', 3)
         if 'lease' in q:
             require(str(a['lease']) == str(q['lease']), 'stale expected lease', 3)
         if live:
+            require(not a.get('stopped'), 'stopped attempt is fenced', 3)
             lease = self.ss('chunk', 'show', q['chunk'])['lease']
             require(lease and lease['live'] and lease['id'] == a['lease'] and lease['holder'] == a['actor'], 'stale or expired attempt', 3)
         return a
@@ -258,22 +365,29 @@ class Authority:
         with self.lock():
             if op == 'doctor':
                 return self.doctor()
-            # Reconcile incomplete requests before any subsequent access or mutation.
-            for path in sorted((self.coord / 'requests').glob('*.json')):
-                j = load(path)
-                if j['state'] != 'done':
-                    self.current, self.index = j, 0
-                    try:
-                        self.finish()
-                    except Error as e:
-                        raise Error('request ' + j['id'] + ' needs recovery: ' + str(e), 5, e.detail)
             if op in READS:
-                return self.read(q)
+                result = self.read(q)
+                result['incomplete_requests'] = [p.stem for p in (self.coord / 'requests').glob('*.json')]
+                return result
+            # Failed operations isolate their own chunk, never every heartbeat or read.
+            paths = [] if op == 'resolve-request' else sorted((self.coord / 'requests').glob('*.json'))
+            for path in paths:
+                j = load(path)
+                self.current, self.index = j, 0
+                try:
+                    self.finish()
+                except (Error, OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration) as e:
+                    if not j['steps'] or all('error' in step for step in j['steps']):
+                        j.update(state='done', response={'error': str(e), 'exit': getattr(e, 'code', 1), 'detail': getattr(e, 'detail', None)})
+                        self.save()
+                    elif j['request'].get('chunk') == q.get('chunk') or j['request']['op'] == 'init':
+                        raise Error('request ' + j['id'] + ' needs recovery: ' + str(e), 5, getattr(e, 'detail', None))
             rid = ident(q['request_id'])
             path = self.coord / 'requests' / (rid + '.json')
-            if path.exists():
-                j = load(path)
-                require(j['request'] == q, 'request UUID reused with different payload', 3)
+            receipt = self.coord / 'receipts' / path.name
+            if receipt.exists() or path.exists():
+                j = load(receipt if receipt.exists() else path)
+                require(j.get('request_digest', digest(data(j['request']))) == digest(data(q)), 'request UUID reused with different payload', 3)
                 if j['state'] == 'done':
                     return j['response']
             else:
@@ -290,8 +404,23 @@ class Authority:
                     self.current.update(state='done', response={'error': str(e), 'exit': e.code, 'detail': e.detail})
                     self.save()
                 raise
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration) as e:
+                if not self.current['steps']:
+                    self.current.update(state='done', response={'error': str(e), 'exit': 1})
+                    self.save()
+                    raise Error(str(e), 1) from e
+                raise Error('incomplete request ' + rid + ': ' + str(e), 5) from e
 
     def finish(self):
+        if self.current['state'] in {'applied', 'done'}:
+            response = self.current['response']
+            response.setdefault('request_id', self.current['id'])
+            response.setdefault('authority_utc', self.current['created_at'])
+            if 'error' not in response:
+                response.setdefault('event_watermark', self.watermark())
+            self.current['state'] = 'done'
+            self.save()
+            return response
         response = self.mutate(self.current['request'])
         self.current['state'] = 'applied'
         self.current['response'] = response
@@ -306,7 +435,15 @@ class Authority:
     def read(self, q):
         op = q['op']
         if op == 'status':
-            return {**self.ss('status'), 'brief_ids': [p.name for p in (self.root / 'briefs').glob('*') if p.is_dir()], 'queue': self.queue_entries(), 'authority_utc': utc(), 'event_watermark': self.watermark(), 'age_seconds': 0}
+            observations = []
+            for run in (self.root / 'runs').glob('*/*/*'):
+                snapshots = [p for p in (run / 'snapshots').glob('[0-9]*') if p.is_dir()]
+                if snapshots:
+                    newest = max(snapshots, key=lambda p: int(p.name))
+                    value = load(newest / 'status.json')
+                    observed = dt.datetime.fromisoformat(value['observed_at'].replace('Z', '+00:00'))
+                    observations.append({'run_id': run.name, 'seq': int(newest.name), 'status': value, 'observation_age_seconds': max(0, (dt.datetime.now(dt.timezone.utc) - observed).total_seconds()), 'liveness': 'unverified observation'})
+            return {**self.ss('status'), 'observations': observations, 'brief_ids': [p.name for p in (self.root / 'briefs').glob('*') if p.is_dir()], 'queue': self.queue_entries(), 'authority_utc': utc(), 'event_watermark': self.watermark(), 'age_seconds': 0}
         if op == 'events':
             return {'events': self.ss('events', '--after', str(int(q.get('after', 0))), '--limit', '0'), 'authority_utc': utc(), 'event_watermark': self.watermark()}
         if op == 'queue':
@@ -323,11 +460,24 @@ class Authority:
         for p in (self.coord / 'requests').glob('*.json'):
             j = load(p)
             if j['state'] != 'done':
-                issues.append({'request_id': j['id'], 'state': j['state'], 'recovery': 'retry the identical request; inspect steps if reconciliation fails closed'})
+                issues.append({'request_id': j['id'], 'state': j['state'], 'request_path': str(p), 'recovery': 'retry identical request, or lead: dsa-state doctor --resolve ' + j['id'] + ' --evidence FILE --reason TEXT after verifying all workers stopped; landed/init requests must reconcile rather than abort'})
         for a in self.active():
             c = self.ss('chunk', 'show', a['chunk'])
             if not a.get('stopped') and (not c['lease'] or not c['lease']['live']):
                 issues.append({'attempt': a['attempt'], 'recovery': 'recover with verified stop/poweroff evidence before takeover', 'quarantined': True})
+        if (self.coord / 'state.db').exists():
+            version = self.ss('query', '--sql', 'SELECT COALESCE(MAX(version),0) AS version FROM schema_migrations')
+            if not version or version[0]['version'] != 1:
+                issues.append({'recovery': 'restore the tested sstate schema revision', 'schema_mismatch': True})
+        if (self.root / 'install.json').exists():
+            installation = load(self.root / 'install.json')
+            if installation.get('schema') != 1 or installation.get('sstate_revision') != self.cfg.get('sstate_revision'):
+                issues.append({'recovery': 'restore matching pinned wrapper/sstate installation metadata', 'schema_or_revision_mismatch': True})
+        for p in (self.root / 'runs').glob('*/*/*/final'):
+            try:
+                self.validate_final(p, load(p / 'manifest.json'))
+            except (Error, OSError, ValueError) as e:
+                issues.append({'artifact': str(p), 'recovery': 'retain invalid final as evidence; upload a correction under a new run ID', 'error': str(e)})
         identity = {'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'wall': time.time(), 'boot': clock()}
         stamp = self.coord / 'clock.json'
         if stamp.exists():
@@ -357,6 +507,50 @@ class Authority:
                 put(self.coord / 'clock.json', {'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'wall': time.time(), 'boot': clock()})
             return {'initialized': True}
         require((self.root / 'install.json').exists(), 'authority root is not initialized', 5)
+        if op == 'resolve-request':
+            target_id = ident(q['target_request'])
+            pending = self.coord / 'requests' / (target_id + '.json')
+            archived = self.coord / 'receipts' / pending.name
+            target = load(pending if pending.exists() else archived)
+            if target.get('response', {}).get('aborted_by') == rid:
+                return {'resolved': target_id, 'disposition': 'aborted'}
+            require(target['state'] not in {'done', 'applied'}, 'completed/applied requests must finish from their stored response', 3)
+            original = target['request']
+            require(original['op'] not in {'init', 'resolve-request'} and not (original['op'] == 'decide' and original.get('state') == 'landed'), 'cannot abort initialization or a landed decision; reconcile its recorded authority evidence', 5)
+            require(original.get('attempt') and original.get('chunk'), 'resolution requires an attempt-scoped request', 5)
+            evidence = q['evidence']
+            require(q['reason'].strip() and evidence.get('verified') is True and evidence.get('kind') in {'group-empty', 'host-powered-off'} and evidence.get('attempt') == original['attempt'] and evidence.get('observed_at') and evidence.get('detail'), 'verified stop evidence required to abort uncertain work', 5)
+            runs = [load(p) for p in (self.coord / 'runs').glob('*.json') if load(p)['attempt'] == original['attempt']]
+            expected_hosts = {r['host'] for r in runs if not r.get('exited')} or {original['host']}
+            require(expected_hosts == {evidence.get('host')}, 'stop evidence must cover every active run host', 5)
+            c = self.ss('chunk', 'show', original['chunk'])
+            require(c['status'] != 'done', 'git/sstate completion cannot be aborted', 5)
+            self.note({'chunk': original['chunk']}, 'abort request ' + target_id + ' after verified stop: ' + q['reason'] + ' resolution ' + rid)
+            path = self.attempt_path(original['attempt'])
+            if path.exists():
+                a = load(path)
+            else:
+                lease = c['lease']
+                a = {'attempt': original['attempt'], 'chunk': original['chunk'], 'host': original['host'], 'actor': original['host'] + '-' + original['attempt'], 'lease': lease['id'] if lease else 0, 'claim_request': target_id}
+            a.update(stopped=True, stop_evidence=evidence)
+            put(path, a)
+            put(self.slot_path(original['attempt']), {'attempt': original['attempt'], 'active': False})
+            for run in runs:
+                run.update(exited=True, exit_evidence=evidence)
+                put(self.coord / 'runs' / (run['run_id'] + '.json'), run)
+            queue_path = self.root / 'queue' / original['chunk'] / original['attempt']
+            if (queue_path / 'request.json').exists():
+                dp = queue_path / 'decision.json'
+                old = load(dp) if dp.exists() else {'revision': 0}
+                if old.get('request_id') != rid:
+                    put(dp, {'state': 'rejected', 'revision': old['revision'] + 1, 'previous_revision': old['revision'], 'request_id': rid, 'actor': 'lead', 'reason': q['reason'], 'next_owner': 'lead', 'updated_at': self.current['created_at']})
+            target.update(state='done', response={'error': 'aborted after verified stop: ' + q['reason'], 'exit': 5, 'aborted_by': rid, 'request_id': target_id})
+            current = self.current
+            self.current = target
+            self.save()
+            self.current = current
+            self.checkpoint('resolved')
+            return {'resolved': target_id, 'disposition': 'aborted'}
         if op == 'brief-put':
             b = base64.b64decode(q['content'], validate=True)
             m = q['manifest']
@@ -393,7 +587,7 @@ class Authority:
             require(not any(a['chunk'] == q['chunk'] and not a.get('stopped') for a in self.active()), 'chunk held or quarantined; record stop evidence before takeover', 3)
             require(not any(x.get('clock_reconciliation') for x in self.doctor()['issues']), 'clock/reboot reconciliation required', 5)
             admission = load(self.coord / 'admissions' / (ident(q['admission']) + '.json'))
-            require(admission['chunk'] == q['chunk'] and admission['host'] == q['host'], 'admission mismatch', 3)
+            require(admission['chunk'] == q['chunk'] and admission['host'] == q['host'] and admission['phase'] in {'build', 'repair'}, 'admission mismatch', 3)
             used = self.coord / 'consumed' / (q['admission'] + '.json')
             require(not used.exists() or load(used)['attempt'] == aid, 'admission already consumed', 3)
             slots = [load(p) for p in (self.coord / 'slots').glob('*.json')]
@@ -403,35 +597,38 @@ class Authority:
             result = self.effect(['claim', '--ttl', str(self.cfg.get('ttl', 900)) + 's', '--scope', q['scope'], q['chunk']], actor)
             l = result['lease']
             a = {'attempt': aid, 'chunk': q['chunk'], 'host': q['host'], 'scope': q['scope'], 'actor': actor, 'lease': l['id'], 'expires_at': l['expires_at'], 'claim_request': rid, 'admission': admission, 'stopped': False}
-            self.record(used, {'attempt': aid})
+            self.record(used, {'attempt': aid, 'request': rid})
             self.record(self.slot_path(aid), {'attempt': aid, 'active': True, 'phase': admission['phase']})
             self.record(path, a)
             return {'attempt': aid, 'lease': l['id'], 'actor': actor, 'expires_at': l['expires_at'], 'ttl': self.cfg.get('ttl', 900)}
         if op == 'heartbeat':
-            a = self.attempt(q)
+            a = self.attempt(q, live=not self.current['steps'])
             l = self.effect(['heartbeat', '--ttl', str(self.cfg.get('ttl', 900)) + 's', q['chunk']], a['actor'])
             return {'attempt': a['attempt'], 'lease': l['id'], 'expires_at': l['expires_at'], 'ttl': self.cfg.get('ttl', 900)}
         if op == 'note':
             require(len(q['text']) <= 8000, 'note too long')
             return {'event': self.note(q, q['host'] + ': ' + q['text'] + ' [request ' + rid + ']', q['host'])}
         if op == 'run-begin':
-            a = self.attempt(q)
-            require(q['scope'] == a['scope'] and a['attempt'][:8] in q['branch'], 'worktree/branch scope mismatch', 3)
+            a = self.attempt(q, live=not self.current['steps'])
+            require(Path(q['scope']).is_absolute() and a['attempt'][:8] in q['branch'], 'worktree/branch scope mismatch', 3)
             require(q['phase'] in {'build', 'repair', 'review'}, 'invalid phase')
             brief = self.read({'op': 'brief-get', 'id': q['brief']})['manifest']
             require(brief['chunk'] == q['chunk'] and brief['phase'] == q['phase'], 'brief binding mismatch')
             require(brief['base_sha'] == q['base_sha'] and brief.get('dependencies', {}) == a['admission']['dependencies'], 'base/dependency binding mismatch', 5)
             existing = [load(p) for p in (self.coord / 'runs').glob('*.json')]
             require(not any(r['attempt'] == q['attempt'] and not r.get('exited') and r['run_id'] != q['run_id'] for r in existing), 'attempt already has active worker', 3)
+            require(not any(r.get('host') == q['host'] and r.get('scope') == q['scope'] and r['run_id'] != q['run_id'] for r in existing), 'each worker needs a fresh worktree', 3)
+            if q['phase'] == a['admission']['phase'] and not any(r['attempt'] == q['attempt'] for r in existing):
+                require(q['scope'] == a['scope'] and q['host'] == a['host'], 'initial admission scope/host mismatch', 3)
             slot = load(self.slot_path(q['attempt']))
             if q['phase'] != 'review':
                 if not slot['active']:
                     admission = load(self.coord / 'admissions' / (ident(q.get('admission', '')) + '.json'))
                     require(admission['chunk'] == q['chunk'] and admission['host'] == q['host'] and admission['phase'] == q['phase'], 'fresh repair admission required', 3)
                     used = self.coord / 'consumed' / (admission['id'] + '.json')
-                    require(not used.exists() or load(used)['request'] == rid, 'admission already used', 3)
+                    require(not used.exists() or load(used).get('request') == rid, 'admission already used', 3)
                     require(sum(load(p)['active'] for p in (self.coord / 'slots').glob('*.json')) < min(3, self.cfg.get('slot_cap', 3)), 'global budget exhausted', 3)
-                    self.record(used, {'request': rid})
+                    self.record(used, {'request': rid, 'attempt': q['attempt']})
                     put(self.slot_path(q['attempt']), {'attempt': q['attempt'], 'active': True, 'phase': q['phase']})
                 else:
                     require(slot['phase'] == q['phase'], 'admission phase mismatch', 3)
@@ -444,7 +641,7 @@ class Authority:
             a = self.attempt(q, live=False)
             p = self.coord / 'runs' / (slug(q['run_id']) + '.json')
             run = load(p)
-            require(run['attempt'] == q['attempt'] and q['group_empty'] is True, 'verified empty group required', 5)
+            require(run['attempt'] == q['attempt'] and run['host'] == q['host'] and q['group_empty'] is True, 'verified empty group required', 5)
             run.update(exited=True, exit_evidence=q['evidence'])
             put(p, run)
             put(self.slot_path(a['attempt']), {'attempt': a['attempt'], 'active': False})
@@ -456,7 +653,12 @@ class Authority:
                 require(q['host'] == 'vm1', 'lead only', 3)
             evidence = q['evidence']
             require(evidence.get('verified') is True and evidence.get('kind') in {'group-empty', 'host-powered-off'}, 'verified group-empty or host-powered-off evidence required', 5)
-            require(evidence.get('attempt') == a['attempt'] and evidence.get('host') == a['host'] and evidence.get('observed_at') and evidence.get('detail'), 'stop evidence binding incomplete', 5)
+            attempt_runs = [load(p) for p in (self.coord / 'runs').glob('*.json') if load(p)['attempt'] == a['attempt']]
+            expected_hosts = {run['host'] for run in attempt_runs if not run.get('exited')} or {a['host']}
+            if op == 'stop':
+                require(all(run.get('exited') for run in attempt_runs), 'every worker exit must be observed before stopping the chain', 5)
+                expected_hosts = {q['host']}
+            require(evidence.get('attempt') == a['attempt'] and expected_hosts == {evidence.get('host')} and evidence.get('observed_at') and evidence.get('detail'), 'stop evidence binding incomplete', 5)
             require(q['reason'].strip(), 'reason required')
             self.note(q, op + ' ' + json.dumps(evidence, sort_keys=True) + ' reason ' + q['reason'] + ' request ' + rid)
             a.update(stopped=True, stop_evidence=evidence)
@@ -475,7 +677,11 @@ class Authority:
             run = load(self.coord / 'runs' / (slug(q['run_id']) + '.json'))
             require(run['attempt'] == a['attempt'], 'run binding mismatch')
             require(isinstance(q['seq'], int) and q['seq'] >= 0, 'invalid snapshot sequence')
-            p = self.root / 'runs' / a['host'] / a['attempt'] / q['run_id'] / 'snapshots' / str(q['seq'])
+            dt.datetime.fromisoformat(q['status']['observed_at'].replace('Z', '+00:00'))
+            require(q['status']['seq'] == q['seq'], 'snapshot sequence binding mismatch')
+            require(run['host'] == q['host'], 'run producing host mismatch', 3)
+            p = self.root / 'runs' / q['host'] / a['attempt'] / q['run_id'] / 'snapshots' / str(q['seq'])
+            existing = [int(x.name) for x in p.parent.glob('[0-9]*') if x.is_dir()]
             require(len(q.get('tail', '').encode()) <= 65536, 'tail too large')
             self.record(p / 'status.json', q['status'])
             replace(p / 'tail.txt', q.get('tail', '').encode(), immutable=True)
@@ -488,9 +694,11 @@ class Authority:
             return self.upload(q)
         if op == 'enqueue':
             qp = self.root / 'queue' / q['chunk'] / ident(q['attempt']) / 'request.json'
-            replay = qp.exists() and self.current['steps']
+            replay = qp.exists() and load(qp) == q['request']
             a = self.attempt(q, live=not replay)
             r = q['request']
+            registered = [load(p) for p in (self.coord / 'runs').glob('*.json') if load(p)['attempt'] == a['attempt']]
+            require(registered and all(run.get('exited') is True for run in registered), 'every worker must have observed exit before enqueue', 5)
             for k in ['chunk', 'attempt', 'lease']:
                 require(str(r[k]) == str(q[k]), 'queue identity mismatch', 5)
             require(r['host'] == a['host'] and r['actor'] == a['actor'], 'queue actor/host mismatch', 5)
@@ -509,9 +717,23 @@ class Authority:
                 require(digest((p / 'manifest.json').read_bytes()) == item['manifest_sha256'], 'artifact manifest hash mismatch', 5)
                 self.validate_final(p, m)
                 meta, ex, gates = load(p / 'run.json'), load(p / 'exit.json'), load(p / 'gates.json')
-                require(meta['attempt'] == a['attempt'] and meta['head_sha'] == r['head_sha'] and ex['code'] == 0, 'failed/wrong-SHA run evidence', 5)
+                require(ex.get('group_empty') is True, 'empty worker group evidence required', 5)
+                require(meta['attempt'] == a['attempt'] and meta['head_sha'] == r['head_sha'] and meta['base_sha'] == r['base_sha'] and ex['code'] == 0, 'failed/wrong-SHA run evidence', 5)
                 require(gates['tested_sha'] == r['head_sha'] and gates['commands'] and all(x['exit_code'] == 0 and x['command'] and x['log'] for x in gates['commands']), 'gates incomplete or failed', 5)
+                require(meta['run_id'] == item['run_id'] and meta['host'] == item['host'] and meta['chunk'] == q['chunk'], 'artifact run binding mismatch', 5)
+                artifact_brief = self.read({'op': 'brief-get', 'id': meta['brief_id']})['manifest']
+                require(artifact_brief['sha256'] == meta['brief_sha256'] and artifact_brief['chunk'] == q['chunk'] and artifact_brief['phase'] == meta['phase'] and artifact_brief['base_sha'] == r['base_sha'] and artifact_brief.get('dependencies', {}) == r['dependencies'], 'artifact brief phase/base/dependency mismatch', 5)
+                require(digest((p / 'brief.md').read_bytes()) == meta['brief_sha256'], 'actual brief bytes mismatch', 5)
+                for dep_sha in r['dependencies'].values():
+                    sha(dep_sha)
+                    require(process(['git', '-C', repo, 'merge-base', '--is-ancestor', dep_sha, r['head_sha']]).returncode == 0, 'pinned dependency absent from submitted head', 5)
                 runs[item['run_id']] = (p, meta)
+            require(any(meta['phase'] in {'build', 'repair'} for _, meta in runs.values()), 'successful build/repair artifact required', 5)
+            build_meta = [meta for _, meta in runs.values() if meta['phase'] in {'build', 'repair'}]
+            require(any(meta['brief_sha256'] == r['brief_sha256'] for meta in build_meta), 'submitted producing brief mismatch', 5)
+            builder_family = seat_family(r['builder_seat'])
+            require(r['builder_company'] == seat_company(builder_family), 'builder company/seat family mismatch', 5)
+            require(all(seat_family(meta['seat']) == builder_family and meta['company'] == r['builder_company'] for meta in build_meta), 'builder seat/company evidence mismatch', 5)
             reviews = r['reviews']
             require(reviews and r['artifacts'], 'review evidence required', 5)
             for review in reviews:
@@ -519,8 +741,10 @@ class Authority:
                 p, meta = runs[review['run_id']]
                 require(load(p / 'review.json') == review, 'structured review metadata mismatch', 5)
                 require(review['reviewed_sha'] == r['head_sha'] and review['verdict'] == 'PASS', 'exact-SHA PASS required; resolve NITS in confirm review', 5)
-                builder = r['builder_seat'].lower()
-                require((builder == 'opus' and review['seat'].lower() == 'fable') or (builder != 'opus' and review['company'] != r['builder_company']), 'review pairing invalid', 5)
+                reviewer_family = seat_family(review['seat'])
+                require(review['company'] == seat_company(reviewer_family), 'review company/seat family mismatch', 5)
+                require((builder_family == 'opus' and reviewer_family == 'fable') or (builder_family != 'opus' and review['company'] != r['builder_company']), 'review pairing invalid', 5)
+                require(seat_family(meta['seat']) == reviewer_family and meta['company'] == review['company'], 'review seat/company binding mismatch', 5)
                 require(meta['phase'] == 'review', 'review phase metadata invalid', 5)
             p = self.root / 'queue' / q['chunk'] / q['attempt']
             self.record(p / 'request.json', r)
@@ -528,6 +752,8 @@ class Authority:
             # A recorded queue reservation wins over claims even across a crash here.
             self.effect(['release', '--message', 'reserved for landing ' + rid, q['chunk']], a['actor'])
             put(self.slot_path(a['attempt']), {'attempt': a['attempt'], 'active': False})
+            a.update(stopped=True, stop_evidence={'kind': 'all-runs-exited', 'run_ids': [run['run_id'] for run in registered], 'observed_at': self.current['created_at']})
+            put(self.attempt_path(a['attempt']), a)
             return {'state': 'pending', 'attempt': a['attempt'], 'lease': a['lease']}
         if op == 'decide':
             p = self.root / 'queue' / q['chunk'] / ident(q['attempt'])
@@ -537,7 +763,7 @@ class Authority:
             if old.get('request_id') == rid:
                 return old
             require(old['revision'] == q['expected_revision'], 'decision revision conflict', 3)
-            require(old['state'] != 'landed', 'landed decision is terminal', 3)
+            require(old['state'] not in {'landed', 'rejected'}, 'landed/rejected decisions are terminal; rework needs a fresh attempt', 3)
             require(q['state'] in {'pending', 'held', 'rejected', 'landed'} and q['reason'].strip(), 'invalid decision')
             if q['state'] == 'rejected':
                 require(q.get('next_owner'), 'rejection requires next owner')
@@ -546,7 +772,8 @@ class Authority:
                 verification = q['verification']
                 require(verification['origin_main_sha'] == q['merge'] and verification['verified_at'] and verification['evidence'], 'origin/main verification evidence required', 5)
                 repo = self.cfg['repository']
-                require(git(repo, 'rev-parse', 'refs/remotes/origin/main') == q['merge'], 'origin/main observation mismatch', 5)
+                current_origin = git(repo, 'rev-parse', 'refs/remotes/origin/main')
+                require(process(['git', '-C', repo, 'merge-base', '--is-ancestor', q['merge'], current_origin]).returncode == 0, 'merge is absent from observed origin/main', 5)
                 result = process(['git', '-C', repo, 'merge-base', '--is-ancestor', r['head_sha'], q['merge']])
                 require(result.returncode == 0, 'submitted head is not in merge', 5)
                 chunks = {c['slug']: c for c in self.ss('status')['chunks']}
@@ -586,13 +813,16 @@ class Authority:
         run_id = slug(q['run_id'])
         run = load(self.coord / 'runs' / (run_id + '.json'))
         require(run['attempt'] == a['attempt'], 'upload run mismatch', 5)
-        incoming = self.root / 'incoming' / a['host'] / ident(q['upload_id'])
-        final = self.root / 'runs' / a['host'] / a['attempt'] / run_id / 'final'
+        require(run['host'] == q['host'], 'upload producing host mismatch', 3)
+        incoming = self.root / 'incoming' / q['host'] / ident(q['upload_id'])
+        final = self.root / 'runs' / q['host'] / a['attempt'] / run_id / 'final'
         if final.exists():
             require(load(final / 'manifest.json') == q['manifest'], 'changed duplicate upload', 3)
             self.validate_final(final, q['manifest'])
             return {'promoted': True, 'manifest_sha256': digest((final / 'manifest.json').read_bytes())}
         self.validate_final(incoming, q['manifest'])
+        meta = load(incoming / 'run.json')
+        require(meta['attempt'] == a['attempt'] and meta['run_id'] == run_id and meta['host'] == q['host'] and meta['chunk'] == a['chunk'], 'artifact run identity mismatch', 5)
         self.record(incoming / 'manifest.json', q['manifest'])
         final.parent.mkdir(parents=True, exist_ok=True)
         os.rename(incoming, final)
@@ -629,22 +859,30 @@ class Client:
 
     def rpc(self, q):
         q = dict(q, host=self.cfg['host'])
+        if self.cfg.get('test_session'):
+            q['test_session'] = ident(self.cfg['test_session'])
         if q['op'] not in READS:
             q.setdefault('request_id', str(uuid.uuid4()))
             put(self.local / 'client-requests' / (q['request_id'] + '.json'), q, immutable=True)
+        try:
+            return self.send(q)
+        except Error as e:
+            e.request_id = q.get('request_id')
+            raise
+
+    def send(self, q):
         if self.cfg['host'] == 'vm1':
             result = Authority(self.cfg).handle(q)
         else:
             require(q['op'] not in LEAD, 'lead operation refused from lab', 3)
-            # A fixed remote command; all user data is carried on stdin.
-            r = process(self.ssh() + ['/root/.local/bin/dsa-state serve-stdio'], input=data(q), timeout=30)
+            command = '/root/.local/bin/dsa-state serve-test-stdio' if self.cfg.get('test_session') else '/root/.local/bin/dsa-state serve-stdio'
+            r = process(self.ssh() + [command], input=data(q), timeout=30)
             try:
-                envelope = json.loads(r.stdout)
+                result = json.loads(r.stdout)
             except ValueError:
                 raise Error('authority unavailable; request retained for retry', 4)
             if r.returncode:
-                raise Error(envelope.get('error', 'authority unavailable'), envelope.get('exit', 4), envelope.get('detail'))
-            result = envelope
+                raise Error(result.get('error', 'authority unavailable'), result.get('exit', 4), result.get('detail'))
         if isinstance(result, dict) and 'error' in result:
             raise Error(result['error'], result['exit'], result.get('detail'))
         return result
@@ -659,15 +897,18 @@ class Client:
         return p, result['manifest']
 
     def sync(self):
-        results = []
+        results, errors = [], []
         for p in sorted((self.local / 'outbox').glob('*/request.json')):
-            q = load(p)
-            if q['op'] == 'upload':
-                self.transfer(p.parent / 'files', q['manifest'], q['upload_id'])
-            results.append(self.rpc(q))
-            # Keep an immutable receipt and remove retry intent only after response.
-            put(p.with_name('receipt.json'), results[-1])
-            p.unlink()
+            try:
+                q = load(p)
+                if q['op'] == 'upload':
+                    self.transfer(p.parent / 'files', q['manifest'], q['upload_id'])
+                result = self.rpc(q)
+                results.append(result)
+                put(p.with_name('receipt.json'), result)
+                p.unlink()
+            except (Error, OSError, ValueError, KeyError) as e:
+                errors.append({'path': str(p), 'error': str(e), 'exit': getattr(e, 'code', 1)})
         status = self.rpc({'op': 'status'})
         for name in status.get('brief_ids', []):
             self.brief(name)
@@ -681,7 +922,7 @@ class Client:
         replace(p / 'BOARD.md', board.encode())
         replace(p / 'QUEUE.md', ('# Cached queue\n\n' + json.dumps(status['queue'], indent=2) + '\n').encode())
         put(self.local / 'cache' / 'current.json', {'generation': generation, 'received_at': utc()})
-        return {'synced': True, 'outbox_receipts': results, 'event_watermark': status['event_watermark'], 'authority_utc': status['authority_utc']}
+        return {'synced': not errors, 'outbox_errors': errors, 'outbox_receipts': results, 'event_watermark': status['event_watermark'], 'authority_utc': status['authority_utc']}
 
     def cached(self):
         pointer = load(self.local / 'cache' / 'current.json')
@@ -770,6 +1011,54 @@ def kill_group(pgid):
     return empty_group(pgid)
 
 
+def descendants(parent):
+    found = set()
+    pending = [parent]
+    while pending:
+        pid = pending.pop()
+        for task in Path('/proc', str(pid), 'task').glob('[0-9]*/children'):
+            try:
+                for value in task.read_text().split():
+                    child = int(value)
+                    if child not in found:
+                        found.add(child)
+                        pending.append(child)
+            except OSError:
+                pass
+    return found
+
+
+def kill_descendants(parent, pgid, deadline):
+    # Subreaping preserves ancestry across double-fork and setsid. Re-scan after
+    # TERM, KILL and adoption, until every child has exited and been reaped.
+    grace = min(3, max(0, deadline - clock() - .1))
+    until = clock() + grace
+    while True:
+        children = descendants(parent)
+        if not children:
+            return empty_group(pgid)
+        sig = signal.SIGTERM if clock() < until else signal.SIGKILL
+        for pid in children:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, sig)
+        reap()
+        if not descendants(parent):
+            return empty_group(pgid)
+        if clock() > max(deadline, until) + 2:
+            return False
+        time.sleep(.02)
+
+
+def observation(directory, state, identity=None):
+    lock = safe(directory / '.snapshots.lock')
+    with open(lock, 'a') as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        seq = max([int(p.name) for p in (directory / 'snapshots').glob('[0-9]*')] + [0]) + 1
+        status = {'observed_at': utc(), 'state': state, 'seq': seq, 'identity': identity}
+        put(directory / 'snapshots' / str(seq) / 'status.json', status)
+        return seq, status
+
+
 def guardian(read_fd, write_fd, argv, cwd, directory, deadline, cleanup=None):
     """Finite watchdog, parent of the entire worker tree. EOF means supervisor died."""
     import ctypes
@@ -778,13 +1067,20 @@ def guardian(read_fd, write_fd, argv, cwd, directory, deadline, cleanup=None):
         os._exit(5)
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     started = utc()
+    cleanup_window = min(5, max(.2, (deadline - clock()) / 3))
     reason, code, child = 'supervisor-died', 1, None
+    def explicit_stop(sig, frame):
+        nonlocal reason
+        reason = 'explicit-stop'
+        raise InterruptedError
+    signal.signal(signal.SIGUSR1, explicit_stop)
     try:
         with open(directory / 'run.log', 'wb') as log:
             worker_env = dict(os.environ, DSA_STATE_RUN_DIR=str(directory))
-            child = subprocess.Popen(argv, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, close_fds=True, env=worker_env)
+            child = subprocess.Popen(argv, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, close_fds=True, env=worker_env, preexec_fn=lambda: signal.signal(signal.SIGTERM, signal.SIG_DFL))
             statline = Path('/proc/' + str(child.pid) + '/stat').read_text()
-            identity = {'pid': child.pid, 'pgid': child.pid, 'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'start_ticks': statline[statline.rfind(')') + 2:].split()[19], 'host': os.uname().nodename, 'cwd': str(cwd)}
+            guardian_stat = Path('/proc/self/stat').read_text()
+            identity = {'guardian_pid': os.getpid(), 'guardian_start_ticks': guardian_stat[guardian_stat.rfind(')') + 2:].split()[19], 'pid': child.pid, 'pgid': child.pid, 'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'start_ticks': statline[statline.rfind(')') + 2:].split()[19], 'host': os.uname().nodename, 'cwd': str(cwd)}
             os.write(write_fd, data({'started': identity}))
             pending = b''
             while True:
@@ -792,7 +1088,7 @@ def guardian(read_fd, write_fd, argv, cwd, directory, deadline, cleanup=None):
                 if result is not None:
                     code, reason = result, 'child-exit'
                     break
-                if clock() >= deadline:
+                if clock() >= deadline - cleanup_window:
                     reason = 'safe-deadline'
                     break
                 readable, _, _ = select.select([read_fd], [], [], min(.1, max(0, deadline - clock())))
@@ -816,7 +1112,7 @@ def guardian(read_fd, write_fd, argv, cwd, directory, deadline, cleanup=None):
     except BaseException as e:
         reason = 'watchdog-error:' + type(e).__name__
     finally:
-        clean = kill_group(child.pid) if child else True
+        clean = kill_descendants(os.getpid(), child.pid, deadline) if child else True
         if child:
             with contextlib.suppress(ChildProcessError):
                 child.wait(timeout=2)
@@ -884,7 +1180,7 @@ def supervise(client, args):
     replace(directory / 'brief.md', (bp / 'brief.md').read_bytes())
     # Launcher has explicit argv only. Environment is never captured.
     replace(directory / 'launch.sh', ('#!/bin/sh\ncd ' + shlex.quote(str(scope)) + '\nexec ' + shlex.join(argv) + '\n').encode())
-    meta = {**common, 'run_id': run_id, 'host': cfg['host'], 'seat': args.seat, 'phase': args.phase, 'branch': branch, 'head_sha': head, 'base_sha': base, 'worktree': str(scope), 'brief_sha256': manifest['sha256'], 'started_at': utc()}
+    meta = {**common, 'run_id': run_id, 'host': cfg['host'], 'seat': args.seat, 'company': args.company, 'phase': args.phase, 'branch': branch, 'head_sha': head, 'base_sha': base, 'worktree': str(scope), 'brief_sha256': manifest['sha256'], 'brief_id': args.brief, 'started_at': utc()}
     put(directory / 'run.json', meta)
     # The watchdog and worker inherit no ambient secret-bearing environment overrides.
     read_control, write_control = os.pipe()
@@ -895,6 +1191,12 @@ def supervise(client, args):
         os.close(write_control); os.close(read_reply)
         guardian(read_control, write_reply, argv, scope, directory, deadline, cleanup)
     os.close(read_control); os.close(write_reply)
+    def control(message):
+        try:
+            os.write(write_control, data(message))
+            return True
+        except BrokenPipeError:
+            return False
     stop_reason = []
     def stop_signal(sig, frame):
         stop_reason.append('signal-' + str(sig))
@@ -905,7 +1207,7 @@ def supervise(client, args):
     try:
         while finished is None:
             if stop_reason:
-                os.write(write_control, data({'stop': stop_reason[-1]}))
+                control({'stop': stop_reason[-1]})
                 stop_reason.clear()
             ready, _, _ = select.select([read_reply], [], [], .1)
             if ready:
@@ -927,22 +1229,19 @@ def supervise(client, args):
                 try:
                     reply = client.rpc({'op': 'heartbeat', **common})
                     if clock() >= deadline:
-                        with contextlib.suppress(BrokenPipeError):
-                            os.write(write_control, data({'stop': 'late-heartbeat-response'}))
+                        control({'stop': 'late-heartbeat-response'})
                     else:
                         deadline = sent + reply['ttl'] - margin
-                        os.write(write_control, data({'deadline': deadline}))
+                        control({'deadline': deadline})
                         failed = False
                 except Error:
                     # No new shared writes after a failed renewal; watchdog retains finite deadline.
                     failed = True
                 last = clock()
                 if not failed and clock() < deadline:
-                    seq += 1
-                    observation = {'observed_at': utc(), 'state': 'running', 'identity': identity, 'seq': seq}
-                    put(directory / 'snapshots' / str(seq) / 'status.json', observation)
+                    seq, observed = observation(directory, 'running', identity)
                     try:
-                        client.rpc({'op': 'snapshot', **common, 'run_id': run_id, 'seq': seq, 'status': observation, 'tail': (directory / 'run.log').read_bytes()[-32768:].decode(errors='replace')})
+                        client.rpc({'op': 'snapshot', **common, 'run_id': run_id, 'seq': seq, 'status': observed, 'tail': (directory / 'run.log').read_bytes()[-32768:].decode(errors='replace')})
                     except Error:
                         failed = True
     finally:
@@ -980,6 +1279,7 @@ def parser():
     p.add_argument('--request-id')
     sub = p.add_subparsers(dest='command', required=True)
     sub.add_parser('serve-stdio')
+    sub.add_parser('serve-test-stdio', help='isolated fictional /tmp endpoint; never production state')
     sub.add_parser('gate', help='serialize a heavy gate locally; worker argv follows --')
     s = sub.add_parser('init'); s.add_argument('--plan-file', required=True)
     b = sub.add_parser('brief').add_subparsers(dest='brief_command', required=True)
@@ -994,7 +1294,7 @@ def parser():
         if op == 'claim':
             s.add_argument('--admission', required=True); s.add_argument('--scope', required=True)
         if op == 'run':
-            s.add_argument('--phase', choices=['build', 'review', 'repair'], required=True); s.add_argument('--run-id', required=True); s.add_argument('--brief', required=True); s.add_argument('--admission'); s.add_argument('--seat', default='unspecified')
+            s.add_argument('--phase', choices=['build', 'review', 'repair'], required=True); s.add_argument('--run-id', required=True); s.add_argument('--brief', required=True); s.add_argument('--admission'); s.add_argument('--seat', default='unspecified'); s.add_argument('--company', default='unspecified')
             # Worker argv is split before argparse so options after CHUNK still parse normally.
         if op == 'enqueue':
             s.add_argument('--request', required=True)
@@ -1007,8 +1307,9 @@ def parser():
     s = sub.add_parser('note'); s.add_argument('--chunk'); s.add_argument('--text', required=True)
     s = sub.add_parser('status'); s.add_argument('--cached', action='store_true')
     s = sub.add_parser('events'); s.add_argument('--after', type=int, default=0)
-    for op in ['queue', 'sync', 'export', 'doctor']:
+    for op in ['queue', 'sync', 'export']:
         sub.add_parser(op)
+    s = sub.add_parser('doctor'); s.add_argument('--resolve'); s.add_argument('--evidence'); s.add_argument('--reason')
     return p
 
 
@@ -1025,13 +1326,24 @@ def main():
                 index = raw.index(flag); count = 1 if flag == '--json' else 2
                 prefix += raw[index:index + count]; del raw[index:index + count]
         args = parser().parse_args(prefix + raw)
-        cfg = configuration(args.config)
+        if args.command == 'serve-test-stdio':
+            content = sys.stdin.buffer.read(2 * 1024 * 1024 + 1)
+            require(len(content) <= 2 * 1024 * 1024, 'RPC payload exceeds limit')
+            q = json.loads(content)
+            session = ident(q['test_session'])
+            cfg = {'host': 'vm1', 'root': '/tmp/dsa-state-tests/' + session + '/authority', 'plan': 'fictional', 'sstate': '/root/.local/bin/sstate', 'sstate_revision': PIN, 'ttl': 10}
+            q['host'] = 'lab'
+            result = Authority(cfg).handle(q)
+        else:
+            cfg = configuration(args.config)
         if args.command == 'serve-stdio':
             require(cfg['host'] == 'vm1', 'authority-only handler', 3)
             content = sys.stdin.buffer.read(2 * 1024 * 1024 + 1)
             require(len(content) <= 2 * 1024 * 1024, 'RPC payload exceeds limit')
-            result = Authority(cfg).handle(json.loads(content))
-        else:
+            q = json.loads(content)
+            q['host'] = 'lab'
+            result = Authority(cfg).handle(q)
+        elif args.command != 'serve-test-stdio':
             c = Client(cfg)
             q = vars(args).copy()
             op = q.pop('command')
@@ -1048,6 +1360,12 @@ def main():
                 else:
                     p, m = c.brief(q['id'])
                     result = {'directory': str(p), 'manifest': m}
+            if op == 'doctor':
+                if q.pop('resolve', None):
+                    require(args.evidence and args.reason, 'doctor --resolve requires evidence and reason', 2)
+                    q.update(op='resolve-request', target_request=args.resolve, evidence=load(args.evidence))
+                else:
+                    q.pop('evidence', None); q.pop('reason', None)
             if op == 'init':
                 q['manifest'] = load(q.pop('plan_file'))
             if op == 'admit':
@@ -1065,13 +1383,17 @@ def main():
                         if meta['attempt'] == q['attempt']:
                             identity = load(path.with_name('identity.json'))
                             # Qualified identity prevents a reused local PID from being killed.
-                            pidpath = Path('/proc') / str(identity['pid'])
-                            if pidpath.exists():
-                                text = (pidpath / 'stat').read_text()
+                            guardian_path = Path('/proc') / str(identity['guardian_pid'])
+                            if guardian_path.exists():
+                                text = (guardian_path / 'stat').read_text()
                                 current_start = text[text.rfind(')') + 2:].split()[19]
-                                require(identity['boot_id'] == Path('/proc/sys/kernel/random/boot_id').read_text().strip() and current_start == identity['start_ticks'] and str((pidpath / 'cwd').resolve()) == identity['cwd'], 'process identity mismatch; manual recovery needed', 5)
-                                require(kill_group(identity['pgid']), 'group cleanup uncertain', 5)
-                            require(empty_group(identity['pgid']), 'group is not empty', 5)
+                                require(identity['boot_id'] == Path('/proc/sys/kernel/random/boot_id').read_text().strip() and current_start == identity['guardian_start_ticks'] and str((guardian_path / 'cwd').resolve()) == identity['cwd'], 'watchdog identity mismatch; manual recovery needed', 5)
+                                os.kill(identity['guardian_pid'], signal.SIGUSR1)
+                                until = clock() + 5
+                                while clock() < until and not path.with_name('exit.json').exists():
+                                    time.sleep(.05)
+                            require(path.with_name('exit.json').exists() and load(path.with_name('exit.json')).get('group_empty') is True, 'tracked descendant cleanup unverified; recover explicitly', 5)
+                            require(empty_group(identity['pgid']), 'worker process group is not empty', 5)
                             candidates.append(identity)
                     require(candidates, 'no verified local run; supply evidence', 5)
                     q['evidence'] = {'kind': 'group-empty', 'verified': True, 'attempt': q['attempt'], 'host': cfg['host'], 'observed_at': utc(), 'detail': candidates}
@@ -1101,22 +1423,23 @@ def main():
                     q['manifest'] = load(args.manifest)
                     result = c.upload(q, directory)
                 else:
-                    seq = max([int(p.name) for p in (directory / 'snapshots').glob('*')] + [0]) + 1
-                    q.update(seq=seq, status={'observed_at': utc(), 'state': 'observation', 'seq': seq}, tail=(directory / 'run.log').read_bytes()[-32768:].decode(errors='replace'))
-                    put(directory / 'snapshots' / str(seq) / 'status.json', q['status'])
+                    seq, observed = observation(directory, 'observation')
+                    q.update(seq=seq, status=observed, tail=(directory / 'run.log').read_bytes()[-32768:].decode(errors='replace'))
                     result = c.rpc(q)
             elif not (op == 'brief' and args.brief_command == 'get'):
                 result = c.rpc(q)
         if isinstance(result, dict) and 'error' in result:
             raise Error(result['error'], result['exit'], result.get('detail'))
-        print(json.dumps(result, sort_keys=True) if args.json or args.command == 'serve-stdio' else json.dumps(result, indent=2, sort_keys=True))
+        print(json.dumps(result, sort_keys=True) if args.json or args.command in {'serve-stdio', 'serve-test-stdio'} else json.dumps(result, indent=2, sort_keys=True))
+        if args.command == 'sync' and not result['synced']:
+            return 5
         if args.command == 'run' and result['exit']['code'] != 0:
             return 1
         return 0
     except Error as e:
-        print(json.dumps({'error': str(e), 'exit': e.code, 'detail': e.detail}))
+        print(json.dumps({'error': str(e), 'exit': e.code, 'detail': e.detail, 'request_id': getattr(e, 'request_id', None)}))
         return e.code
-    except (OSError, ValueError, KeyError, TypeError, StopIteration) as e:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration) as e:
         print(json.dumps({'error': str(e), 'exit': 1}))
         return 1
 

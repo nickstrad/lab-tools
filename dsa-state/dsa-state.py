@@ -31,9 +31,10 @@ LEAD = {'init', 'brief-put', 'admit', 'decide', 'recover', 'export', 'resolve-re
 READS = {'status', 'events', 'queue', 'brief-get', 'doctor'}
 
 class Error(Exception):
-    def __init__(self, message, code=1, detail=None):
+    def __init__(self, message, code=1, detail=None, receipt=None):
         super().__init__(message)
         self.code, self.detail = code, detail
+        self.receipt = receipt
 
 def require(ok, message, code=1):
     if not ok:
@@ -321,6 +322,16 @@ class Authority:
                 fd = os.open(parent, os.O_DIRECTORY)
                 os.fsync(fd); os.close(fd)
 
+    def reject(self, error):
+        # Only publish terminality after the no-effect rejection is durable.
+        response = {'error': str(error), 'exit': getattr(error, 'code', 1),
+                    'detail': getattr(error, 'detail', None), 'request_state': 'rejected',
+                    'request_id': self.current['id'],
+                    'request_digest': digest(data(self.current['request']))}
+        self.current.update(state='done', response=response)
+        self.save()
+        return response
+
     def file_effect(self):
         # Persist intent BEFORE a file mutation: a crash or failed audit may follow it.
         if not self.current.get('file_effects'):
@@ -402,8 +413,7 @@ class Authority:
                     self.finish()
                 except (Error, OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration) as e:
                     if self.terminal_failure(e):
-                        j.update(state='done', response={'error': str(e), 'exit': getattr(e, 'code', 1), 'detail': getattr(e, 'detail', None)})
-                        self.save()
+                        self.reject(e)
                     elif j['request'].get('chunk') == q.get('chunk') or j['request']['op'] == 'init':
                         raise Error('request ' + j['id'] + ' needs recovery: ' + str(e), 5, getattr(e, 'detail', None))
             rid = ident(q['request_id'])
@@ -425,14 +435,11 @@ class Authority:
             except Error as e:
                 # No effects => rejected input is terminal, never blocks unrelated work.
                 if self.terminal_failure(e):
-                    self.current.update(state='done', response={'error': str(e), 'exit': e.code, 'detail': e.detail})
-                    self.save()
+                    e.receipt = self.reject(e)
                 raise
             except (OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration) as e:
                 if self.terminal_failure(e):
-                    self.current.update(state='done', response={'error': str(e), 'exit': 1})
-                    self.save()
-                    raise Error(str(e), 1) from e
+                    raise Error(str(e), 1, receipt=self.reject(e)) from e
                 raise Error('incomplete request ' + rid + ': ' + str(e), 5) from e
 
     def finish(self):
@@ -926,9 +933,9 @@ class Client:
             except ValueError:
                 raise Error('authority unavailable; request retained for retry', 4)
             if r.returncode:
-                raise Error(result.get('error', 'authority unavailable'), result.get('exit', 4), result.get('detail'))
+                raise Error(result.get('error', 'authority unavailable'), result.get('exit', 4), result.get('detail'), receipt=result)
         if isinstance(result, dict) and 'error' in result:
-            raise Error(result['error'], result['exit'], result.get('detail'))
+            raise Error(result['error'], result['exit'], result.get('detail'), receipt=result)
         return result
 
     def brief(self, name):
@@ -956,10 +963,8 @@ class Client:
                     continue
                 if q['op'] == 'upload':
                     self.transfer(p.parent / 'files', q['manifest'], q['upload_id'])
-                result = self.rpc(q)
+                result = self.deliver(q)
                 results.append(result)
-                put(p.with_name('receipt.json'), result)
-                p.unlink(missing_ok=True)
             except (Error, OSError, ValueError, KeyError) as e:
                 if q.get('op') == 'run-exit':
                     blocked_attempts.add(q.get('attempt'))
@@ -1024,7 +1029,20 @@ class Client:
 
     def deliver(self, q):
         p = self.pending(q)
-        result = self.rpc(q)
+        try:
+            result = self.rpc(q)
+        except Error as e:
+            receipt = e.receipt or {}
+            # Match the actual wire payload, including host/test-session fields.
+            wire = dict(q, host=self.cfg['host'])
+            if self.cfg.get('test_session'):
+                wire['test_session'] = ident(self.cfg['test_session'])
+            if (receipt.get('request_state') == 'rejected'
+                    and receipt.get('request_id') == q['request_id']
+                    and receipt.get('request_digest') == digest(data(wire))):
+                put(p.with_name('receipt.json'), {'request': wire, 'response': receipt})
+                p.unlink(missing_ok=True)
+            raise
         put(p.with_name('receipt.json'), result)
         p.unlink(missing_ok=True)
         return result
@@ -1033,7 +1051,7 @@ class Client:
         try:
             return self.deliver(q)
         except Error:
-            return {'retained_in_outbox': True}
+            return {'retained_in_outbox': (self.local / 'outbox' / q['request_id'] / 'request.json').exists()}
 
 
 def empty_group(pgid):
@@ -1445,6 +1463,7 @@ def main():
                 q['request'] = load(q['request'])
             local_exits = []
             if op in {'stop', 'recover'}:
+                require(q['reason'].strip(), 'reason required', 2)
                 if q.get('evidence'):
                     q['evidence'] = load(q['evidence'])
                 else:
@@ -1470,8 +1489,14 @@ def main():
                             intent = path.with_name('exit-request.json')
                             until = clock() + 5
                             while True:
-                                exits = ([load(intent)] if intent.exists() else
-                                         [load(p) for p in (c.local / 'outbox').glob('*/request.json')])
+                                exits = []
+                                paths = [intent] if intent.exists() else (c.local / 'outbox').glob('*/request.json')
+                                for candidate in paths:
+                                    try:
+                                        exits.append(load(candidate))
+                                    except FileNotFoundError:
+                                        # A concurrent sender may acknowledge and unlink it.
+                                        continue
                                 exits = [e for e in exits if e.get('op') == 'run-exit' and e.get('run_id') == meta['run_id'] and e.get('attempt') == meta['attempt']]
                                 if exits or clock() >= until:
                                     break
@@ -1524,7 +1549,7 @@ def main():
             elif not (op == 'brief' and args.brief_command == 'get'):
                 result = c.rpc(q)
         if isinstance(result, dict) and 'error' in result:
-            raise Error(result['error'], result['exit'], result.get('detail'))
+            raise Error(result['error'], result['exit'], result.get('detail'), receipt=result)
         print(json.dumps(result, sort_keys=True) if args.json or args.command in {'serve-stdio', 'serve-test-stdio'} else json.dumps(result, indent=2, sort_keys=True))
         if args.command == 'sync' and not result['synced']:
             return 5
@@ -1532,7 +1557,7 @@ def main():
             return 1
         return 0
     except Error as e:
-        print(json.dumps({'error': str(e), 'exit': e.code, 'detail': e.detail, 'request_id': getattr(e, 'request_id', None)}))
+        print(json.dumps(e.receipt or {'error': str(e), 'exit': e.code, 'detail': e.detail, 'request_id': getattr(e, 'request_id', None)}))
         return e.code
     except (OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration) as e:
         print(json.dumps({'error': str(e), 'exit': 1}))

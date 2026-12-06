@@ -712,7 +712,7 @@ class StateTests(unittest.TestCase):
         subprocess.run(['git', '-C', str(repo), '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', 'fixture'], check=True)
         head = d.git(repo, 'rev-parse', 'HEAD')
         self.cfg['ttl'] = 120
-        for chunk, mode in zip(['x', 'y', 'z'], ['queued', 'publication-gap', 'offline']):
+        for chunk, mode in zip(['x', 'y', 'z', 'four'], ['queued', 'publication-gap', 'offline', 'blocked']):
             with self.subTest(mode=mode):
                 attempt = uid()
                 scope = self.path / attempt
@@ -746,14 +746,20 @@ class StateTests(unittest.TestCase):
                         time.sleep(.01)
                     self.assertTrue((directory / 'identity.json').exists())
                 finally:
-                    os.kill(supervisor, signal.SIGKILL)
-                    os.waitpid(supervisor, 0)
+                    if mode == 'blocked' and (directory / 'identity.json').exists():
+                        os.kill(supervisor, signal.SIGSTOP)
+                    else:
+                        os.kill(supervisor, signal.SIGKILL)
+                        os.waitpid(supervisor, 0)
                 until = d.clock() + 10
-                while not (directory / 'exit.json').exists() and d.clock() < until:
+                while mode != 'blocked' and not (directory / 'exit.json').exists() and d.clock() < until:
                     time.sleep(.01)
-                self.assertTrue(d.load(directory / 'exit.json')['group_empty'])
+                if mode != 'blocked':
+                    self.assertTrue(d.load(directory / 'exit.json')['group_empty'])
+                else:
+                    self.assertFalse((directory / 'exit.json').exists())
                 self.assertFalse(d.load(self.a.coord / 'runs' / (mode + '.json'))['exited'])
-                if mode != 'publication-gap':
+                if mode not in {'publication-gap', 'blocked'}:
                     while not any(d.load(p).get('run_id') == mode for p in (c.local / 'outbox').glob('*/request.json')) and d.clock() < until:
                         time.sleep(.01)
                 else:
@@ -766,6 +772,8 @@ class StateTests(unittest.TestCase):
                 try:
                     result = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
                     self.assertEqual(result.returncode, 4 if switch else 0, result.stdout + result.stderr)
+                    if mode == 'blocked':
+                        self.assertEqual(d.load(directory / 'exit.json')['reason'], 'explicit-stop')
                     exit_request = d.load(directory / 'exit-request.json')
                     if switch:
                         self.assertTrue((c.local / 'outbox' / exit_request['request_id'] / 'request.json').exists())
@@ -781,12 +789,96 @@ class StateTests(unittest.TestCase):
                     self.assertEqual(c.rpc(exit_request), c.rpc(exit_request))
                 finally:
                     release.touch()
+                    if mode == 'blocked':
+                        os.kill(supervisor, signal.SIGCONT)
+                        until = d.clock() + 10
+                        while d.clock() < until:
+                            pid, status = os.waitpid(supervisor, os.WNOHANG)
+                            if pid:
+                                self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+                                break
+                            time.sleep(.02)
+                        else:
+                            os.kill(supervisor, signal.SIGKILL)
+                            os.waitpid(supervisor, 0)
+                            self.fail('resumed supervisor did not exit')
                 # Let the watchdog publish its remaining intents before scratch cleanup.
                 until = d.clock() + 5
                 while not any(d.load(p).get('attempt') == attempt and d.load(p).get('op') == 'stop' for p in (c.local / 'outbox').glob('*/request.json')) and d.clock() < until:
                     time.sleep(.01)
                 self.assertTrue(c.sync()['synced'])
                 self.assertTrue(c.sync()['synced'])
+
+    def test_stop_rejection_receipt_cleanup_and_uncertain_retention(self):
+        from unittest.mock import patch
+        self.cfg['ttl'] = 120
+        q, claim = self.claim()
+        client = d.Client(self.cfg)
+        evidence = dict(kind='group-empty', verified=True, host='vm1',
+                        attempt=q['attempt'], observed_at=d.utc(), detail='fixture')
+        request = dict(op='stop', chunk='x', attempt=q['attempt'], reason='fixture',
+                       evidence=evidence, request_id=uid())
+        # A registered, unexited worker makes this an authoritative terminal exit 5.
+        d.put(self.a.coord / 'runs' / 'pending.json', dict(attempt=q['attempt'], host='vm1', exited=False))
+        for via_sync in (False, True):
+            request['request_id'] = uid()
+            path = client.pending(request)
+            if via_sync:
+                result = client.sync()
+                self.assertFalse(result['synced'])
+                self.assertEqual(result['outbox_errors'][0]['exit'], 5)
+            else:
+                with self.assertRaises(d.Error) as caught:
+                    client.deliver(request)
+                self.assertEqual(caught.exception.code, 5)
+            self.assertFalse(path.exists())
+            receipt = d.load(path.with_name('receipt.json'))
+            self.assertEqual(receipt['request'], dict(request, host='vm1'))
+            self.assertEqual(receipt['response']['request_state'], 'rejected')
+            self.assertEqual(receipt['response'], self.a.handle(receipt['request']))
+            self.assertTrue(client.sync()['synced'])
+        # Exit codes alone and even a marker for another payload are not proof.
+        for error in (d.Error('transport', 4), d.Error('incomplete request', 5),
+                      d.Error('unknown rejection', 1),
+                      d.Error('wrong receipt', 5, receipt=receipt['response'])):
+            request['request_id'] = uid()
+            with patch.object(client, 'send', side_effect=error):
+                self.assertTrue(client.deferred(request)['retained_in_outbox'])
+            path = client.local / 'outbox' / request['request_id'] / 'request.json'
+            self.assertTrue(path.exists())
+            self.assertFalse(path.with_name('receipt.json').exists())
+        # No rejected stop releases the lease or changes canonical run/attempt state.
+        self.assertFalse(d.load(self.a.attempt_path(q['attempt']))['stopped'])
+        self.assertEqual(self.a.ss('chunk', 'show', 'x')['lease']['id'], claim['lease'])
+
+    def test_stop_rejection_transport_preserves_detail(self):
+        from unittest.mock import patch
+        client = d.Client(dict(self.cfg, host='lab', known_hosts='/tmp/fictional-known-hosts', destination='fictional'))
+        request = dict(op='stop', request_id=uid(), chunk='x')
+        wire = dict(request, host='lab')
+        response = dict(error='rejected', exit=5, detail={'sstate': 'original detail'},
+                        request_state='rejected', request_id=request['request_id'],
+                        request_digest=d.digest(d.data(wire)))
+        result = subprocess.CompletedProcess([], 5, stdout=json.dumps(response), stderr='')
+        with patch.object(d, 'process', return_value=result):
+            with self.assertRaises(d.Error) as caught:
+                client.deliver(request)
+        self.assertEqual(caught.exception.detail, response['detail'])
+        path = client.local / 'outbox' / request['request_id']
+        self.assertFalse((path / 'request.json').exists())
+        self.assertEqual(d.load(path / 'receipt.json')['response'], response)
+
+    def test_local_stop_blank_reason_has_no_effects(self):
+        from unittest.mock import patch
+        config = self.path / 'blank-config.json'
+        d.put(config, self.cfg)
+        # Any traversal of local runs or delivery is already too late.
+        for reason in ('', '   ', '\t\n'):
+            argv = ['dsa-state', '--config', str(config), 'stop', 'x',
+                    '--attempt', uid(), '--reason', reason]
+            with patch.object(d.sys, 'argv', argv), patch.object(Path, 'glob', side_effect=AssertionError('local process inspection')), patch.object(d.Client, 'pending', side_effect=AssertionError('persisted intent')), patch.object(d.Client, 'rpc', side_effect=AssertionError('RPC')):
+                self.assertEqual(d.main(), 2)
+        self.assertFalse(Path(self.cfg['local_root']).exists())
 
     def failing_sstate(self, mode='before', code=4):
         # Real subprocess boundary: fail the note CLI before/after its transaction.

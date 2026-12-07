@@ -1,7 +1,9 @@
 # Shared-state wrapper invariants
 
 Codex Sol, 2026-12-06. Source: [dsa-state](../../dsa-state/README.md),
-its executable and regression suite. Build spec and test evidence:
+its executable and regression suite. The shared implementation now lives in
+[mstate](../../mstate/README.md); see [configuration and reuse](mstate-configuration.md).
+Model pairing below describes the DSA instance. Build spec and test evidence:
 `/root/runs/dsa-ch456/shared-state-design.md` and
 `/root/runs/dsa-ch456/shared-state-build.result.md`.
 

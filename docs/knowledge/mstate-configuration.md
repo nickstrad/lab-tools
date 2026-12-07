@@ -12,12 +12,20 @@ The generalization spec is `/root/briefs/dsa-shared-state-generalize-brief.md`.
 - A versioned config owns host roles, authority/worker transport, plan/root,
   chunk grammar, lease/control TTLs, deadline margin, global capacity, artifact
   inventory, gate fields, review verdict fields and seat/company policy. New
-  configs are complete; legacy unversioned configs expand from the DSA JSON.
+  configs are complete; legacy unversioned configs expand from the DSA JSON
+  and retain their original three-slot maximum. Validate all worker transports
+  on the authority as well as locally, and validate regexes, evidence fields
+  and pairing references before writing state.
 - Exactly one configured host has authority role. Bind worker identity in the
   fixed SSH command with `serve-stdio --peer NAME`, independently of payload
   host text. For multiple plans on one account, include each plan's config path
   in the fixed command. A forced command per SSH key provides identity binding
-  under the existing trusted-operator model.
+  under the existing trusted-operator model. Implicit peer fallback is allowed
+  only with exactly one configured worker; multiple workers require explicit
+  peer arguments in both client commands and authority dispatch.
+- Load compatibility policy lazily: a complete versioned project config can
+  initialize with a standalone copy of mstate even without any DSA assets.
+  The installer still packages compatibility assets for the dsa-state alias.
 - Each plan needs a unique root; a worker cache is never an alternate authority.
   Finish/sync active runs and incomplete journals before changing policy or
   replacing the implementation. Journal replay compares exact saved command

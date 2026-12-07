@@ -19,6 +19,8 @@ In [Host baseline](../lessons/01-introduction/03-host-baseline/lesson.md), `vmst
 
 In [Operation timing](../lessons/01-introduction/04-operation-timing/lesson.md), `bash -c 'exit 7'` returns a deliberate failure; `command || status=$?` captures the nonzero exit code immediately. `case "$status" in 0) ...;; 124) ...;; *) ...;; esac` selects an outcome. A function groups each attempt, `local` scopes variables, `shift 2` removes its first two arguments, and `"$@"` forwards the remaining arguments without splitting them. `$((started + 1))` adds one to a count. `{ time COMMAND; } 2>&1` combines timing and command output. Expected nonzero exits are handled without terminating the whole experiment under `set -e`. The script checks that all four attempts reach a terminal observation and that each exit status matches its fixture.
 
+In [Counters, profiles and traces](../lessons/01-introduction/05-counters-profiles-traces/lesson.md), `time { sleep "$2"; head -c 8388608 /dev/zero | sha256sum; }` times a group of sequential operations as one stage. Braces group commands in the current shell; semicolons separate them, including before the closing brace. `bash -euo pipefail -c '...' _ "$lease_delay" "$backend_delay"` passes two stage delays to a child shell. The started and success counters increment explicitly; success is printed only after both phases complete. Each case has independent counters.
+
 ## uname
 
 `uname -sr` prints the running kernel name (-s) and release (-r), not Ubuntu release. E.g. Linux 6.x identifies the kernel family. Ubuntu userspace release is separate in /etc/os-release. [First lesson](../lessons/00-orientation/01-host-inventory/lesson.md).
@@ -56,6 +58,8 @@ From mini-gateway, `git grep -n -e ActDBWrite HEAD -- internal/shell/engine.go` 
 `time sleep 1` in Bash reports real (elapsed), user and sys CPU seconds. GNU /usr/bin/time -f formats %e elapsed, %U user, %S system, %x exit. Bash TIMEFORMAT uses %3R, %3U, %3S. Summed CPU time can exceed elapsed on multiple cores. [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
 
 [Operation timing](../lessons/01-introduction/04-operation-timing/lesson.md) uses Bash's `time` around each `timeout` invocation, with `TIMEFORMAT='elapsed_s=%3R user_s=%3U system_s=%3S'`. This measures the local wrapper/child lifecycle, including startup and teardown. Compare elapsed seconds across outcome classes; do not interpret CPU time as network latency or divide by an average duration to infer concurrent throughput.
+
+In [Counters, profiles and traces](../lessons/01-introduction/05-counters-profiles-traces/lesson.md), changing `TIMEFORMAT="span=lease_wait elapsed_s=%3R"` labels a timed phase. A separate outer `time` measures the wrapper's full request lifecycle. Example: lease 0.601 seconds, backend 0.016 seconds, whole request 0.620 seconds. Nested timing scopes differ; the sum of serial phases can omit startup and logging overhead. This labeled timing log is not a sampled stack profile or a complete distributed trace.
 
 ## timeout
 

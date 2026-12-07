@@ -1,6 +1,13 @@
 # Lab Tools
 
-Small shell and Go utilities for lab machines.
+Small shell, Python and Go utilities for lab machines.
+
+## Multi-host work coordination
+
+[mstate](mstate/README.md) coordinates project-configured claims, leases, finite
+workers, artifacts and a landing queue through one sstate authority. Start a new
+project with its config/plan templates. `dsa-state` remains the DSA compatibility
+entry point; installation never initializes or adopts a live plan.
 
 ## Systems Performance lessons
 

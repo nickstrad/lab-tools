@@ -1,0 +1,7 @@
+{
+  "plan": "fictional",
+  "chunks": [
+    {"id": "dep", "title": "Fictional dependency"},
+    {"id": "special", "title": "Fictional speculative build", "depends_on": ["dep"], "landing_requires": ["dep"]}
+  ]
+}

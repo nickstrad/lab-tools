@@ -1,0 +1,149 @@
+{
+  "config_version": 1,
+  "host": "vm1",
+  "authority": "vm1",
+  "hosts": {
+    "vm1": {
+      "role": "authority"
+    },
+    "lab": {
+      "role": "worker",
+      "destination": "root@100.104.41.44",
+      "known_hosts": "/home/nick/.ssh/known_hosts_vm1",
+      "remote_command": [
+        "/root/.local/bin/dsa-state",
+        "serve-stdio"
+      ]
+    }
+  },
+  "remote_peer": "lab",
+  "root": "/root/runs/dsa-ch456/shared-state",
+  "local_root": "/root/runs/dsa-ch456/shared-state",
+  "plan": "dsa-ch456",
+  "sstate": "/root/.local/bin/sstate",
+  "sstate_revision": "cc66134584108f800717aa3cb337b3642508e5a2",
+  "chunk_pattern": "[a-z0-9][a-z0-9._-]{0,63}",
+  "slot_cap": 3,
+  "ttl": 900,
+  "control_ttl": 900,
+  "safety_margin": 120,
+  "evidence": {
+    "allowed_files": [
+      "brief.md",
+      "launch.sh",
+      "run.json",
+      "run.log",
+      "result.md",
+      "exit.json",
+      "gates.json",
+      "review.json"
+    ],
+    "required_files": [
+      "brief.md",
+      "launch.sh",
+      "run.json",
+      "run.log",
+      "result.md",
+      "exit.json",
+      "gates.json"
+    ],
+    "gates": {
+      "file": "gates.json",
+      "sha_field": "tested_sha",
+      "commands_field": "commands",
+      "exit_field": "exit_code",
+      "command_field": "command",
+      "log_field": "log",
+      "success_exit": 0
+    },
+    "review": {
+      "file": "review.json",
+      "sha_field": "reviewed_sha",
+      "verdict_field": "verdict",
+      "accepted_verdicts": [
+        "PASS"
+      ]
+    },
+    "seats": {
+      "opus": {
+        "company": "anthropic",
+        "patterns": [
+          "opus",
+          "opus .*",
+          "claude-opus-.*"
+        ]
+      },
+      "fable": {
+        "company": "anthropic",
+        "patterns": [
+          "fable",
+          "fable .*",
+          "claude-fable-.*"
+        ]
+      },
+      "sonnet": {
+        "company": "anthropic",
+        "patterns": [
+          "sonnet",
+          "sonnet .*",
+          "claude-sonnet-.*"
+        ]
+      },
+      "haiku": {
+        "company": "anthropic",
+        "patterns": [
+          "haiku",
+          "haiku .*",
+          "claude-haiku-.*"
+        ]
+      },
+      "astra": {
+        "company": "openai",
+        "patterns": [
+          "astra",
+          "gpt-.*-astra"
+        ]
+      },
+      "sol": {
+        "company": "openai",
+        "patterns": [
+          "sol",
+          "gpt-.*-sol"
+        ]
+      },
+      "luna": {
+        "company": "openai",
+        "patterns": [
+          "luna",
+          "gpt-.*-luna"
+        ]
+      },
+      "wonder-full": {
+        "company": "meta",
+        "patterns": [
+          "wonder-full",
+          "wonder full",
+          "muse-wonder-full-.*"
+        ]
+      },
+      "neon": {
+        "company": "google",
+        "patterns": [
+          "neon",
+          "gemini-neon.*"
+        ]
+      }
+    },
+    "review_pairing": {
+      "different_company": true,
+      "exceptions": {
+        "opus": [
+          "fable"
+        ]
+      }
+    }
+  },
+  "gates_lock": "~/runs/dsa-ch456/gates.lock",
+  "board_title": "DSA board",
+  "cache_title": "Cached DSA board"
+}

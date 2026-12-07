@@ -1,0 +1,9 @@
+{
+  "plan": "atlas-release",
+  "chunks": [
+    {
+      "id": "task-001",
+      "title": "Package a fictional release"
+    }
+  ]
+}

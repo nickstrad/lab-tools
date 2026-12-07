@@ -36,7 +36,8 @@
       "result.md",
       "exit.json",
       "gates.json",
-      "review.json"
+      "review.json",
+      "agent-work.json"
     ],
     "required_files": [
       "brief.md",
@@ -141,9 +142,14 @@
           "fable"
         ]
       }
+    },
+    "agent_work": {
+      "required": true,
+      "file": "agent-work.json"
     }
   },
   "gates_lock": "~/runs/dsa-ch456/gates.lock",
   "board_title": "DSA board",
-  "cache_title": "Cached DSA board"
+  "cache_title": "Cached DSA board",
+  "repository": "/root/Software/distributed-systems-algorithms"
 }

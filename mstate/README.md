@@ -25,8 +25,9 @@ multi-tenant boundary.
 
 ## Install on each host
 
-Use the same source revision on every host. Copy the complete `mstate/`
-directory, including `examples/` and `install.py`, or use a checkout. From the
+Use the same source revision on every host. Use a checkout, or copy `mstate/` (including `examples/` and `install.py`)
+and the sibling `agent_work/` directory together. The installer packages the
+workbench templates under `~/.local/share/mstate/agent_work/`. From the
 lab-tools root on the authority:
 
 ```sh
@@ -82,7 +83,7 @@ Installation never initializes a plan or changes existing state/config.
    number of admitted build/repair chains, with no fixed three-worker ceiling.
 5. Configure `evidence`: allowed/required artifact filenames, gate field names
    and successful exit value, review file/commit/verdict fields and accepted
-   verdicts, seat aliases with canonical companies, and review pairings. Patterns
+   verdicts, agent_work deposit policy, seat aliases with canonical companies, and review pairings. Patterns
    are full regular-expression matches against lowercase seat names. A builder
    entry in `review_pairing.exceptions` requires one of those reviewer families;
    otherwise `different_company` applies. All worker transport entries, schema
@@ -90,6 +91,10 @@ Installation never initializes a plan or changes existing state/config.
    the headings in exports and caches. The template uses `maker`/`checker`,
    `decision: APPROVED`, `commit`, custom gate fields in `checks.json`, and an
    extra required `metrics.json`.
+   New configs enable `evidence.agent_work`: `{"required": true,
+   "file": "agent-work.json"}` and include that filename in `allowed_files`.
+   Keep it out of `required_files` if uploads may precede the completion
+   checklist; enqueue enforces it for every submitted run.
 6. Install the config on each host, verify SSH and pinned keys, then initialize
    from the authority only:
 
@@ -97,6 +102,17 @@ Installation never initializes a plan or changes existing state/config.
 mstate --config /path/to/lead-config.json init --plan-file /path/to/plan.json
 mstate --config /path/to/lead-config.json status
 ```
+
+Initialization scaffolds a missing `agent_work/` in the configured authority
+`repository` from the lab-tools templates: kb, pain-points, questions, scripts,
+side-quests, queries, README and COORDINATION, plus a copy of the protocol.
+An existing directory is preserved in full. The saved `ROOT/plan.json` records
+`agent_work.path` and `agent_work.existed` (the original observation, retained
+across retries). A repository is required when the deposit policy is enabled.
+Older configs without a repository record null values and skip scaffolding.
+Scaffolding creates project changes for the operator to commit; mstate never
+commits them. A standalone source without templates can initialize an existing
+workbench, but needs the complete distribution to scaffold one.
 
 `--config FILE` overrides `MSTATE_CONFIG`, then `DSA_STATE_CONFIG`, then the
 entry point's default config location. Set `gates_lock` explicitly to serialize
@@ -145,6 +161,40 @@ fields `run_id`, `seat`, `company`; commit and verdict field names are configure
 Submissions reserve the chunk after releasing its worker lease. Lead decisions
 use compare-and-set revisions: pending, held, rejected, landed. The lead checks
 reports and performs actual integration separately.
+
+Before completion, each run deposits reusable scripts/harnesses in
+`agent_work/scripts/` (with index entries), friction in `agent_work/pain-points/`,
+and insights in `agent_work/kb/`. Follow the attribution and evidence rules in
+[the workbench protocol](../agent_work/README.md). These changes belong in the
+worker's own claimed worktree and branch, alongside the project change; mstate
+does not commit them or write into another worker's checkout.
+
+For every run, upload the configured deposit evidence file. A deposit record is:
+
+```json
+{"deposits": ["agent_work/scripts/check.sh", "agent_work/kb/data/lesson.md"]}
+```
+
+Paths must name committed regular files under scripts, pain-points or kb at
+the exact submitted head. If nothing warrants a deposit, explicitly explain:
+
+```json
+{"deposits": [], "no_deposit": "Reviewed existing behavior; no reusable findings or friction."}
+```
+
+An empty or missing explanation fails enqueue. The evidence travels in the
+checksummed run artifact bundle, bound to the run's identity and commit. With
+the policy enabled, every registered run must be included in the submission.
+These records attest the worker's assessment; mstate checks paths and committed
+files, not the quality or completeness of the prose. Disable the requirement
+with `required: false`. Configs lacking `evidence.agent_work`, including legacy
+unversioned configs, retain their previous completion policy; new example
+configs explicitly turn it on. This change does not update any live config.
+The protocol's independence from application builds still holds: this is a
+coordination completion gate, not a project build dependency.
+
+The [Go conversion plan](../docs/mstate-go-conversion-plan.md) describes the
+planned replacement of this Python exception; no conversion has begun.
 
 The [command and recovery reference](../dsa-state/README.md#commands) applies
 with `mstate` in place of `dsa-state`. Its model names and gate schemas describe

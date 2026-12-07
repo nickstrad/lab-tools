@@ -1,6 +1,11 @@
 # Lab Tools
 
-Small shell, Python and Go utilities for lab machines.
+Small Go and bash utilities for lab machines.
+
+Tools in this repo are written in Go or bash: new tools default to Go;
+bash is for thin wrappers and glue. Other languages require a recorded owner
+exception. mstate's existing Python implementation is the known exception;
+its [Go conversion plan](docs/mstate-go-conversion-plan.md) tracks the transition.
 
 ## Multi-host work coordination
 

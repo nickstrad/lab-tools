@@ -38,11 +38,16 @@ def main(argv=None):
     if a.host != cfg['authority']:
         cfg['hosts'][a.host]['known_hosts'] = str(Path.home() / '.ssh' / Path(cfg['hosts'][a.host]['known_hosts']).name)
     module.normalize(cfg)
+    template_sources = [directory.parent / 'agent_work', directory / 'agent_work']
+    templates = next((p for p in template_sources if (p / 'templates').is_dir()), None)
+    module.require(templates is not None, 'agent_work templates missing from installation source')
     home = Path.home()
     dest = home / '.local/bin/mstate'
     dest.parent.mkdir(parents=True, exist_ok=True)
     share = home / '.local/share/mstate'; share.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(directory / 'examples/dsa-ch456/config.json', share / 'dsa-ch456.json')
+    shutil.copytree(templates / 'templates', share / 'agent_work/templates', dirs_exist_ok=True)
+    shutil.copyfile(templates / 'README.md', share / 'agent_work/README.md')
     shutil.copyfile(directory / 'mstate.py', dest); dest.chmod(0o755)
     alias = dest.with_name('dsa-state')
     alias.write_text('#!/usr/bin/env python3\nfrom pathlib import Path\n_source = Path(__file__).with_name("mstate")\n__file__ = str(_source)\nexec(compile(_source.read_bytes(), __file__, "exec"), globals())\n')

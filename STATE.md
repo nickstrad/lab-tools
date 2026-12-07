@@ -1,5 +1,10 @@
 # Home Lab Platform — current state
 
+**mstate agent_work update:** branch `feat/mstate-agent-work` in
+`/root/Software/lab-tools-mstate-agent-work`; implementation and Go conversion
+plan drafted, synthetic checks and independent review in progress.
+[mstate state](mstate/STATE.md) owns the checkpoint. No live adoption or merge.
+
 **Next labexp plan (PLAN ONLY, not approved, 2026-12-04):** [labexp as a platform: artifact contract, adoption, published artifacts and backup](docs/labexp-artifact-pipeline-plan.md). Nothing in it starts before the Stage 1 soak's outcome is recorded.
 
 ## labexp continuous operation plan v2 (self-driving queue, repos decoupled) — APPROVED 2026-12-04, Stage 1 building

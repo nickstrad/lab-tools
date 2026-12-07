@@ -39,7 +39,8 @@
       "exit.json",
       "checks.json",
       "review.json",
-      "metrics.json"
+      "metrics.json",
+      "agent-work.json"
     ],
     "required_files": [
       "brief.md",
@@ -86,8 +87,13 @@
     "review_pairing": {
       "different_company": true,
       "exceptions": {}
+    },
+    "agent_work": {
+      "required": true,
+      "file": "agent-work.json"
     }
   },
   "board_title": "Atlas release work",
-  "cache_title": "Cached Atlas release work"
+  "cache_title": "Cached Atlas release work",
+  "repository": "/home/operator/Software/atlas"
 }

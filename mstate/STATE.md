@@ -3,8 +3,8 @@
 Goal: reusable single-authority coordination across Linux hosts.
 Spec: `/root/briefs/dsa-shared-state-generalize-brief.md`; final pass:
 `/root/briefs/mstate-astra-tweak-brief.md`.
-Status: final tweak verified; independent review found no blocker; wording
-confirmation pending.
+Status: final pass complete; ready for Twin to land. Independent confirmation
+NITS: no blocker, landable as is; one optional paragraph-wrapping nit remains.
 
 Done:
 - Generalization ee7f82d, repair b8ae183, knowledge/handoff 6be376c.
@@ -16,12 +16,14 @@ Done:
 
 Verification: 50 tests PASS (145.109s), focused DSA equivalence and Atlas PASS,
 real SSH cycle PASS. Independent Opus review: NITS, no blocker; 11 focused tests
-PASS. Both optional README wording nits are corrected.
+PASS. Repair 2f8ae1c names the lock file; knowledge commit 36ee7f5 records
+durable findings. Fresh confirmation of 36ee7f5: NITS, landable as is; paragraph
+wrapping remains optional. Reports: `/root/runs/dsa-ch456/mstate-tweak.*`.
 
-In progress: independent wording confirmation and final handoff.
+In progress: none. All test/review runs exited 0; no background work remains.
 Next: Twin lands the reviewed branch separately; Nick supplies adoption inputs.
 Open decisions: Nick owns live adoption inputs and protocol approval. Uninitialized
 status/doctor directory creation is documented; changing it is outside this pass.
 Resume: `/root/Software/lab-tools`, branch `feat/dsa-state`. Check
-`/root/runs/dsa-ch456/mstate-tweak.*`; the checks driver writes per-check exits.
+`/root/runs/dsa-ch456/mstate-tweak.*`; the checks driver writes per-check exits. Temporary review worktrees are cleaned.
 No main merge, push, production installation, DSA edits or adoption is authorized.

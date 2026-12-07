@@ -11,8 +11,9 @@ A 5–10 minute daily lab following Brendan Gregg’s *Systems Performance*, sec
 | [Chapter 1, lesson 2: Elapsed versus CPU time](lessons/01-introduction/02-elapsed-vs-cpu/lesson.md) | 2026-12-03 | Compare the same checksum workload with and without a wait. |
 | [Chapter 1, lesson 3: Host baseline](lessons/01-introduction/03-host-baseline/lesson.md) | 2026-12-04 | Compare 15 seconds of ordinary host activity with a bounded checksum workload. |
 | [Chapter 1, lesson 4: Operation timing](lessons/01-introduction/04-operation-timing/lesson.md) | 2026-12-05 | Time four attempts and distinguish successes, failures and timeouts. |
+| [Chapter 1, lesson 5: Counters, profiles and traces](lessons/01-introduction/05-counters-profiles-traces/lesson.md) | 2026-12-06 | Compare equal-latency requests with delays in different stages. |
 
-Migrated on December 4, 2026. Host execution is unconfirmed. Next: Chapter 1, lesson 5 — Counters, profiles and traces.
+Migrated on December 4, 2026. Host execution is unconfirmed. Next: Chapter 1, lesson 6 — Repeat the baseline.
 
 From an existing lab-tools checkout on main, run `git pull --ff-only`. Open the next lesson's `lesson.md` and follow its walkthrough. Each folder holds its runnable code and, if needed, an `install.sh`. Read `optional.md` only if you want to go deeper. The [tools index](tools/index.md) explains commands, flags and output.
 

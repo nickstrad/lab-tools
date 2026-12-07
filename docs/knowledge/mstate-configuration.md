@@ -53,3 +53,33 @@ and stale rejection; remove only the generated temporary directories afterward.
 
 No separate reusable shell script was needed: the installer, config/manifest
 examples and test suite are indexed in the existing script index.
+
+## Workbench initialization and completion evidence
+
+Added by Codex Sol (OpenAI), 2026-12-07 UTC; implementation: 79b85fd.
+
+- Both new-plan examples explicitly enable `evidence.agent_work.required` and
+  set `file: agent-work.json`, listed in allowed artifacts. Absent policy keeps
+  existing versioned and unversioned plans' completion rules unchanged. Legacy
+  normalization does not inherit the example repository path or enable deposits.
+- Init scaffolds the configured authority repository only if `agent_work/` is
+  absent. The journal retains the original path/existed observation, copied to
+  saved plan.json; publication uses Linux renameat2 with RENAME_NOREPLACE after
+  fsync. Retry never replaces an existing directory, including worker edits
+  made after an interrupted initialization.
+- Install from a checkout or copy the sibling mstate/ and agent_work/ trees.
+  The installer packages templates and protocol under the user's mstate share
+  directory. A standalone source can use a pre-existing workbench; it cannot
+  scaffold a new one without templates.
+- Upload a deposit proof for every registered run when the policy is enabled:
+  `deposits` lists committed regular files under agent_work/scripts, pain-points
+  or kb at the submitted head. Otherwise use an empty list and a nonempty
+  `no_deposit` explanation. Missing evidence blocks enqueue, even if uploads
+  and process exits succeeded. Script indexing and knowledge quality remain
+  worker responsibilities. Deposits belong in the claimed worktree/branch;
+  mstate does not commit them.
+
+Verify in scratch state with:
+`PYTHONDONTWRITEBYTECODE=1 SSTATE=/path/to/sstate python3 -m unittest discover -s dsa-state/tests -p test_generalize.py -v`.
+The [operator guide](../../mstate/README.md) has record examples; the
+[Go conversion plan](../mstate-go-conversion-plan.md) is a plan only.

@@ -3,6 +3,8 @@
 import argparse
 import base64
 import contextlib
+import ctypes
+import errno
 import datetime as dt
 import fcntl
 import hashlib
@@ -148,6 +150,8 @@ def normalize_fields(cfg):
     # Only unversioned compatibility configs inherit the original DSA policy.
     if 'config_version' not in cfg:
         legacy = legacy_instance()
+        legacy.pop('repository', None)
+        legacy['evidence']['agent_work']['required'] = False
         if type(cfg.get('slot_cap')) is int:
             cfg['slot_cap'] = min(cfg['slot_cap'], legacy['slot_cap'])
         for key, value in legacy.items():
@@ -178,6 +182,10 @@ def normalize_fields(cfg):
         if key in cfg:
             require(isinstance(cfg[key], str) and cfg[key].strip() and '\n' not in cfg[key] and '\r' not in cfg[key], 'single-line title required: ' + key)
     ev = cfg['evidence']
+    # Absent policy preserves existing plans; new templates explicitly enable it.
+    deposit = ev.setdefault('agent_work', {'required': False, 'file': 'agent-work.json'})
+    require(isinstance(deposit, dict) and type(deposit.get('required')) is bool, 'agent_work.required must be boolean')
+    require(isinstance(deposit.get('file'), str), 'agent_work.file must be a filename')
     for key in ['allowed_files', 'required_files']:
         require(isinstance(ev[key], list) and all(isinstance(x, str) for x in ev[key]) and len(ev[key]) == len(set(ev[key])), 'unique filename list required: ' + key)
     allowed, required = set(ev['allowed_files']), set(ev['required_files'])
@@ -188,6 +196,9 @@ def normalize_fields(cfg):
     gate, review = ev['gates'], ev['review']
     require(gate['file'] in required and review['file'] in allowed, 'evidence files absent from inventory')
     require(gate['file'] != review['file'] and gate['file'] not in core and review['file'] not in core, 'gate/review files must be distinct from each other and core proof files')
+    require(deposit['file'] not in core | {gate['file'], review['file']}, 'agent_work file must be distinct from other proof files')
+    if deposit['required']:
+        require(deposit['file'] in allowed, 'agent_work file absent from inventory')
     gate_fields = ['sha_field', 'commands_field', 'exit_field', 'command_field', 'log_field']
     for key in gate_fields:
         require(isinstance(gate[key], str) and gate[key].strip(), 'nonempty gate field required: ' + key)
@@ -650,6 +661,80 @@ class Authority:
         boot_id = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
         return old['boot_id'] != boot_id or abs((time.time() - old['wall']) - (clock() - old['boot'])) > 30
 
+    def scaffold_agent_work(self):
+        """Persist the original observation before publishing a complete skeleton."""
+        if 'agent_work' not in self.current:
+            repo = self.cfg.get('repository')
+            if repo:
+                repo = safe(repo)
+                require(repo.is_dir(), 'project repository missing', 5)
+                dest = safe(repo / 'agent_work')
+                require(not dest.exists() or dest.is_dir(), 'agent_work must be a directory', 5)
+                observation = {'path': str(dest), 'existed': dest.exists()}
+            else:
+                require(not self.cfg['evidence']['agent_work']['required'], 'repository required for agent_work initialization', 5)
+                observation = {'path': None, 'existed': None}
+            self.current['agent_work'] = observation
+            self.save()
+        observation = self.current['agent_work']
+        if observation['path'] and not observation['existed']:
+            dest = safe(observation['path'])
+            if not dest.exists():
+                sources = [Path(__file__).resolve().parent.parent / 'agent_work',
+                           Path.home() / '.local/share/mstate/agent_work']
+                source = next((p for p in sources if (p / 'templates').is_dir()), None)
+                require(source is not None, 'agent_work templates unavailable; install the complete distribution', 5)
+                self.file_effect()
+                staging = dest.with_name('.mstate-agent-work-' + self.current['id'])
+                if staging.exists():
+                    shutil.rmtree(safe(staging))
+                shutil.copytree(source / 'templates', staging)
+                shutil.copyfile(source / 'README.md', staging / 'PROTOCOL.md')
+                for path in staging.rglob('*'):
+                    fd = os.open(path, os.O_RDONLY)
+                    try:
+                        os.fsync(fd)
+                    finally:
+                        os.close(fd)
+                fd = os.open(staging, os.O_DIRECTORY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+                # Linux atomic publish without replacing even an empty directory.
+                libc = ctypes.CDLL(None, use_errno=True)
+                result = libc.renameat2(-100, os.fsencode(staging), -100, os.fsencode(dest), 1)
+                if result:
+                    error = ctypes.get_errno()
+                    if error != errno.EEXIST:
+                        raise OSError(error, os.strerror(error), str(dest))
+                    shutil.rmtree(staging)
+                require(safe(dest).is_dir(), 'agent_work must be a directory', 5)
+                fd = os.open(dest.parent, os.O_DIRECTORY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+                self.checkpoint('agent-work-scaffold')
+        return observation
+
+    def validate_agent_work(self, directory, repo, head):
+        policy = self.cfg['evidence']['agent_work']
+        if not policy['required']:
+            return
+        path = directory / policy['file']
+        require(path.is_file(), 'agent_work deposit evidence required for every run', 5)
+        proof = load(path)
+        require(isinstance(proof, dict), 'agent_work deposit evidence must be an object', 5)
+        paths, note = proof.get('deposits'), proof.get('no_deposit')
+        require(isinstance(paths, list) and all(isinstance(p, str) for p in paths), 'agent_work deposits must be a path list', 5)
+        require((bool(paths) and note is None) or (not paths and isinstance(note, str) and note.strip()), 'agent_work deposit paths or explicit no-deposit note required', 5)
+        for name in paths:
+            parts = name.split('/')
+            require(len(parts) >= 3 and parts[0] == 'agent_work' and parts[1] in {'scripts', 'pain-points', 'kb'} and all(p not in {'', '.', '..'} for p in parts), 'invalid agent_work deposit path', 5)
+            entry = git(repo, 'ls-tree', head, '--', name).split('\t', 1)[0]
+            require(entry.startswith(('100644 blob ', '100755 blob ')), 'agent_work deposit must be a committed regular file at submitted head', 5)
+
     def mutate(self, q):
         op = q['op']
         rid = q['request_id']
@@ -658,6 +743,8 @@ class Authority:
             require(not (self.root / 'install.json').exists() or self.current['steps'], 'refusing to overwrite root', 3)
             require(not (self.coord / 'state.db').exists() or self.current['steps'], 'existing state refused', 3)
             require(manifest['plan'] == self.cfg['plan'], 'plan mismatch')
+            agent_work = self.scaffold_agent_work()
+            manifest = dict(manifest, agent_work=agent_work)
             self.effect(['init'])
             self.effect(['plan', 'create', manifest['plan']])
             for c in manifest['chunks']:
@@ -897,6 +984,7 @@ class Authority:
                 self.validate_final(p, m)
                 gate = self.cfg['evidence']['gates']
                 meta, ex, gates = load(p / 'run.json'), load(p / 'exit.json'), load(p / gate['file'])
+                self.validate_agent_work(p, repo, r['head_sha'])
                 require(ex.get('group_empty') is True, 'empty worker group evidence required', 5)
                 require(meta['attempt'] == a['attempt'] and meta['head_sha'] == r['head_sha'] and meta['base_sha'] == r['base_sha'] and ex['code'] == 0, 'failed/wrong-SHA run evidence', 5)
                 require(gates[gate['sha_field']] == r['head_sha'] and gates[gate['commands_field']] and all(x[gate['exit_field']] == gate['success_exit'] and x[gate['command_field']] and x[gate['log_field']] for x in gates[gate['commands_field']]), 'gates incomplete or failed', 5)
@@ -908,6 +996,8 @@ class Authority:
                     sha(dep_sha)
                     require(process(['git', '-C', repo, 'merge-base', '--is-ancestor', dep_sha, r['head_sha']]).returncode == 0, 'pinned dependency absent from submitted head', 5)
                 runs[item['run_id']] = (p, meta)
+            if self.cfg['evidence']['agent_work']['required']:
+                require({run['run_id'] for run in registered} <= set(runs), 'agent_work evidence required for every registered run', 5)
             require(any(meta['phase'] in {'build', 'repair'} for _, meta in runs.values()), 'successful build/repair artifact required', 5)
             build_meta = [meta for _, meta in runs.values() if meta['phase'] in {'build', 'repair'}]
             require(any(meta['brief_sha256'] == r['brief_sha256'] for meta in build_meta), 'submitted producing brief mismatch', 5)

@@ -1,29 +1,28 @@
 # mstate current state
 
-Goal: reusable single-authority coordination across Linux hosts.
-Spec: `/root/briefs/dsa-shared-state-generalize-brief.md`; final pass:
-`/root/briefs/mstate-astra-tweak-brief.md`.
-Status: final pass complete; ready for Twin to land. Independent confirmation
-NITS: no blocker, landable as is; one optional paragraph-wrapping nit remains.
+Goal: agent_work initialization/completion evidence, a Go conversion plan, and
+repo language policy. Spec: `/root/briefs/mstate-agentwork-goplan-brief.md`.
+Status: complete on `feat/mstate-agent-work`; ready for Twin to land.
 
 Done:
-- Generalization ee7f82d, repair b8ae183, knowledge/handoff 6be376c.
-- Independent Opus confirmation PASS on b8ae183; prior suite 49 PASS.
-- Tweak commit 01c475d rejects remote-command option terminators before state writes,
-  adds regression coverage, and documents diagnostic lock-directory creation.
-- Exact changed source passed a synthetic lab-to-vm1 SSH claim/retry/heartbeat/
-  competing-claim/stop/stale-heartbeat cycle using temporary copies/configs.
+- 79b85fd: implementation, installer packaging, both example policies, tests,
+  Go conversion plan and repo language note. Go conversion remains plan only.
+- Independent Claude Opus review NITS, no blockers, on 79b85fd; 22 focused
+  tests PASS (51.6s). Report: `mstate-agentwork.review.md` in the run folder.
+- 4ad11f0: durable knowledge, indexed harness and documentation of review nits.
+- Final full synthetic suite: 61 tests PASS (229.211s), exit 0; diff check PASS.
+  sstate unchanged; main remains 371efb0 with its pre-existing pycache only.
 
-Verification: 50 tests PASS (145.109s), focused DSA equivalence and Atlas PASS,
-real SSH cycle PASS. Independent Opus review: NITS, no blocker; 11 focused tests
-PASS. Repair 2f8ae1c names the lock file; knowledge commit 36ee7f5 records
-durable findings. Fresh confirmation of 36ee7f5: NITS, landable as is; paragraph
-wrapping remains optional. Reports: `/root/runs/dsa-ch456/mstate-tweak.*`.
+In progress: none. Full suite and reviewer exited 0; no background work remains.
+Next: Twin lands the reviewed branch separately. No merge or push performed.
+Open decisions: no blockers. Optional hardening: deposit paths need not differ
+from base; quality/completeness remain worker attestations. Other minor review
+notes are retained in the report. Live adoption and Go implementation need
+separate briefs; this change modifies no live plan/config or installation.
 
-In progress: none. All test/review runs exited 0; no background work remains.
-Next: Twin lands the reviewed branch separately; Nick supplies adoption inputs.
-Open decisions: Nick owns live adoption inputs and protocol approval. Uninitialized
-status/doctor directory creation is documented; changing it is outside this pass.
-Resume: `/root/Software/lab-tools`, branch `feat/dsa-state`. Check
-`/root/runs/dsa-ch456/mstate-tweak.*`; the checks driver writes per-check exits. Temporary review worktrees are cleaned.
-No main merge, push, production installation, DSA edits or adoption is authorized.
+Resume: worktrees are cleaned after completion. Recreate from
+`/root/Software/lab-tools` with
+`git worktree add /root/Software/lab-tools-mstate-agent-work feat/mstate-agent-work`.
+Results and per-check logs/exits: `/root/runs/dsa-ch456/mstate-agentwork.*`.
+If resuming this completed item, read the result and review, not a launcher;
+there is no run to restart.

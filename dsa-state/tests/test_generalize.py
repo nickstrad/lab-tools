@@ -20,6 +20,9 @@ class GeneralityTests(unittest.TestCase):
         self.path = Path(self.temp.name)
         self.cfg = d.load(EXAMPLES / 'new-project/config.json')
         self.cfg.update(root=str(self.path / 'authority'), local_root=str(self.path / 'client'), sstate=SSTATE)
+        self.repo = self.path / 'project'
+        self.repo.mkdir()
+        self.cfg['repository'] = str(self.repo)
         self.a = d.Authority(self.cfg)
 
     def q(self, op, peer='lead', **kwargs):
@@ -35,9 +38,17 @@ class GeneralityTests(unittest.TestCase):
         return q, receipt
 
     def test_template_claim_heartbeat_enqueue(self):
+        self.enqueue_cycle()
+
+    def enqueue_cycle(self, proof='no-deposit', deposit_file=False):
         self.init()
         repo = self.path / 'repo'; self.cfg['repository'] = str(repo)
         subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+        if deposit_file:
+            target = repo / 'agent_work/kb/insight.md'
+            target.parent.mkdir(parents=True)
+            target.write_text('Fictional reusable insight, Fixture, 2026-12-07 UTC.\n')
+            subprocess.run(['git', '-C', str(repo), 'add', '.'], check=True)
         subprocess.run(['git', '-C', str(repo), '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', 'fixture'], check=True)
         head = d.git(repo, 'rev-parse', 'HEAD')
         q, receipt = self.claim()
@@ -54,6 +65,8 @@ class GeneralityTests(unittest.TestCase):
             p = self.a.root / 'incoming/worker-a' / uid(); p.mkdir(parents=True)
             for name in self.cfg['evidence']['required_files']:
                 (p / name).write_text('fictional')
+            if proof is not None:
+                d.put(p / 'agent-work.json', {'deposits': [], 'no_deposit': 'Synthetic run; no reusable findings.'} if proof == 'no-deposit' else proof)
             (p / 'brief.md').write_bytes(body)
             meta = dict(chunk=q['chunk'], attempt=q['attempt'], run_id=run_id, host='worker-a', phase=phase, head_sha=head, base_sha=head, brief_id=run_id, brief_sha256=brief['sha256'], seat=seat, company=company)
             d.put(p / 'run.json', meta)
@@ -76,6 +89,82 @@ class GeneralityTests(unittest.TestCase):
         self.assertEqual(result['state'],'pending')
         self.assertEqual(self.q('queue')['entries'][0]['request']['chunk'], 'task-001')
 
+    def test_init_scaffolds_agent_work_and_records_original_observation(self):
+        self.init()
+        dest = self.repo / 'agent_work'
+        for name in ['kb', 'pain-points', 'questions', 'scripts', 'side-quests']:
+            self.assertTrue((dest / name).is_dir(), name)
+        for name in ['README.md', 'COORDINATION.md', 'PROTOCOL.md']:
+            self.assertTrue((dest / name).is_file(), name)
+        self.assertEqual(d.load(self.a.root / 'plan.json')['agent_work'],
+                         {'path': str(dest), 'existed': False})
+
+    def test_init_preserves_existing_agent_work_entirely(self):
+        dest = self.repo / 'agent_work'; dest.mkdir()
+        (dest / 'README.md').write_text('owner content')
+        self.init()
+        self.assertEqual(list(dest.iterdir()), [dest / 'README.md'])
+        self.assertEqual((dest / 'README.md').read_text(), 'owner content')
+        self.assertTrue(d.load(self.a.root / 'plan.json')['agent_work']['existed'])
+
+    def test_scaffold_retry_retains_original_observation(self):
+        request = dict(op='init', host='lead', request_id=uid(), manifest=d.load(EXAMPLES / 'new-project/plan.json'))
+        def crash(label):
+            if label == 'agent-work-scaffold':
+                raise d.Error('synthetic crash', 4)
+        with patch.object(self.a, 'checkpoint', side_effect=crash):
+            with self.assertRaises(d.Error): self.a.handle(request)
+        dest = self.repo / 'agent_work'
+        (dest / 'README.md').write_text('worker edit after scaffold')
+        self.a.handle(request)
+        self.assertFalse(d.load(self.a.root / 'plan.json')['agent_work']['existed'])
+        self.assertEqual((dest / 'README.md').read_text(), 'worker edit after scaffold')
+
+    def test_enqueue_requires_deposit_evidence(self):
+        with self.assertRaisesRegex(d.Error, 'agent_work deposit evidence required'):
+            self.enqueue_cycle(proof=None)
+
+    def test_enqueue_rejects_blank_no_deposit_note(self):
+        with self.assertRaisesRegex(d.Error, 'explicit no-deposit note'):
+            self.enqueue_cycle(proof={'deposits': [], 'no_deposit': '   '})
+
+    def test_enqueue_accepts_committed_deposit(self):
+        self.enqueue_cycle(proof={'deposits': ['agent_work/kb/insight.md']}, deposit_file=True)
+
+    def test_enqueue_rejects_missing_deposit_file_at_head(self):
+        with self.assertRaisesRegex(d.Error, 'committed regular file'):
+            self.enqueue_cycle(proof={'deposits': ['agent_work/kb/missing.md']})
+
+    def test_enqueue_can_disable_deposit_requirement(self):
+        self.cfg['evidence']['agent_work']['required'] = False
+        self.enqueue_cycle(proof=None)
+
+    def test_deposit_paths_cannot_escape_allowed_folders(self):
+        for name in ['../outside', 'agent_work/kb/../../outside',
+                     'agent_work/questions/question.md', 'agent_work/kb//entry.md',
+                     '/agent_work/kb/entry.md']:
+            with self.subTest(path=name):
+                d.put(self.path / 'agent-work.json', {'deposits': [name]})
+                with self.assertRaisesRegex(d.Error, 'invalid agent_work deposit path'):
+                    self.a.validate_agent_work(self.path, self.repo, 'a' * 40)
+
+    def test_absent_policy_preserves_existing_versioned_configuration(self):
+        self.cfg['evidence'].pop('agent_work')
+        d.normalize(self.cfg)
+        self.assertFalse(self.cfg['evidence']['agent_work']['required'])
+
+    def test_agent_work_policy_validation(self):
+        for policy in [{'required': 'yes', 'file': 'agent-work.json'},
+                       {'required': True, 'file': 'missing.json'},
+                       {'required': True, 'file': 'run.json'}]:
+            with self.subTest(policy=policy):
+                cfg = copy.deepcopy(self.cfg); cfg['evidence']['agent_work'] = policy
+                with self.assertRaises(d.Error): d.normalize(cfg)
+        self.cfg.pop('repository')
+        with self.assertRaisesRegex(d.Error, 'repository required'):
+            self.init()
+        self.assertFalse((self.a.coord / 'state.db').exists())
+
     def test_more_than_three_slots_and_multiple_workers(self):
         for name in ['worker-b','worker-c']:
             self.cfg['hosts'][name] = copy.deepcopy(self.cfg['hosts']['worker-a'])
@@ -95,6 +184,8 @@ class GeneralityTests(unittest.TestCase):
         legacy = {'host':'vm1','root':str(self.path/'old'),'local_root':str(self.path/'old-client'),'sstate':SSTATE}
         normalized = d.normalize(legacy)
         expected = d.load(EXAMPLES/'dsa-ch456/config.json')
+        expected['evidence']['agent_work']['required'] = False
+        self.assertNotIn('repository', normalized)
         for key in ['plan','authority','hosts','chunk_pattern','slot_cap','ttl','control_ttl','safety_margin','evidence','remote_peer']:
             self.assertEqual(normalized[key], expected[key], key)
         for seat, family in [('claude-opus-5-5','opus'),('opus 5.5','opus'),('gpt-6.1-sol','sol'),('muse-wonder-full-1.0','wonder-full')]:
@@ -176,6 +267,7 @@ class GeneralityTests(unittest.TestCase):
         self.assertEqual(self.cfg['slot_cap'],5)
 
     def test_standalone_generic_source_needs_no_dsa_instance(self):
+        (self.repo / 'agent_work').mkdir()  # Standalone deployments may use an existing workbench.
         tool = self.path/'standalone.py'; tool.write_bytes(Path(d.__file__).read_bytes())
         home=self.path/'isolated-home'; home.mkdir()
         env=dict(os.environ,HOME=str(home),PYTHONDONTWRITEBYTECODE='1')
@@ -212,13 +304,14 @@ class GeneralityTests(unittest.TestCase):
         home = self.path/'home'; home.mkdir()
         tool = Path(d.__file__).parent
         env = dict(os.environ, HOME=str(home), PYTHONDONTWRITEBYTECODE='1')
-        result=subprocess.run(['python3',str(tool/'install.py'),'--config-source',str(EXAMPLES/'new-project/config.json'),'--host','lead'],env=env,capture_output=True)
+        result=subprocess.run(['python3',str(tool/'install.py'),'--config-source',str(EXAMPLES/'new-project/config.json'),'--host','lead','--repository',str(self.repo)],env=env,capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertFalse(Path(self.cfg['root']).exists())
         cfg=d.load(home/'.config/mstate/config.json'); cfg['sstate']=SSTATE; cfg['root']=str(self.path/'installed'); cfg['local_root']=str(self.path/'installed-client')
         d.put(home/'.config/mstate/config.json',cfg)
         result=subprocess.run([str(home/'.local/bin/mstate'),'init','--plan-file',str(EXAMPLES/'new-project/plan.json')],env=env,capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr)
+        self.assertTrue((self.repo / 'agent_work/COORDINATION.md').is_file())
         # Alias must use its original config location, even though it executes mstate.
         legacy=home/'.config/dsa-state/config.json'; legacy.parent.mkdir(parents=True)
         d.put(legacy,dict(host='vm1',root=str(self.path/'legacy'),local_root=str(self.path/'legacy-client'),sstate=SSTATE))

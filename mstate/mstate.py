@@ -30,9 +30,24 @@ def instance_path():
                   Path.home() / '.local/share/mstate/dsa-ch456.json']
     return next((p for p in candidates if p.is_file()), candidates[0])
 
-PIN = json.loads(instance_path().read_text())['sstate_revision']
-FILES = set(json.loads(instance_path().read_text())['evidence']['allowed_files'])
-REQUIRED = set(json.loads(instance_path().read_text())['evidence']['required_files'])
+def legacy_instance():
+    path = instance_path()
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError) as e:
+        raise Error('DSA compatibility config unavailable: ' + str(path)) from e
+
+
+def __getattr__(name):
+    # Retain the old Python testing interface without loading a project at import.
+    if name == 'PIN':
+        return legacy_instance()['sstate_revision']
+    if name in {'FILES', 'REQUIRED'}:
+        key = 'allowed_files' if name == 'FILES' else 'required_files'
+        return set(legacy_instance()['evidence'][key])
+    raise AttributeError(name)
+
+
 LEAD = {'init', 'brief-put', 'admit', 'decide', 'recover', 'export', 'resolve-request', 'reconcile-clock'}
 READS = {'status', 'events', 'queue', 'brief-get', 'doctor'}
 
@@ -98,42 +113,109 @@ def chunk(s, cfg):
     return s
 
 
+def regex(pattern, label):
+    require(isinstance(pattern, str) and pattern, 'nonempty regex required: ' + label)
+    try:
+        re.compile(pattern, re.ASCII)
+    except re.error as e:
+        raise Error('invalid regex for ' + label + ': ' + str(e)) from e
+
+
+def transport(spec, worker, workers, cfg):
+    destination = spec.get('destination')
+    require(isinstance(destination, str) and re.fullmatch(r'[a-zA-Z0-9_.@:-]+', destination) and not destination.startswith('-'), 'invalid SSH destination for ' + worker)
+    known_hosts = spec.get('known_hosts')
+    require(isinstance(known_hosts, str) and known_hosts, 'pinned known-hosts file required for ' + worker)
+    spec['known_hosts'] = os.path.expanduser(known_hosts)
+    require(Path(spec['known_hosts']).is_absolute(), 'absolute pinned known-hosts file required for ' + worker)
+    command = spec.get('remote_command')
+    require(isinstance(command, list) and command and all(isinstance(x, str) and x for x in command) and Path(command[0]).is_absolute(), 'absolute remote command argv required for ' + worker)
+    bound = command[-2:] == ['--peer', worker] and command.count('--peer') == 1
+    fallback = len(workers) == 1 and cfg.get('remote_peer') == worker and '--peer' not in command
+    require(bound or fallback, 'remote command must bind --peer ' + worker)
+    require('serve-stdio' in command, 'remote command must invoke serve-stdio for ' + worker)
+
+
 def normalize(cfg):
-    # Old dsa-state configs intentionally retain the original instance defaults.
-    # New configs are complete and have no implicit project policy.
+    try:
+        return normalize_fields(cfg)
+    except (KeyError, TypeError, AttributeError) as e:
+        raise Error('invalid configuration: ' + str(e)) from e
+
+
+def normalize_fields(cfg):
+    # Only unversioned compatibility configs inherit the original DSA policy.
     if 'config_version' not in cfg:
-        legacy = load(instance_path())
+        legacy = legacy_instance()
+        if type(cfg.get('slot_cap')) is int:
+            cfg['slot_cap'] = min(cfg['slot_cap'], legacy['slot_cap'])
         for key, value in legacy.items():
             cfg.setdefault(key, value)
-    require(cfg['config_version'] == 1, 'unsupported config version')
-    slug(cfg['plan']); host(cfg['host'], cfg)
+    require(type(cfg['config_version']) is int and cfg['config_version'] == 1, 'unsupported config version')
+    slug(cfg['plan'])
+    require(isinstance(cfg['hosts'], dict) and cfg['hosts'], 'host registry required')
+    for name, spec in cfg['hosts'].items():
+        slug(name)
+        require(isinstance(spec, dict) and spec.get('role') in {'authority', 'worker'}, 'invalid host role')
+    host(cfg['host'], cfg)
     require([h for h, spec in cfg['hosts'].items() if spec['role'] == 'authority'] == [cfg['authority']], 'exactly one authority required')
-    for h, spec in cfg['hosts'].items():
-        slug(h)
-        require(spec['role'] in {'authority', 'worker'}, 'invalid host role')
+    workers = [h for h, spec in cfg['hosts'].items() if spec['role'] == 'worker']
+    if cfg.get('remote_peer') is not None:
+        require(cfg['remote_peer'] in workers, 'remote_peer must name a configured worker')
+    for name in workers:
+        transport(cfg['hosts'][name], name, workers, cfg)
+    if cfg['host'] in workers:
+        for key in ['destination', 'known_hosts', 'remote_command']:
+            cfg.setdefault(key, cfg['hosts'][cfg['host']][key])
+        transport(cfg, cfg['host'], workers, cfg)
     for key in ['ttl', 'control_ttl', 'slot_cap', 'safety_margin']:
         require(type(cfg[key]) is int and cfg[key] > 0, 'positive integer required: ' + key)
-    require(cfg.get('test_margin', cfg['safety_margin']) < cfg['ttl'], 'safety margin must be below TTL')
-    re.compile(cfg['chunk_pattern'], re.ASCII)
+    margin = cfg.get('test_margin', cfg['safety_margin'])
+    require(isinstance(margin, (int, float)) and 0 < margin < cfg['ttl'], 'safety margin must be positive and below TTL')
+    regex(cfg['chunk_pattern'], 'chunk_pattern')
+    for key in ['board_title', 'cache_title']:
+        if key in cfg:
+            require(isinstance(cfg[key], str) and cfg[key].strip() and '\n' not in cfg[key] and '\r' not in cfg[key], 'single-line title required: ' + key)
     ev = cfg['evidence']
+    for key in ['allowed_files', 'required_files']:
+        require(isinstance(ev[key], list) and all(isinstance(x, str) for x in ev[key]) and len(ev[key]) == len(set(ev[key])), 'unique filename list required: ' + key)
     allowed, required = set(ev['allowed_files']), set(ev['required_files'])
     core = {'brief.md', 'launch.sh', 'run.json', 'run.log', 'result.md', 'exit.json'}
     require(core <= required <= allowed, 'core proof artifacts must be required')
     for name in allowed:
         require(re.fullmatch(r'[a-z0-9][a-z0-9._-]{0,63}', name, re.ASCII) and name not in {'.', '..', 'manifest.json'}, 'unsafe artifact name')
-    require(ev['gates']['file'] in required and ev['review']['file'] in allowed, 'evidence files absent from inventory')
-    require(ev['review']['accepted_verdicts'], 'accepted verdicts required')
+    gate, review = ev['gates'], ev['review']
+    require(gate['file'] in required and review['file'] in allowed, 'evidence files absent from inventory')
+    require(gate['file'] != review['file'] and gate['file'] not in core and review['file'] not in core, 'gate/review files must be distinct from each other and core proof files')
+    gate_fields = ['sha_field', 'commands_field', 'exit_field', 'command_field', 'log_field']
+    for key in gate_fields:
+        require(isinstance(gate[key], str) and gate[key].strip(), 'nonempty gate field required: ' + key)
+    require(gate['sha_field'] != gate['commands_field'], 'gate SHA and command fields must differ')
+    require(len({gate[k] for k in ['exit_field', 'command_field', 'log_field']}) == 3, 'gate command fields must differ')
+    require(type(gate['success_exit']) is int and 0 <= gate['success_exit'] <= 255, 'gate success_exit must be an integer exit code')
+    for key in ['sha_field', 'verdict_field']:
+        require(isinstance(review[key], str) and review[key].strip() and review[key] not in {'run_id', 'seat', 'company'}, 'invalid review field: ' + key)
+    require(review['sha_field'] != review['verdict_field'], 'review SHA and verdict fields must differ')
+    verdicts = review['accepted_verdicts']
+    require(isinstance(verdicts, list) and verdicts and all(isinstance(v, str) and v.strip() for v in verdicts), 'accepted verdict strings required')
+    seats = ev['seats']
+    require(isinstance(seats, dict) and seats, 'seat policy required')
+    for family, spec in seats.items():
+        slug(family)
+        require(isinstance(spec['company'], str) and spec['company'].strip(), 'seat company required')
+        require(isinstance(spec['patterns'], list) and spec['patterns'], 'seat patterns required')
+        for pattern in spec['patterns']:
+            regex(pattern, 'seat ' + family)
+    pairing = ev['review_pairing']
+    require(type(pairing['different_company']) is bool and isinstance(pairing['exceptions'], dict), 'invalid review pairing policy')
+    for family, reviewers in pairing['exceptions'].items():
+        require(family in seats and isinstance(reviewers, list) and reviewers and all(isinstance(x, str) and x in seats for x in reviewers), 'pairing must reference configured seat families')
     if cfg.get('gates_lock'):
         cfg['gates_lock'] = os.path.expanduser(cfg['gates_lock'])
     safe(cfg['root']); safe(cfg['local_root'])
     require(Path(cfg['root']).is_absolute() and Path(cfg['local_root']).is_absolute(), 'absolute state roots required')
-    if cfg['host'] != cfg['authority']:
-        for key in ['destination', 'known_hosts', 'remote_command']:
-            cfg.setdefault(key, cfg['hosts'][cfg['host']].get(key))
-        require(isinstance(cfg['destination'], str) and re.fullmatch(r'[a-zA-Z0-9_.@:-]+', cfg['destination']) and not cfg['destination'].startswith('-'), 'invalid SSH destination')
-        require(isinstance(cfg['known_hosts'], str) and Path(cfg['known_hosts']).is_absolute(), 'absolute pinned known-hosts file required')
-        command = cfg['remote_command']
-        require(isinstance(command, list) and command and all(isinstance(x, str) and x for x in command) and Path(command[0]).is_absolute(), 'absolute remote command argv required')
+    require(isinstance(cfg['sstate'], str) and Path(cfg['sstate']).is_absolute(), 'absolute sstate path required')
+    require(isinstance(cfg['sstate_revision'], str) and cfg['sstate_revision'].strip(), 'sstate revision required')
     return cfg
 
 
@@ -904,7 +986,7 @@ class Authority:
             require(p.is_file() and stat.S_ISREG(p.stat().st_mode), 'nonregular artifact', 5)
             require(p.stat().st_size <= 64 * 1024 * 1024, 'artifact exceeds 64 MiB limit', 5)
             b = p.read_bytes()
-            require(b'DSA_FIXTURE_SECRET_' not in b, 'unsanitized fixture secret marker', 5)
+            require(b'DSA_FIXTURE_SECRET_' not in b and b'MSTATE_FIXTURE_SECRET_' not in b, 'unsanitized fixture secret marker', 5)
             require(len(b) == v['bytes'] and digest(b) == v['sha256'], 'artifact checksum mismatch: ' + name, 5)
         require((directory / 'result.md').stat().st_size > 0, 'empty result report', 5)
 
@@ -939,7 +1021,7 @@ class Authority:
         p.mkdir(parents=True)
         status = self.read({'op': 'status'})
         events = self.ss('events', '--limit', '0')
-        replace(p / 'BOARD.md', ('# DSA board\n\nAuthority UTC: ' + status['authority_utc'] + '\nEvent watermark: ' + str(status['event_watermark']) + '\n\n' + '\n'.join(c['slug'] + ': ' + c['status'] + ('; ' + c['lease']['holder'] + '; expires ' + c['lease']['expires_at'] if c['lease'] else '') for c in status['chunks']) + '\n').encode())
+        replace(p / 'BOARD.md', ('# ' + self.cfg.get('board_title', 'Work board') + '\n\nAuthority UTC: ' + status['authority_utc'] + '\nEvent watermark: ' + str(status['event_watermark']) + '\n\n' + '\n'.join(c['slug'] + ': ' + c['status'] + ('; ' + c['lease']['holder'] + '; expires ' + c['lease']['expires_at'] if c['lease'] else '') for c in status['chunks']) + '\n').encode())
         replace(p / 'QUEUE.md', ('# Landing queue\n\nAuthority UTC: ' + utc() + '\n\n' + '\n'.join(e['request']['chunk'] + ': ' + e['decision']['state'] + '; ' + e['request']['head_sha'] for e in self.queue_entries()) + '\n').encode())
         put(p / 'status.json', status)
         put(p / 'events.json', events)
@@ -1029,7 +1111,7 @@ class Client:
         p = self.local / 'cache' / generation
         put(p / 'status.json', status)
         put(p / 'events.json', events)
-        board = '# Cached DSA board\n\nAuthority UTC: ' + status['authority_utc'] + '\nEvent watermark: ' + str(status['event_watermark']) + '\n\n'
+        board = '# ' + self.cfg.get('cache_title', 'Cached work board') + '\n\nAuthority UTC: ' + status['authority_utc'] + '\nEvent watermark: ' + str(status['event_watermark']) + '\n\n'
         board += '\n'.join(c['slug'] + ': ' + c['status'] for c in status['chunks']) + '\n'
         replace(p / 'BOARD.md', board.encode())
         replace(p / 'QUEUE.md', ('# Cached queue\n\n' + json.dumps(status['queue'], indent=2) + '\n').encode())
@@ -1208,7 +1290,7 @@ def guardian(read_fd, write_fd, argv, cwd, directory, deadline, cleanup=None):
     signal.signal(signal.SIGUSR1, explicit_stop)
     try:
         with open(directory / 'run.log', 'wb') as log:
-            worker_env = dict(os.environ, DSA_STATE_RUN_DIR=str(directory))
+            worker_env = dict(os.environ, MSTATE_RUN_DIR=str(directory), DSA_STATE_RUN_DIR=str(directory))
             child = subprocess.Popen(argv, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, close_fds=True, env=worker_env, preexec_fn=lambda: signal.signal(signal.SIGTERM, signal.SIG_DFL))
             statline = Path('/proc/' + str(child.pid) + '/stat').read_text()
             guardian_stat = Path('/proc/self/stat').read_text()
@@ -1471,7 +1553,7 @@ def main():
             require(len(content) <= 2 * 1024 * 1024, 'RPC payload exceeds limit')
             q = json.loads(content)
             session = ident(q['test_session'])
-            cfg = {'host': 'vm1', 'root': '/tmp/dsa-state-tests/' + session + '/authority', 'plan': 'fictional', 'sstate': '/root/.local/bin/sstate', 'sstate_revision': PIN, 'ttl': 10, 'test_margin': 1}
+            cfg = {'host': 'vm1', 'root': '/tmp/dsa-state-tests/' + session + '/authority', 'plan': 'fictional', 'sstate': '/root/.local/bin/sstate', 'sstate_revision': legacy_instance()['sstate_revision'], 'ttl': 10, 'test_margin': 1}
             q['host'] = 'lab'
             result = Authority(cfg).handle(q)
         else:
@@ -1481,6 +1563,8 @@ def main():
             content = sys.stdin.buffer.read(2 * 1024 * 1024 + 1)
             require(len(content) <= 2 * 1024 * 1024, 'RPC payload exceeds limit')
             q = json.loads(content)
+            workers = [h for h, spec in cfg['hosts'].items() if spec['role'] == 'worker']
+            require(args.peer or len(workers) == 1, 'explicit --peer required with multiple workers', 3)
             peer = args.peer or cfg.get('remote_peer')
             require(peer != cfg['authority'] and peer in cfg['hosts'], 'configured worker peer required', 3)
             q['host'] = peer

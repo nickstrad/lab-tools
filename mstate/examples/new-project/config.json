@@ -87,5 +87,7 @@
       "different_company": true,
       "exceptions": {}
     }
-  }
+  },
+  "board_title": "Atlas release work",
+  "cache_title": "Cached Atlas release work"
 }

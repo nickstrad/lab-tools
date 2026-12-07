@@ -78,7 +78,8 @@ class GeneralityTests(unittest.TestCase):
 
     def test_more_than_three_slots_and_multiple_workers(self):
         for name in ['worker-b','worker-c']:
-            self.cfg['hosts'][name] = dict(self.cfg['hosts']['worker-a'])
+            self.cfg['hosts'][name] = copy.deepcopy(self.cfg['hosts']['worker-a'])
+            self.cfg['hosts'][name]['remote_command'][-1] = name
         self.init(dict(plan=self.cfg['plan'],chunks=[dict(id='task-%03d' % i) for i in range(1,7)]))
         for i in range(1,6):
             self.claim('task-%03d' % i, ['worker-a','worker-b','worker-c'][i % 3])
@@ -102,12 +103,13 @@ class GeneralityTests(unittest.TestCase):
     def test_rpc_binds_each_worker_and_rejects_authority_peer(self):
         import io
         from types import SimpleNamespace
-        self.cfg['hosts']['worker-b'] = dict(self.cfg['hosts']['worker-a'])
+        self.cfg['hosts']['worker-b'] = copy.deepcopy(self.cfg['hosts']['worker-a'])
+        self.cfg['hosts']['worker-b']['remote_command'][-1] = 'worker-b'
         self.init()
         config = self.path / 'server.json'; d.put(config, self.cfg)
         wire = dict(op='note', host='lead', chunk='task-001', text='synthetic RPC', request_id=uid())
         def invoke(peer, request):
-            argv = ['mstate', '--config', str(config), 'serve-stdio', '--peer', peer]
+            argv = ['mstate', '--config', str(config), 'serve-stdio'] + (['--peer', peer] if peer else [])
             with patch.object(d.sys, 'argv', argv), patch.object(d.sys, 'stdin', SimpleNamespace(buffer=io.BytesIO(d.data(request)))), patch.object(d.sys, 'stdout', io.StringIO()):
                 return d.main()
         self.assertEqual(invoke('worker-b', wire), 0)
@@ -116,6 +118,7 @@ class GeneralityTests(unittest.TestCase):
         self.assertEqual(invoke('worker-b', dict(op='export',host='lead',request_id=uid())), 3)
         self.assertEqual(invoke('lead', wire), 3)
         self.assertEqual(invoke('unknown', wire), 3)
+        self.assertEqual(invoke(None, wire), 3)
 
     def test_invalid_configuration_fails_before_state_creation(self):
         for field, value in [('slot_cap',0),('ttl',0),('authority','worker-a'),('chunk_pattern','[')]:
@@ -126,6 +129,68 @@ class GeneralityTests(unittest.TestCase):
         with self.assertRaises(d.Error):
             d.normalize(cfg)
         self.assertFalse(self.a.coord.exists())
+
+    def test_policy_validation_rejects_errors_before_writes(self):
+        def bad_pattern(c): c['evidence']['seats']['maker']['patterns'] = ['[']
+        def bad_company(c): c['evidence']['seats']['maker']['company'] = None
+        def bad_pair(c): c['evidence']['review_pairing']['exceptions'] = {'maker':['missing']}
+        def bad_peer(c): c['remote_peer'] = 'lead'
+        def bad_exit(c): c['evidence']['gates']['success_exit'] = '0'
+        def bad_files(c): c['evidence']['review']['file'] = c['evidence']['gates']['file']
+        def bad_transport(c): c['hosts']['worker-a'].pop('destination')
+        def bad_binding(c): c['hosts']['worker-a']['remote_command'][-1] = 'worker-b'
+        def bad_field(c): c['evidence']['review']['sha_field'] = 4
+        for mutate in [bad_pattern,bad_company,bad_pair,bad_peer,bad_exit,bad_files,bad_transport,bad_binding,bad_field]:
+            with self.subTest(mutate=mutate.__name__):
+                cfg=copy.deepcopy(self.cfg); mutate(cfg)
+                with self.assertRaises(d.Error): d.normalize(cfg)
+        cfg=copy.deepcopy(self.cfg)
+        cfg['hosts']['worker-b']=copy.deepcopy(cfg['hosts']['worker-a'])
+        cfg['hosts']['worker-b']['remote_command']=['/tmp/mstate','serve-stdio']
+        with self.assertRaises(d.Error): d.normalize(cfg)
+        self.assertFalse(self.a.coord.exists())
+
+    def test_legacy_tilde_transport_and_capacity_are_preserved(self):
+        cfg = dict(host='lab', root=str(self.path/'old'), local_root=str(self.path/'old-client'), known_hosts='~/.ssh/pinned', slot_cap=8)
+        d.normalize(cfg)
+        self.assertEqual(cfg['slot_cap'],3)
+        self.assertEqual(cfg['known_hosts'], str(Path.home()/'.ssh/pinned'))
+        self.assertEqual(cfg['board_title'],'DSA board')
+        self.assertEqual(cfg['cache_title'],'Cached DSA board')
+        self.assertEqual(self.cfg['slot_cap'],5)
+
+    def test_standalone_generic_source_needs_no_dsa_instance(self):
+        tool = self.path/'standalone.py'; tool.write_bytes(Path(d.__file__).read_bytes())
+        home=self.path/'isolated-home'; home.mkdir()
+        env=dict(os.environ,HOME=str(home),PYTHONDONTWRITEBYTECODE='1')
+        result=subprocess.run(['python3',str(tool),'--help'],env=env,capture_output=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+        config=self.path/'standalone.json'; d.put(config,self.cfg)
+        result=subprocess.run(['python3',str(tool),'--config',str(config),'init','--plan-file',str(EXAMPLES/'new-project/plan.json')],env=env,capture_output=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+        legacy=self.path/'missing-legacy.json'; d.put(legacy,dict(host='vm1',root=str(self.path/'unused')))
+        result=subprocess.run(['python3',str(tool),'--config',str(legacy),'status'],env=env,capture_output=True)
+        self.assertEqual(result.returncode,1)
+        self.assertNotIn(b'Traceback',result.stderr)
+        self.assertIn('compatibility config unavailable',json.loads(result.stdout)['error'])
+
+    def test_installer_unknown_host_is_clean_and_legacy_metadata_refreshes(self):
+        import hashlib
+        home=self.path/'install-home'; home.mkdir()
+        env=dict(os.environ,HOME=str(home),PYTHONDONTWRITEBYTECODE='1')
+        tool=Path(d.__file__).parent
+        result=subprocess.run(['python3',str(tool/'install.py'),'--config-source',str(EXAMPLES/'new-project/config.json'),'--host','worker-q'],env=env,capture_output=True)
+        self.assertEqual(result.returncode,1)
+        self.assertNotIn(b'Traceback',result.stderr)
+        self.assertIn('unknown installation host',json.loads(result.stdout)['error'])
+        self.assertFalse((home/'.local').exists())
+        old=home/'.local/share/dsa-state/install.json'; old.parent.mkdir(parents=True); old.write_text('{}')
+        result=subprocess.run(['python3',str(tool.parent/'dsa-state/install.py'),'--host','lab','--root',str(self.path/'never-created'),'--sstate-revision','fixture-pin'],env=env,capture_output=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+        meta=d.load(old)
+        self.assertEqual(meta,d.load(home/'.local/share/mstate/install.json'))
+        self.assertEqual(meta['alias_sha256'],hashlib.sha256((home/'.local/bin/dsa-state').read_bytes()).hexdigest())
+        self.assertFalse((self.path/'never-created').exists())
 
     def test_install_and_compatibility_alias_are_inert(self):
         home = self.path/'home'; home.mkdir()

@@ -143,5 +143,7 @@
       }
     }
   },
-  "gates_lock": "~/runs/dsa-ch456/gates.lock"
+  "gates_lock": "~/runs/dsa-ch456/gates.lock",
+  "board_title": "DSA board",
+  "cache_title": "Cached DSA board"
 }

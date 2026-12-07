@@ -34,5 +34,6 @@ python3 dsa-state/install.py --host lab --sstate-revision cc66134584108f800717aa
 Keep both `dsa-state/` and `mstate/` when copying source for the compatibility
 installer. It installs the shared implementation and compatibility policy, and
 preserves existing `~/.config/dsa-state/config.json` bytes. `DSA_STATE_CONFIG`
-and `--config` still work. The command alias chooses the original config path.
+and `--config` still work. Legacy install metadata is refreshed at its old path
+and the new mstate path; both identify implementation and alias hashes. The command alias chooses the original config path.
 No production install, initialization or worker migration is part of this pass.

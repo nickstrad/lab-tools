@@ -42,7 +42,10 @@ python3 mstate/install.py --config-source /path/to/project-config.json --host wo
 ```
 
 The installer installs `~/.local/bin/mstate`, the `dsa-state` alias, compatibility
-policy, and SHA256/revision metadata in `~/.local/share/mstate/`. It creates
+policy, and SHA256/revision metadata in `~/.local/share/mstate/`. Metadata records both
+the implementation hash and alias hash. A compatibility installation with
+`--legacy` also refreshes `~/.local/share/dsa-state/install.json`, replacing any
+stale metadata from an earlier dsa-state install. It creates
 `~/.config/mstate/config.json` only if absent. It sets the local state path to
 `~/runs/PLAN/shared-state`, the local sstate path to `~/.local/bin/sstate`, and
 the worker's known-hosts path under `~/.ssh/`. Inspect the resulting config
@@ -64,8 +67,12 @@ Installation never initializes a plan or changes existing state/config.
    give each plan a separate config and include `--config /absolute/file` before
    `serve-stdio` in its command. Each worker command ends with
    `serve-stdio --peer WORKER-NAME`; the server replaces payload host identity
-   with this configured peer. A forced command on that worker's SSH key can
-   bind this identity. Never expose an authority peer through worker SSH.
+   with this configured peer. Use an authorized_keys forced command for each
+   worker key when several workers share an authority account. Config validation requires each worker
+   command to bind its own peer; a missing peer is accepted only for the
+   single-worker compatibility case. The authority refuses omitted `--peer`
+   whenever more than one worker is configured. Never expose an authority peer
+   through worker SSH.
 4. Set `chunk_pattern`, `slot_cap`, `ttl`, `control_ttl` and `safety_margin`.
    TTLs and margin are positive integer seconds; margin must be below TTL.
    The pattern further restricts safe ASCII sstate slugs (lowercase letters,
@@ -77,8 +84,11 @@ Installation never initializes a plan or changes existing state/config.
    verdicts, seat aliases with canonical companies, and review pairings. Patterns
    are full regular-expression matches against lowercase seat names. A builder
    entry in `review_pairing.exceptions` requires one of those reviewer families;
-   otherwise `different_company` applies. The template uses `maker`/`checker`,
-   `decision: APPROVED`, `commit`, custom gate fields in `checks.json`, and an extra required `metrics.json`.
+   otherwise `different_company` applies. All worker transport entries, schema
+   field types, seat regexes and pairing references are validated before use. `board_title` and `cache_title` configure
+   the headings in exports and caches. The template uses `maker`/`checker`,
+   `decision: APPROVED`, `commit`, custom gate fields in `checks.json`, and an
+   extra required `metrics.json`.
 6. Install the config on each host, verify SSH and pinned keys, then initialize
    from the authority only:
 
@@ -107,6 +117,8 @@ host. A fresh attempt UUID claims the chunk and reserves a global slot. The
 returned **lease** fences all later work: heartbeat renews only that attempt's
 live identity. Each build/review/repair worker uses a fresh git worktree and
 immutable brief. Review uses no build slot. Repair requires fresh admission.
+Workers receive `MSTATE_RUN_DIR`, the local run artifact directory, in their
+environment; `DSA_STATE_RUN_DIR` remains an equivalent compatibility alias.
 A finite supervisor and independent watchdog stop descendants before the safe
 deadline when renewal fails. Reports, process exit proof and checksummed
 artifacts travel through a retryable outbox.
@@ -152,14 +164,22 @@ worker caches show age and never grant permission.
 
 [The DSA instance guide](examples/dsa-ch456/README.md) lists the preserved policy
 and original installation commands. Existing legacy configs are expanded from
-that JSON instance, including custom root/TTL/repository overrides. New versioned
-configs are complete: they do not inherit DSA model or host policy.
+that JSON instance, including custom root/TTL/repository overrides. Unversioned
+configs retain the original three-slot ceiling; complete versioned configs use their explicit
+capacity. The authority SSH destination is now configured rather than pinned
+in code, so trusted operators may intentionally configure another destination.
+Tilde paths for legacy known-hosts files continue to expand under the local
+user. New versioned configs are complete: they do not inherit DSA model or host policy.
 
 Run from the repository root:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 SSTATE=/path/to/sstate python3 -m unittest discover -s dsa-state/tests -v
 ```
+
+A standalone `mstate.py --help` and a complete versioned generic config do not
+need the DSA instance file. Compatibility configuration is loaded only when an
+unversioned config, legacy Python test attribute, or isolated test endpoint uses it.
 
 The original suite exercises compatibility, fencing, process cleanup, crash
 recovery, artifact integrity and landing evidence. `test_generalize.py` initializes

@@ -8,6 +8,12 @@ from pathlib import Path
 import shutil
 
 
+directory = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location('mstate_install', directory / 'mstate.py')
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--config-source', required=True)
@@ -17,10 +23,8 @@ def main(argv=None):
     p.add_argument('--repository')
     p.add_argument('--legacy', action='store_true', help='use the dsa-state config location')
     a = p.parse_args(argv)
-    directory = Path(__file__).resolve().parent
-    spec = importlib.util.spec_from_file_location('mstate_install', directory / 'mstate.py')
-    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
     cfg = json.loads(Path(a.config_source).read_text())
+    module.require(a.host in cfg.get('hosts', {}), 'unknown installation host: ' + a.host)
     cfg['host'] = a.host
     if a.root:
         cfg['root'] = a.root
@@ -48,10 +52,19 @@ def main(argv=None):
     config.parent.mkdir(parents=True, exist_ok=True)
     if not config.exists():
         config.write_text(json.dumps(cfg, indent=2) + '\n')
-    metadata = {'schema':1, 'host':a.host, 'sstate_revision':cfg['sstate_revision'], 'wrapper_sha256':hashlib.sha256(dest.read_bytes()).hexdigest(), 'binary':str(dest), 'config':str(config)}
+    metadata = {'schema':1, 'host':a.host, 'sstate_revision':cfg['sstate_revision'], 'wrapper_sha256':hashlib.sha256(dest.read_bytes()).hexdigest(), 'binary':str(dest), 'config':str(config), 'alias':str(alias), 'alias_sha256':hashlib.sha256(alias.read_bytes()).hexdigest()}
     (share / 'install.json').write_text(json.dumps(metadata, indent=2) + '\n')
+    if a.legacy:
+        legacy_share = home / '.local/share/dsa-state'
+        legacy_share.mkdir(parents=True, exist_ok=True)
+        (legacy_share / 'install.json').write_text(json.dumps(metadata, indent=2) + '\n')
     print(json.dumps(metadata, indent=2))
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except (module.Error, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        code = getattr(e, 'code', 1)
+        print(json.dumps({'error': str(e), 'exit': code}))
+        raise SystemExit(code)

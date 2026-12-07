@@ -22,7 +22,9 @@ The generalization spec is `/root/briefs/dsa-shared-state-generalize-brief.md`.
   in the fixed command. A forced command per SSH key provides identity binding
   under the existing trusted-operator model. Implicit peer fallback is allowed
   only with exactly one configured worker; multiple workers require explicit
-  peer arguments in both client commands and authority dispatch.
+  peer arguments in both client commands and authority dispatch. Remote command
+  argv must not contain the `--` option terminator: the CLI separates worker
+  arguments there, so accepting it would defer a configuration error to dispatch.
 - Load compatibility policy lazily: a complete versioned project config can
   initialize with a standalone copy of mstate even without any DSA assets.
   The installer still packages compatibility assets for the dsa-state alias.
@@ -40,6 +42,14 @@ The generalization spec is `/root/briefs/dsa-shared-state-generalize-brief.md`.
 The DSA-specific Opus/Fable policy is instance configuration, not a universal
 mstate rule. Real-host acceptance is separate from local scratch tests; do not
 report an old installed DSA harness run as proof of changed mstate transport.
+
+Diagnostic reads (`status`, `doctor`) take the authority lock and can create
+empty coordination directories on an uninitialized root. Probes must override
+the authority root as well as HOME/local_root. To validate changed transport
+without deploying, copy the exact source to temporary directories on both hosts
+and bind a normal `serve-stdio --peer NAME` command to an explicit scratch config.
+Check source hashes; exercise remote claim/retry/heartbeat, local conflict, stop
+and stale rejection; remove only the generated temporary directories afterward.
 
 No separate reusable shell script was needed: the installer, config/manifest
 examples and test suite are indexed in the existing script index.

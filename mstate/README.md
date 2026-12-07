@@ -111,7 +111,12 @@ An existing directory is preserved in full. The saved `ROOT/plan.json` records
 across retries). A repository is required when the deposit policy is enabled.
 Older configs without a repository record null values and skip scaffolding.
 Scaffolding creates project changes for the operator to commit; mstate never
-commits them. A standalone source without templates can initialize an existing
+commits them. Commit the scaffold to the project base branch before admitting
+workers so their worktrees inherit it. Interrupted copies can leave a hidden
+`.mstate-agent-work-REQUEST-ID` staging directory; retry the original init
+request to clean it and resume. Atomic publication requires Linux libc
+`renameat2` with filesystem support for `RENAME_NOREPLACE`; unsupported hosts
+fail closed. A standalone source without templates can initialize an existing
 workbench, but needs the complete distribution to scaffold one.
 
 `--config FILE` overrides `MSTATE_CONFIG`, then `DSA_STATE_CONFIG`, then the

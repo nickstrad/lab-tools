@@ -70,7 +70,8 @@ Installation never initializes a plan or changes existing state/config.
    with this configured peer. Use an authorized_keys forced command for each
    worker key when several workers share an authority account. Config validation requires each worker
    command to bind its own peer; a missing peer is accepted only for the
-   single-worker compatibility case. The authority refuses omitted `--peer`
+   single-worker compatibility case. Do not include the `--` option terminator
+   in `remote_command`; configuration validation rejects it. The authority refuses omitted `--peer`
    whenever more than one worker is configured. Never expose an authority peer
    through worker SSH.
 4. Set `chunk_pattern`, `slot_cap`, `ttl`, `control_ttl` and `safety_margin`.
@@ -129,6 +130,10 @@ lead `recover` records qualified stop evidence before takeover. Reboot/clock
 changes require `reconcile-clock` after all attempts have verified stop proof.
 `doctor` lists incomplete requests; retry their original UUID and identical
 payload before using explicit evidence-backed recovery.
+
+`status` and `doctor` acquire the authority lock and may create empty root and
+coordination directories before a plan is initialized. They do not initialize
+a plan; use an explicit scratch config when probing an unused installation.
 
 The **landing queue** accepts immutable submissions bound to an exact commit,
 branch tip, producing brief, dependencies, successful gates and configured

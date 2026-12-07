@@ -130,6 +130,7 @@ def transport(spec, worker, workers, cfg):
     require(Path(spec['known_hosts']).is_absolute(), 'absolute pinned known-hosts file required for ' + worker)
     command = spec.get('remote_command')
     require(isinstance(command, list) and command and all(isinstance(x, str) and x for x in command) and Path(command[0]).is_absolute(), 'absolute remote command argv required for ' + worker)
+    require('--' not in command, 'remote command must not contain the -- option terminator for ' + worker)
     bound = command[-2:] == ['--peer', worker] and command.count('--peer') == 1
     fallback = len(workers) == 1 and cfg.get('remote_peer') == worker and '--peer' not in command
     require(bound or fallback, 'remote command must bind --peer ' + worker)

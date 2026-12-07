@@ -150,6 +150,22 @@ class GeneralityTests(unittest.TestCase):
         with self.assertRaises(d.Error): d.normalize(cfg)
         self.assertFalse(self.a.coord.exists())
 
+    def test_remote_option_terminator_rejected_before_writes(self):
+        for local_host in ['lead', 'worker-a']:
+            for index in [1, 2, 3]:
+                with self.subTest(host=local_host, index=index):
+                    cfg = copy.deepcopy(self.cfg)
+                    cfg['host'] = local_host
+                    cfg['hosts']['worker-a']['remote_command'].insert(index, '--')
+                    with self.assertRaisesRegex(d.Error, 'option terminator'):
+                        d.normalize(cfg)
+        cfg = copy.deepcopy(self.cfg)
+        cfg['host'] = 'worker-a'
+        cfg['remote_command'] = ['/tmp/mstate', '--', 'serve-stdio', '--peer', 'worker-a']
+        with self.assertRaisesRegex(d.Error, 'option terminator'):
+            d.normalize(cfg)
+        self.assertFalse(self.a.coord.exists())
+
     def test_legacy_tilde_transport_and_capacity_are_preserved(self):
         cfg = dict(host='lab', root=str(self.path/'old'), local_root=str(self.path/'old-client'), known_hosts='~/.ssh/pinned', slot_cap=8)
         d.normalize(cfg)

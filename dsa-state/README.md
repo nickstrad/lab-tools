@@ -1,5 +1,10 @@
 # dsa-state
 
+Compatibility entry point for [mstate](../mstate/README.md). The implementation
+now lives in `mstate/mstate.py`; DSA host, capacity and evidence policy lives in
+[the DSA instance config](../mstate/examples/dsa-ch456/config.json). This page
+retains the DSA command/evidence reference. New projects start with mstate.
+
 Codex Sol, 2026-12-06. Standard-library Python wrapper around the existing
 [sstate](../sstate/README.md). One vm-1 authority owns leases, journals,
 admissions, artifacts and the landing queue. Lab clients use strict SSH to a
@@ -23,10 +28,10 @@ From this directory on vm-1:
 python3 install.py --host vm1 --sstate-revision cc66134584108f800717aa3cb337b3642508e5a2
 ```
 
-Copy `dsa-state.py` and `install.py` into a scratch directory on the lab and run
+Copy both `dsa-state/` and `mstate/` (including examples) to the lab and run
 the installer with `--host lab` and the same revision. It installs under
 `~/.local/bin`, records the wrapper SHA256 and sstate revision under
-`~/.local/share/dsa-state/install.json`, and creates a config only if absent.
+`~/.local/share/mstate/install.json`, and creates a config only if absent.
 It does not create the authority root or seed any plan.
 
 Config: `~/.config/dsa-state/config.json`; override with `--config FILE` or
@@ -68,7 +73,7 @@ under one UUID are rejected.
 | `claim C --attempt UUID --admission UUID --scope PATH` | Fresh identity, chain lease and conservative build/repair slot reservation. Absolute scope must be the worker's own worktree. |
 | `heartbeat C --attempt UUID --lease ID` | Renew matching live lease only. An expired identity cannot claim again. |
 | `run C --attempt UUID --lease ID --phase PHASE --run-id ID --brief ID [--seat SEAT --company COMPANY] [--admission UUID] -- ARGV...` | Finite worker supervisor. Review needs no slot; repair after review needs a fresh admission. |
-| `gate -- ARGV...` | Serialize a heavy gate locally using `~/runs/dsa-ch456/gates.lock` or config `gates_lock`. Invoke from supervised workers; descendants remain in their group. |
+| `gate -- ARGV...` | Serialize a heavy gate locally using `~/runs/dsa-ch456/gates.lock` (preserved by the DSA instance config) or config `gates_lock`. Invoke from supervised workers; descendants remain in their group. |
 | `snapshot --run-id ID` | Immutable monotone local and authority observation, bounded log tail. An observation is never proof of liveness. |
 | `upload --run-id ID --manifest FILE` | Retryable outbox, allowlisted scp, hash validation, atomic final promotion. Producer must sanitize first. |
 | `enqueue C --attempt UUID --lease ID --request FILE` | Exact-commit gates/review, branch-tip and live-holder checks; reserve landing and release the lease. |

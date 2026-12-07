@@ -1,0 +1,91 @@
+{
+  "config_version": 1,
+  "host": "lead",
+  "authority": "lead",
+  "hosts": {
+    "lead": {
+      "role": "authority"
+    },
+    "worker-a": {
+      "role": "worker",
+      "destination": "operator@lead.example.invalid",
+      "known_hosts": "/home/operator/.ssh/known_hosts_mstate",
+      "remote_command": [
+        "/home/operator/.local/bin/mstate",
+        "serve-stdio",
+        "--peer",
+        "worker-a"
+      ]
+    }
+  },
+  "remote_peer": "worker-a",
+  "root": "/home/operator/state/atlas-release",
+  "local_root": "/home/operator/state/atlas-release",
+  "plan": "atlas-release",
+  "sstate": "/home/operator/.local/bin/sstate",
+  "sstate_revision": "cc66134584108f800717aa3cb337b3642508e5a2",
+  "chunk_pattern": "task-[0-9]{3}",
+  "slot_cap": 5,
+  "ttl": 600,
+  "control_ttl": 300,
+  "safety_margin": 60,
+  "evidence": {
+    "allowed_files": [
+      "brief.md",
+      "launch.sh",
+      "run.json",
+      "run.log",
+      "result.md",
+      "exit.json",
+      "checks.json",
+      "review.json",
+      "metrics.json"
+    ],
+    "required_files": [
+      "brief.md",
+      "launch.sh",
+      "run.json",
+      "run.log",
+      "result.md",
+      "exit.json",
+      "checks.json",
+      "metrics.json"
+    ],
+    "gates": {
+      "file": "checks.json",
+      "sha_field": "commit",
+      "commands_field": "checks",
+      "exit_field": "status",
+      "command_field": "argv",
+      "log_field": "output",
+      "success_exit": 0
+    },
+    "review": {
+      "file": "review.json",
+      "sha_field": "commit",
+      "verdict_field": "decision",
+      "accepted_verdicts": [
+        "APPROVED"
+      ]
+    },
+    "seats": {
+      "maker": {
+        "company": "acme",
+        "patterns": [
+          "maker",
+          "acme-builder-.*"
+        ]
+      },
+      "checker": {
+        "company": "independent",
+        "patterns": [
+          "checker"
+        ]
+      }
+    },
+    "review_pairing": {
+      "different_company": true,
+      "exceptions": {}
+    }
+  }
+}

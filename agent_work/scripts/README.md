@@ -8,6 +8,6 @@
   verify init preservation/retry, installed template packaging, and enqueue
   deposit/no-deposit policy in scratch repos. Run
   `PYTHONDONTWRITEBYTECODE=1 SSTATE=/path/to/sstate python3 -m unittest discover -s dsa-state/tests -p test_generalize.py -v`.
-  Last independent focused run: 22 tests PASS; full final suite outcome is in `/root/runs/dsa-ch456/mstate-agentwork.result.md`.
+  Last independent focused run: 22 tests PASS; final full suite: 61 PASS. Details: `/root/runs/dsa-ch456/mstate-agentwork.result.md`.
   Updated by Codex Sol (OpenAI), 2026-12-07 UTC. The existing harness is reused;
   no separate one-off script was needed.

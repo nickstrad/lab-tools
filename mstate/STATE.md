@@ -1,21 +1,28 @@
 # mstate current state
 
-Goal: add agent_work to initialization and completion evidence, publish a Go
-conversion plan, and record the repo language policy. Spec:
-`/root/briefs/mstate-agentwork-goplan-brief.md`.
-Status: implementation 79b85fd independently reviewed NITS (no blockers);
-full synthetic validation running.
+Goal: agent_work initialization/completion evidence, a Go conversion plan, and
+repo language policy. Spec: `/root/briefs/mstate-agentwork-goplan-brief.md`.
+Status: complete on `feat/mstate-agent-work`; ready for Twin to land.
 
-Done: build commit 79b85fd; independent Claude Opus review NITS, 22 focused
-tests PASS (51.6s). Isolated branch `feat/mstate-agent-work` from main 371efb0; scaffolding,
-deposit validation, installer packaging, examples, regression tests and plan.
-Previous mstate baseline: final pass merged in 371efb0; prior suite 50 PASS.
+Done:
+- 79b85fd: implementation, installer packaging, both example policies, tests,
+  Go conversion plan and repo language note. Go conversion remains plan only.
+- Independent Claude Opus review NITS, no blockers, on 79b85fd; 22 focused
+  tests PASS (51.6s). Report: `mstate-agentwork.review.md` in the run folder.
+- 4ad11f0: durable knowledge, indexed harness and documentation of review nits.
+- Final full synthetic suite: 61 tests PASS (229.211s), exit 0; diff check PASS.
+  sstate unchanged; main remains 371efb0 with its pre-existing pycache only.
 
-In progress: final full synthetic suite. Review completed with no repair required.
-Next: finish full suite; commit durable knowledge and final checkpoint;
-write `/root/runs/dsa-ch456/mstate-agentwork.result.md`. Twin owns landing.
-Open decisions: none for this brief. Go implementation and live adoption are
-outside scope; no production config or sstate behavior changes authorized.
-Resume: `/root/Software/lab-tools-mstate-agent-work`, `feat/mstate-agent-work`.
-Check `mstate-agentwork.*` logs/exits under `/root/runs/dsa-ch456/` for runs.
-No merge or push to main. Main checkout's pre-existing pycache is untouched.
+In progress: none. Full suite and reviewer exited 0; no background work remains.
+Next: Twin lands the reviewed branch separately. No merge or push performed.
+Open decisions: no blockers. Optional hardening: deposit paths need not differ
+from base; quality/completeness remain worker attestations. Other minor review
+notes are retained in the report. Live adoption and Go implementation need
+separate briefs; this change modifies no live plan/config or installation.
+
+Resume: worktrees are cleaned after completion. Recreate from
+`/root/Software/lab-tools` with
+`git worktree add /root/Software/lab-tools-mstate-agent-work feat/mstate-agent-work`.
+Results and per-check logs/exits: `/root/runs/dsa-ch456/mstate-agentwork.*`.
+If resuming this completed item, read the result and review, not a launcher;
+there is no run to restart.

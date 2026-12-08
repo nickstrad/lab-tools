@@ -17,6 +17,8 @@ At the beginning of each chapter choose one repo and operation, record it here, 
 
 ## 02-methodologies
 
+**Provisional target:** mini-gateway; one ordinary accepted query through admission and the backend pool. Chapter 2 choices offered once at the end of Chapter 1 on December 7, 2026. Retain this target unless the learner explicitly chooses another; use a labeled bounded fixture if the real service is unavailable.
+
 Candidates: mini-gateway (pool backlog), object-store (peer latency), systems-trinkets (queue/cache). Prerequisites: fixed workload, resource measure. [USE method](https://www.brendangregg.com/usemethod.html).
 
 1. `01-test-a-hypothesis` — Hypothesis, alternative and discriminating observation.

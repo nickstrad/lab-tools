@@ -21,6 +21,8 @@ In [Operation timing](../lessons/01-introduction/04-operation-timing/lesson.md),
 
 In [Counters, profiles and traces](../lessons/01-introduction/05-counters-profiles-traces/lesson.md), `time { sleep "$2"; head -c 8388608 /dev/zero | sha256sum; }` times a group of sequential operations as one stage. Braces group commands in the current shell; semicolons separate them, including before the closing brace. `bash -euo pipefail -c '...' _ "$lease_delay" "$backend_delay"` passes two stage delays to a child shell. The started and success counters increment explicitly; success is printed only after both phases complete. Each case has independent counters.
 
+In [Repeat the baseline](../lessons/01-introduction/06-repeat-the-baseline/lesson.md), `script=${BASH_SOURCE[0]}` identifies the current script's invocation path. `${script%/*}` removes its last slash-separated component; the case pattern `*/*` checks whether a directory is present, otherwise the directory is `.`. This lets the wrapper find an earlier script relative to its own location without depending on the caller's working directory (ordinary checkout, not a symlink to the script elsewhere). `for trial in 1 2 3; do ...; done` repeats the existing script exactly three times. `if ! bash "$baseline" 2>&1; then ...; fi` stops on a failed trial, merging stderr into stdout for readability. Example: `bash systems-performance/lessons/01-introduction/06-repeat-the-baseline/run.sh` from the repo root prints three labeled pairs.
+
 ## uname
 
 `uname -sr` prints the running kernel name (-s) and release (-r), not Ubuntu release. E.g. Linux 6.x identifies the kernel family. Ubuntu userspace release is separate in /etc/os-release. [First lesson](../lessons/00-orientation/01-host-inventory/lesson.md).
@@ -60,6 +62,8 @@ From mini-gateway, `git grep -n -e ActDBWrite HEAD -- internal/shell/engine.go` 
 [Operation timing](../lessons/01-introduction/04-operation-timing/lesson.md) uses Bash's `time` around each `timeout` invocation, with `TIMEFORMAT='elapsed_s=%3R user_s=%3U system_s=%3S'`. This measures the local wrapper/child lifecycle, including startup and teardown. Compare elapsed seconds across outcome classes; do not interpret CPU time as network latency or divide by an average duration to infer concurrent throughput.
 
 In [Counters, profiles and traces](../lessons/01-introduction/05-counters-profiles-traces/lesson.md), changing `TIMEFORMAT="span=lease_wait elapsed_s=%3R"` labels a timed phase. A separate outer `time` measures the wrapper's full request lifecycle. Example: lease 0.601 seconds, backend 0.016 seconds, whole request 0.620 seconds. Nested timing scopes differ; the sum of serial phases can omit startup and logging overhead. This labeled timing log is not a sampled stack profile or a complete distributed trace.
+
+In [Repeat the baseline](../lessons/01-introduction/06-repeat-the-baseline/lesson.md), the existing lesson 2 timer is called three times per condition. Compare medians and the observed minimum–maximum range within each condition; `0.01, 0.02, 0.01` seconds have median 0.01 and range 0.01–0.02. GNU time's decimal precision and Bash's millisecond display can hide smaller differences. Check matching input and successful exit before comparing. Three observations do not establish statistical significance.
 
 ## timeout
 

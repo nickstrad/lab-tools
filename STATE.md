@@ -1,5 +1,15 @@
 # Home Lab Platform — current state
 
+**aiusage final tweak pass — landable:** Astra reviewed `feat/ai-usage` at baseline
+adfc482 against `/root/briefs/ai-usage-brief.md`, including both cloud addenda.
+Small parser/configuration fixes and README corrections are implemented; unit,
+race, vet, fuzz, formatting and portable build checks passed. Scope includes all
+AI and cloud adapters and documented gaps.
+No fresh authenticated API calls; prior live evidence remains in the
+[survey](aiusage/README.md). Fixes published as 7937850 on `origin/feat/ai-usage`.
+Next: Twin owns landing. Resume in `/root/Software/lab-tools-astra-aiusage`; details and check
+status in [tool state](aiusage/STATE.md). No detached agents.
+
 **mstate agent_work update complete:** branch `feat/mstate-agent-work`;
 implementation 79b85fd, knowledge/docs 4ad11f0. Full suite 61 PASS; independent
 Claude Opus review NITS, no blockers. [mstate state](mstate/STATE.md) has resume

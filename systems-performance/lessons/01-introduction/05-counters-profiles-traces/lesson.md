@@ -14,6 +14,8 @@ From the root of your lab-tools checkout on Ubuntu:
 bash systems-performance/lessons/01-introduction/05-counters-profiles-traces/run.sh
 ```
 
+The runner now sources the [shared request fixture](../../../shared/request-fixture.sh), extracted for Chapter 2's hypothesis experiment. The original invocation and cases are unchanged. See the [fixture entry](../../../tools/index.md#request-fixture) and [Bash source](../../../tools/index.md#bash).
+
 No database, running gateway, sudo or installation is needed. The script checks prerequisites before work. It simulates two sequential requests. Each performs the same 8 MiB checksum, with one 0.6-second sleep placed in either the lease-wait or backend-response phase. The lease and backend names represent an illustrative application boundary, not actual PostgreSQL or pool activity.
 
 Each case uses `timeout -k 1s 8s` to bound the child: eight seconds to initial termination and one additional second before forced termination if necessary. Bash's `time` times the wrapper and its child as a whole, then separately times each named phase within the child. `TIMEFORMAT` supplies a label and `%3R` prints elapsed seconds to three decimal places. The backend's grouped commands `{ sleep "$2"; head -c 8388608 /dev/zero | sha256sum; }` include both the simulated delay and checksum. The counter starts at zero per case, increments on entry and counts success only after the checksum completes.

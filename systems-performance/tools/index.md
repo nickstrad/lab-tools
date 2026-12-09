@@ -10,6 +10,7 @@ Each command is linked to the lesson where it was introduced. Example values are
 | [time](#time), [timeout](#timeout), [head](#head), [sha256sum](#sha256sum), [sleep](#sleep), [/dev/zero](#dev-zero) | [Elapsed versus CPU](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md) | Controlled timing and input |
 | [mktemp](#mktemp), [cat](#cat), [rm](#rm) | [Timing optional](../lessons/01-introduction/02-elapsed-vs-cpu/optional.md) | Private evidence file |
 | [vmstat](#vmstat), [/dev/null](#dev-null) | [Host baseline](../lessons/01-introduction/03-host-baseline/lesson.md) | Sample system activity; discard unneeded output |
+| [Request fixture](#request-fixture) | [Test a hypothesis](../lessons/02-methodologies/01-test-a-hypothesis/lesson.md) | Shared stage-timing experiment with configurable synthetic delays |
 
 ## Bash
 
@@ -22,6 +23,8 @@ In [Operation timing](../lessons/01-introduction/04-operation-timing/lesson.md),
 In [Counters, profiles and traces](../lessons/01-introduction/05-counters-profiles-traces/lesson.md), `time { sleep "$2"; head -c 8388608 /dev/zero | sha256sum; }` times a group of sequential operations as one stage. Braces group commands in the current shell; semicolons separate them, including before the closing brace. `bash -euo pipefail -c '...' _ "$lease_delay" "$backend_delay"` passes two stage delays to a child shell. The started and success counters increment explicitly; success is printed only after both phases complete. Each case has independent counters.
 
 In [Repeat the baseline](../lessons/01-introduction/06-repeat-the-baseline/lesson.md), `script=${BASH_SOURCE[0]}` identifies the current script's invocation path. `${script%/*}` removes its last slash-separated component; the case pattern `*/*` checks whether a directory is present, otherwise the directory is `.`. This lets the wrapper find an earlier script relative to its own location without depending on the caller's working directory (ordinary checkout, not a symlink to the script elsewhere). `for trial in 1 2 3; do ...; done` repeats the existing script exactly three times. `if ! bash "$baseline" 2>&1; then ...; fi` stops on a failed trial, merging stderr into stdout for readability. Example: `bash systems-performance/lessons/01-introduction/06-repeat-the-baseline/run.sh` from the repo root prints three labeled pairs.
+
+In [Test a hypothesis](../lessons/02-methodologies/01-test-a-hypothesis/lesson.md), `source "$here/../../../shared/request-fixture.sh"` loads Bash function definitions into the current shell. Unlike launching `bash script.sh`, sourcing makes those functions available to the caller; source only trusted checked-in code. `local TIMEFORMAT='request_elapsed_s=%3R'` scopes the timing format to the helper function. Both runners set strict error handling before sourcing. The helper does no work at load time; `request_fixture_check` validates prerequisites and `request_fixture_run` performs one bounded request.
 
 ## uname
 
@@ -112,3 +115,7 @@ The procps vmstat utility summarizes Linux task, memory, swap, I/O and CPU activ
 ## Dev null
 
 /dev/null is a device that discards bytes written to it. `printf '%s\\n' hello >/dev/null` completes without printing hello to your terminal or storing it in a regular file. Bash's `>` redirects stdout (not stderr); the checksum phase discards digests to keep vmstat readable while retaining errors and command exit status. Do not confuse it with /dev/zero, which supplies zero bytes on reads. [First lesson](../lessons/01-introduction/03-host-baseline/lesson.md).
+
+## Request fixture
+
+The [shared Bash helper](../shared/request-fixture.sh) was extracted from [Counters, profiles and traces](../lessons/01-introduction/05-counters-profiles-traces/lesson.md) when reused in [Test a hypothesis](../lessons/02-methodologies/01-test-a-hypothesis/lesson.md). From the course root, run `bash -euo pipefail -c 'source shared/request-fixture.sh; request_fixture_check; request_fixture_run example 0.6 0.2'`. The three positional arguments are case label, lease delay in seconds, backend delay in seconds. Use small nonnegative delays within the fixed eight-second request deadline. The helper checks prerequisites, then each request emits started/success counters, named stage durations in seconds, one digest and whole-request elapsed time. Example: lease 0.602, backend 0.225, whole request 0.832, success 1. This is simulated waiting plus an 8 MiB checksum, not a live database or distributed trace. The original lesson 5 runner remains compatible; the new lesson uses A/B/A to vary only lease delay. Failed cases stop the wrapper; check matching digests before interpretation.

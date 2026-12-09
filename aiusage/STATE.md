@@ -4,9 +4,10 @@ Goal/spec: `/root/briefs/ai-usage-brief.md`; this pass implements only the cloud
 Addendum and Named additions. Survey, source links and blockers:
 [README.md](README.md#cloud-billing-addenda).
 
-Status: cloud extension complete and verified, ready to commit/push on
-`feat/ai-usage`. Base is published b7b48f9; original AI implementation
- a66dce3bc41aefa67d89e275fde3e65c16ad6b88 has unchanged provider packages.
+Status: cloud extension complete, verified and pushed on `feat/ai-usage`.
+Implementation: 8d33809381a53fb41fd09fa7a39cfd201dc14c6f, based on b7b48f9.
+Original AI implementation a66dce3bc41aefa67d89e275fde3e65c16ad6b88 has unchanged
+provider packages. This state checkpoint is published after the implementation.
 
 Done: names-only local secrets/environment inventory; isolated Browser Use
 balance and ElevenLabs quota/overage adapters; explicit offline gaps for Vercel,
@@ -29,11 +30,14 @@ and macOS arm64 builds passed. New parser/auth/config/CLI/coverage tests are
 offline and synthetic. VM kb searches failed before allocating IDs because the
 installed CLI's configuration is missing; corpus was not opened.
 
-Next: commit/push branch only, verify remote equality, record implementation SHA
-in final handoff checkpoint; Twin owns later tweak dispatch/landing. No merge or
-separate review chain, per brief. AI subscription gaps remain documented.
+Next: Twin owns later tweak dispatch/landing. No merge or separate review chain,
+per brief. AI subscription gaps remain documented. No pending cloud build work;
+new credentials/supported account billing routes unblock the documented gaps.
 
-Resume: `/root/Software/lab-tools-aiusage-cloud`, branch `feat/ai-usage`; checks
-exited, no detached agents. Run checks from `aiusage/`. Worktree is removed after
-verified publication; recreate with `git worktree add
-/root/Software/lab-tools-aiusage-cloud feat/ai-usage` from the main checkout.
+Resume: branch `feat/ai-usage`; checks exited, no detached agents. Run checks from
+`aiusage/`. Temporary worktree is cleaned after verified publication; recreate
+from `/root/Software/lab-tools` with:
+
+```sh
+git worktree add /root/Software/lab-tools-aiusage-cloud feat/ai-usage
+```

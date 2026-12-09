@@ -267,3 +267,19 @@ separate [Object Store](docs/object-store-platform-plan.md) and
 The [lab knowledge base](kb/README.md) records reusable machine/access notes.
 
 See [K3s startup troubleshooting and Kubernetes commands](kb/writeups/k3s-node-registration.md).
+
+## AI provider usage
+
+[aiusage](aiusage/README.md) reports OpenRouter key headroom and Claude, Codex,
+Antigravity and Muse subscription availability in one table or JSON array.
+The README includes the live route survey and gaps.
+
+```sh
+cd aiusage
+go install ./cmd/aiusage
+aiusage
+aiusage --json
+```
+
+OpenRouter uses `OPENROUTER_API_KEY` or an explicitly selected existing secrets
+file; subscription adapters use existing CLI logins. No model turns are made.

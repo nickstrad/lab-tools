@@ -285,3 +285,17 @@ agent_work/shared_state templates before landing, and root shared-state-paradigm
 KB entry after sstate lands and migration is live. Continue the current protocol
 until the migration notice; after that all coordination CRUD uses the tool only.
 No application or cluster changes were made by these documentation tasks.
+
+## AI usage reporter — built and verified, ready to publish, 2026-12-09
+
+Goal/spec: `/root/briefs/ai-usage-brief.md`. Branch `feat/ai-usage`, isolated
+worktree `/root/Software/lab-tools-ai-usage`, based on origin/main f1b32d5.
+Survey and gaps: [aiusage/README.md](aiusage/README.md). Four routes verified;
+Muse command verified but server returned no allowance. Go adapters, table/JSON,
+provider parsing tests and executable isolation checks are implemented. Live JSON
+smoke passed for the four routes, with Muse unavailable. Unit/race tests, vet,
+gofmt, diff check, parser fuzzing and both required cross-platform builds pass.
+[Tool state](aiusage/STATE.md) records live failure-isolation evidence. Next:
+commit and push. No merge or separate review chain
+per this brief; Twin owns the subsequent Astra tweak pass and landing.
+Resume from this worktree; no background build agents are running.

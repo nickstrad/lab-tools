@@ -55,3 +55,24 @@ func TestBoundaries(t *testing.T) {
 		t.Fatal("missing credential accepted")
 	}
 }
+
+func TestAPIKeyRedirects(t *testing.T) {
+	for _, header := range []string{"X-Browser-Use-API-Key", "xi-api-key"} {
+		t.Run(header, func(t *testing.T) {
+			var leaked atomic.Bool
+			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { leaked.Store(true) }))
+			defer target.Close()
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get(header) != "private-token" || r.Header.Get("Authorization") != "" {
+					t.Error("wrong authentication header")
+				}
+				http.Redirect(w, r, target.URL, http.StatusFound)
+			}))
+			defer s.Close()
+			_, err := (Client{URL: s.URL, Token: "private-token", TokenHeader: header}).Get(context.Background())
+			if err == nil || strings.Contains(err.Error(), "private-token") || leaked.Load() {
+				t.Fatal("API key redirect/redaction boundary failed", err)
+			}
+		})
+	}
+}

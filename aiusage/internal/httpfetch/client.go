@@ -16,6 +16,7 @@ type Client struct {
 	HTTP                *http.Client
 	URL, Token, Account string
 	Claude              bool
+	TokenHeader         string
 }
 
 func (c Client) Get(ctx context.Context) ([]byte, error) {
@@ -31,7 +32,14 @@ func (c Client) Get(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, errors.New("could not construct usage request")
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
+	switch c.TokenHeader {
+	case "":
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	case "X-Browser-Use-API-Key", "xi-api-key":
+		req.Header.Set(c.TokenHeader, c.Token)
+	default:
+		return nil, errors.New("unsupported credential header")
+	}
 	req.Header.Set("Accept", "application/json")
 	if c.Account != "" {
 		req.Header.Set("ChatGPT-Account-Id", c.Account)

@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-type Config struct{ OpenRouter, Scope, Claude, Codex, Account string }
+type Config struct{ OpenRouter, Scope, Claude, Codex, Account, BrowserUse, ElevenLabs string }
 
 func read(path string) []byte {
 	f, e := os.Open(path)
@@ -34,6 +34,9 @@ func Load(getenv func(string) string, home string) Config {
 	if c.OpenRouter == "" && getenv("AIUSAGE_SECRETS_FILE") != "" {
 		c.OpenRouter = envKey(read(getenv("AIUSAGE_SECRETS_FILE")), "OPENROUTER_API_KEY")
 	}
+	// Resolve only explicitly selected files. The inventory is never scanned at runtime.
+	c.BrowserUse = credential(getenv, "BROWSER_USE_API_KEY")
+	c.ElevenLabs = credential(getenv, "ELEVENLABS_API_KEY")
 	codexHome := getenv("CODEX_HOME")
 	if codexHome == "" {
 		codexHome = filepath.Join(home, ".codex")
@@ -61,6 +64,13 @@ func Load(getenv func(string) string, home string) Config {
 		c.Account = co.Tokens.Account
 	}
 	return c
+}
+
+func credential(getenv func(string) string, name string) string {
+	if v := strings.TrimSpace(getenv(name)); v != "" {
+		return v
+	}
+	return envKey(read(getenv("AIUSAGE_SECRETS_FILE")), name)
 }
 func envKey(b []byte, key string) string {
 	scanner := bufio.NewScanner(strings.NewReader(string(b)))

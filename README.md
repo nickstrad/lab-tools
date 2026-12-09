@@ -268,11 +268,12 @@ The [lab knowledge base](kb/README.md) records reusable machine/access notes.
 
 See [K3s startup troubleshooting and Kubernetes commands](kb/writeups/k3s-node-registration.md).
 
-## AI provider usage
+## AI usage and cloud billing
 
 [aiusage](aiusage/README.md) reports OpenRouter key headroom and Claude, Codex,
-Antigravity and Muse subscription availability in one table or JSON array.
-The README includes the live route survey and gaps.
+Antigravity and Muse subscription availability, plus Browser Use USD balances
+and ElevenLabs credit quota/overage, in one table or JSON array. The README
+includes the cloud billing survey and explicit gaps for other platforms.
 
 ```sh
 cd aiusage
@@ -282,4 +283,6 @@ aiusage --json
 ```
 
 OpenRouter uses `OPENROUTER_API_KEY` or an explicitly selected existing secrets
-file; subscription adapters use existing CLI logins. No model turns are made.
+file; subscription adapters use existing CLI logins. Cloud adapters accept
+`BROWSER_USE_API_KEY` and `ELEVENLABS_API_KEY` from the environment or the same
+explicit file. No model turns are made.

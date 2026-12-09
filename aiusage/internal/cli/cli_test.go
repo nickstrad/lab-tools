@@ -15,6 +15,29 @@ func (fixed) Collect(context.Context) []domain.Row {
 	r, _ := domain.Percent("working", "weekly", 10, "")
 	return []domain.Row{domain.Unavailable("missing", "subscription", "no credential"), r}
 }
+
+func TestCloudTable(t *testing.T) {
+	balance, err := domain.New(domain.Data{Provider: "Browser Use", Scope: "total credit balance", Unit: "USD", Remaining: domain.Number(12.5), Status: "available"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quota, err := domain.New(domain.Data{Provider: "ElevenLabs", Scope: "subscription credits", Unit: "credits", Used: domain.Number(25), Limit: domain.Number(100), Remaining: domain.Number(75), Status: "available"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Table(&out, []domain.Row{balance, quota}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "$12.5000") || !strings.Contains(out.String(), "75 credits") || strings.Contains(out.String(), "$75") {
+		t.Fatal("cloud units mislabeled", out.String())
+	}
+	fields := strings.Fields(strings.Split(out.String(), "\n")[1])
+	// Browser Use + total credit balance precede unknown used/limit columns.
+	if len(fields) < 8 || fields[5] != "—" || fields[6] != "—" {
+		t.Fatal("balance rendered fabricated usage/cap", out.String())
+	}
+}
 func TestCLI(t *testing.T) {
 	for _, args := range [][]string{{}, {"--json"}, {"--help"}, {"--bad"}, {"unexpected"}} {
 		var out, errOut bytes.Buffer

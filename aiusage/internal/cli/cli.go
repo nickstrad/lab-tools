@@ -20,7 +20,7 @@ func Run(ctx context.Context, args []string, out, errOut io.Writer, factory func
 	f.SetOutput(errOut)
 	asJSON := f.Bool("json", false, "print a JSON array; unknown numbers and reset times are null/empty")
 	f.Usage = func() {
-		fmt.Fprintln(errOut, "Usage: aiusage [--json]\nReport subscription windows and OpenRouter key usage. No model calls.")
+		fmt.Fprintln(errOut, "Usage: aiusage [--json]\nReport AI subscription windows and cloud billing, balances and gaps. No model calls.")
 		f.PrintDefaults()
 	}
 	if e := f.Parse(args); e != nil {
@@ -60,6 +60,9 @@ func number(p *float64, unit string) string {
 	}
 	if unit == "percent" {
 		return fmt.Sprintf("%.2f%%", *p)
+	}
+	if unit == "credits" {
+		return fmt.Sprintf("%.0f credits", *p)
 	}
 	return fmt.Sprintf("$%.4f", *p)
 }

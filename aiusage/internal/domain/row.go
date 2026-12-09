@@ -38,7 +38,7 @@ func New(d Data) (Row, error) {
 	if d.Provider == "" || d.Scope == "" || (d.Status != "available" && d.Status != "unavailable") {
 		return Row{}, invalid
 	}
-	if d.Unit != "percent" && d.Unit != "USD" && d.Unit != "" {
+	if d.Unit != "percent" && d.Unit != "USD" && d.Unit != "credits" && d.Unit != "" {
 		return Row{}, invalid
 	}
 	if d.ResetAt != "" {
@@ -54,10 +54,10 @@ func New(d Data) (Row, error) {
 	if d.Status == "unavailable" && (d.Reason == "" || d.Used != nil || d.Limit != nil || d.Remaining != nil) {
 		return Row{}, invalid
 	}
-	if d.Status == "available" && (d.Unit == "" || d.Used == nil) {
+	if d.Status == "available" && (d.Unit == "" || (d.Used == nil && d.Remaining == nil)) {
 		return Row{}, invalid
 	}
-	if d.Unit == "percent" && d.Status == "available" && (d.Limit == nil || *d.Limit != 100 || d.Remaining == nil || math.Abs(*d.Used+*d.Remaining-100) > 1e-7) {
+	if d.Unit == "percent" && d.Status == "available" && (d.Used == nil || d.Limit == nil || *d.Limit != 100 || d.Remaining == nil || math.Abs(*d.Used+*d.Remaining-100) > 1e-7) {
 		return Row{}, invalid
 	}
 	d.Used = copyNumber(d.Used)

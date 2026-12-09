@@ -26,13 +26,14 @@ func main() {
 		if len(c.Scope) > 100 {
 			c.Scope = "configured key"
 		}
-		return report.New([]report.Provider{
+		providers := []report.Provider{
 			{Name: "OpenRouter", Scope: "configured key", Client: openrouter.Client{HTTP: httpfetch.Client{URL: openrouter.Endpoint, Token: c.OpenRouter}, Scope: c.Scope}},
 			{Name: "Claude", Scope: "subscription", Client: claude.Client{HTTP: httpfetch.Client{URL: claude.Endpoint, Token: c.Claude, Claude: true}}},
 			{Name: "Codex", Scope: "subscription", Client: codex.Client{HTTP: httpfetch.Client{URL: codex.Endpoint, Token: c.Codex, Account: c.Account}}},
 			{Name: "Antigravity", Scope: "subscription", Client: antigravity.Client{Run: command.Run}},
 			{Name: "Muse", Scope: "subscription", Client: muse.Client{Run: command.Run}},
-		})
+		}
+		return report.New(append(providers, cloudProviders(c)...))
 	})
 	stop()
 	os.Exit(code)

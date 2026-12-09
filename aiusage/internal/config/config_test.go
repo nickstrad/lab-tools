@@ -31,3 +31,29 @@ func TestConfig(t *testing.T) {
 		t.Fatal("expansion accepted")
 	}
 }
+
+func TestCloudCredentials(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "cloud.env")
+	if err := os.WriteFile(file, []byte("BROWSER_USE_API_KEY='browser-file'\nexport ELEVENLABS_API_KEY=audio-file\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"AIUSAGE_SECRETS_FILE": file}
+	get := func(k string) string { return env[k] }
+	c := Load(get, dir)
+	if c.BrowserUse != "browser-file" || c.ElevenLabs != "audio-file" {
+		t.Fatal("cloud literal file resolution failed")
+	}
+	env["BROWSER_USE_API_KEY"], env["ELEVENLABS_API_KEY"] = "browser-env", "audio-env"
+	c = Load(get, dir)
+	if c.BrowserUse != "browser-env" || c.ElevenLabs != "audio-env" {
+		t.Fatal("cloud environment did not win")
+	}
+	delete(env, "AIUSAGE_SECRETS_FILE")
+	delete(env, "BROWSER_USE_API_KEY")
+	delete(env, "ELEVENLABS_API_KEY")
+	c = Load(get, dir)
+	if c.BrowserUse != "" || c.ElevenLabs != "" {
+		t.Fatal("implicit credentials accepted")
+	}
+}

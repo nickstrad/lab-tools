@@ -1,5 +1,17 @@
 # Home Lab Platform — current state
 
+**aiusage cloud addenda complete, publication next:** branch `feat/ai-usage`, worktree
+`/root/Software/lab-tools-aiusage-cloud`, based on published b7b48f9. Scope:
+`/root/briefs/ai-usage-brief.md` Addendum and Named additions only. Live reads
+succeeded for Browser Use balances and ElevenLabs quota/overage. GitHub billing
+returned 404; Perplexity analytics returned 401. Other named platforms and
+inventory additions have blockers in
+[aiusage survey](aiusage/README.md#cloud-billing-addenda). Unit/race/vet/gofmt/diff
+checks, portable CGO-free builds and combined live binary check pass. Next:
+commit and push this branch only, record SHA and verify remote equality.
+No merge or separate review chain, per brief.
+No detached processes. Resume from [tool state](aiusage/STATE.md).
+
 **mstate agent_work update complete:** branch `feat/mstate-agent-work`;
 implementation 79b85fd, knowledge/docs 4ad11f0. Full suite 61 PASS; independent
 Claude Opus review NITS, no blockers. [mstate state](mstate/STATE.md) has resume

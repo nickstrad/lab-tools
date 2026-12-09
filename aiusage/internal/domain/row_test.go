@@ -33,3 +33,22 @@ func TestPercentConservation(t *testing.T) {
 		t.Fatal("accepted control characters")
 	}
 }
+
+func TestBalanceOnlyAndCredits(t *testing.T) {
+	for _, d := range []Data{
+		{Provider: "p", Scope: "s", Unit: "USD", Remaining: Number(0), Status: "available"},
+		{Provider: "p", Scope: "s", Unit: "credits", Used: Number(12), Limit: Number(100), Remaining: Number(88), Status: "available"},
+	} {
+		if _, err := New(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range []Data{
+		{Provider: "p", Scope: "s", Unit: "USD", Limit: Number(100), Status: "available"},
+		{Provider: "p", Scope: "s", Unit: "percent", Limit: Number(100), Remaining: Number(10), Status: "available"},
+	} {
+		if _, err := New(d); err == nil {
+			t.Fatal("missing consumption accepted")
+		}
+	}
+}

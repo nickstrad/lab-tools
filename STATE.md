@@ -6,8 +6,8 @@ Small parser/configuration fixes and README corrections are implemented; unit,
 race, vet, fuzz, formatting and portable build checks passed. Scope includes all
 AI and cloud adapters and documented gaps.
 No fresh authenticated API calls; prior live evidence remains in the
-[survey](aiusage/README.md). Next: commit and push; Twin owns
-landing. Resume in `/root/Software/lab-tools-astra-aiusage`; details and check
+[survey](aiusage/README.md). Fixes published as 7937850 on `origin/feat/ai-usage`.
+Next: Twin owns landing. Resume in `/root/Software/lab-tools-astra-aiusage`; details and check
 status in [tool state](aiusage/STATE.md). No detached agents.
 
 **mstate agent_work update complete:** branch `feat/mstate-agent-work`;

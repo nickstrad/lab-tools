@@ -143,7 +143,9 @@ AIUSAGE_SECRETS_FILE="$HOME/Software/.secrets/yt-transcribe.env" \
 and matching single/double quotes. It performs no expansion, command execution
 or sourcing; use literal values without trailing comments. No file is scanned
 implicitly. `OPENROUTER_KEY_NAME` is only a display label (default `configured key`),
-not an API-selected key or a verified key identity. The live key above was the
+not an API-selected key or a verified key identity. Empty labels, labels longer
+than 100 bytes, surrounding whitespace or control characters fall back to
+`configured key`. The live key above was the
 existing configured credential; `vm-1` is its owner-provided name.
 
 Cloud adapters accept `BROWSER_USE_API_KEY` and `ELEVENLABS_API_KEY`; environment
@@ -195,6 +197,11 @@ Only ordinary Codex subscription windows and Claude standard/Sonnet/Opus windows
 are parsed. Extra Codex model pools, credit balances, code-review quotas and Claude
 extra-usage billing are outside this report and were not populated in the live
 survey. Extending those scopes needs a documented or verified response and tests.
+Missing standard Claude windows and missing Codex 5h/weekly windows are explicit
+unavailable rows; if Codex supplies no windows at all, it emits one subscription
+unavailable row. ElevenLabs billing cadence was observed during the survey but
+is not emitted: its quota reset uses `next_character_count_reset_unix`. A null
+upcoming invoice is omitted, not reported as a zero bill.
 
 ## Structure and verification
 

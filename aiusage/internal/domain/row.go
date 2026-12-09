@@ -42,8 +42,13 @@ func New(d Data) (Row, error) {
 		return Row{}, invalid
 	}
 	if d.ResetAt != "" {
-		if _, err := time.Parse(time.RFC3339Nano, d.ResetAt); err != nil {
+		reset, err := time.Parse(time.RFC3339Nano, d.ResetAt)
+		if err != nil {
 			return Row{}, invalid
+		}
+		// Epoch sentinel dates do not identify a real quota reset.
+		if !reset.After(time.Unix(0, 0)) {
+			d.ResetAt = ""
 		}
 	}
 	for _, p := range []*float64{d.Used, d.Limit, d.Remaining} {

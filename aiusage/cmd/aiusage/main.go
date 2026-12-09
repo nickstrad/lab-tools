@@ -22,10 +22,6 @@ func main() {
 	code := cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr, func() cli.Collector {
 		home, _ := os.UserHomeDir()
 		c := config.Load(os.Getenv, home)
-		// A user-supplied display label must still obey the domain's printable bound.
-		if len(c.Scope) > 100 {
-			c.Scope = "configured key"
-		}
 		providers := []report.Provider{
 			{Name: "OpenRouter", Scope: "configured key", Client: openrouter.Client{HTTP: httpfetch.Client{URL: openrouter.Endpoint, Token: c.OpenRouter}, Scope: c.Scope}},
 			{Name: "Claude", Scope: "subscription", Client: claude.Client{HTTP: httpfetch.Client{URL: claude.Endpoint, Token: c.Claude, Claude: true}}},

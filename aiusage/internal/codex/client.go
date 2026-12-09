@@ -74,8 +74,10 @@ func Parse(b []byte) ([]domain.Row, error) {
 	if len(rows) == 0 {
 		return nil, errors.New("Codex subscription endpoint returned no usage windows")
 	}
-	if !seen["5h"] {
-		rows = append(rows, domain.Unavailable("Codex", "5h", "subscription endpoint did not expose this window"))
+	for _, scope := range []string{"5h", "weekly"} {
+		if !seen[scope] {
+			rows = append(rows, domain.Unavailable("Codex", scope, "subscription endpoint did not expose this window"))
+		}
 	}
 	return rows, nil
 }

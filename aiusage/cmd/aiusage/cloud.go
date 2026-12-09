@@ -31,8 +31,8 @@ func cloudProviders(c config.Config) []report.Provider {
 		{"Render", "survey gap: no local API key; public API has metrics but no invoice/spend route found"},
 		{"Convex", "survey gap: no local management token; team billing is in dashboard, no public spend route found"},
 		{"Infisical", "survey gap: no local CLI/identity; public API has no billing/plan route found"},
-		{"GitHub", "survey gap: existing gh token returned HTTP 404 for billing; needs Plan read/user scope"},
-		{"Perplexity", "survey gap: API key cannot read portal balance; Computer analytics needs separate org key"},
+		{"GitHub", "survey gap: billing returned HTTP 404; needs eligible account and billing-authorized token; see README"},
+		{"Perplexity", "survey gap: no documented API balance route found; Computer analytics rejected existing key (HTTP 401)"},
 		{"Google Cloud", "survey gap: Gemini/YouTube/Drive credentials do not provide billing IAM or cost export access"},
 		{"DigitalOcean", "survey gap: VM host only; no local API token for balance or billing insights"},
 	} {

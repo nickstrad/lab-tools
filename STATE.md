@@ -1,16 +1,14 @@
 # Home Lab Platform — current state
 
-**aiusage cloud addenda published:** branch `feat/ai-usage`, implementation
-8d33809381a53fb41fd09fa7a39cfd201dc14c6f, based on published b7b48f9. Scope:
-`/root/briefs/ai-usage-brief.md` Addendum and Named additions only. Live reads
-succeeded for Browser Use balances and ElevenLabs quota/overage. GitHub billing
-returned 404; Perplexity analytics returned 401. Other named platforms and
-inventory additions have blockers in
-[aiusage survey](aiusage/README.md#cloud-billing-addenda). Unit/race/vet/gofmt/diff
-checks, portable CGO-free builds and combined live binary check pass. Next:
-Twin owns tweak dispatch/landing. No merge or separate review chain, per brief.
-No detached processes; temporary worktree is cleaned after verified publication.
-Resume from [tool state](aiusage/STATE.md).
+**aiusage final tweak pass — landable:** Astra reviewed `feat/ai-usage` at baseline
+adfc482 against `/root/briefs/ai-usage-brief.md`, including both cloud addenda.
+Small parser/configuration fixes and README corrections are implemented; unit,
+race, vet, fuzz, formatting and portable build checks passed. Scope includes all
+AI and cloud adapters and documented gaps.
+No fresh authenticated API calls; prior live evidence remains in the
+[survey](aiusage/README.md). Next: commit and push; Twin owns
+landing. Resume in `/root/Software/lab-tools-astra-aiusage`; details and check
+status in [tool state](aiusage/STATE.md). No detached agents.
 
 **mstate agent_work update complete:** branch `feat/mstate-agent-work`;
 implementation 79b85fd, knowledge/docs 4ad11f0. Full suite 61 PASS; independent
@@ -297,19 +295,3 @@ agent_work/shared_state templates before landing, and root shared-state-paradigm
 KB entry after sstate lands and migration is live. Continue the current protocol
 until the migration notice; after that all coordination CRUD uses the tool only.
 No application or cluster changes were made by these documentation tasks.
-
-## AI usage reporter — build complete for branch handoff, 2026-12-09
-
-Goal/spec: `/root/briefs/ai-usage-brief.md`. Branch `feat/ai-usage`, based on
-origin/main f1b32d5; implementation a66dce3bc41aefa67d89e275fde3e65c16ad6b88.
-Survey and gaps: [aiusage/README.md](aiusage/README.md). Four routes verified;
-Muse command verified but server returned no allowance. Go adapters, table/JSON,
-provider parsing tests and executable isolation checks are implemented. Live JSON
-smoke passed for the four routes, with Muse unavailable. Unit/race tests, vet,
-gofmt, diff check, parser fuzzing and both required cross-platform builds pass.
-[Tool state](aiusage/STATE.md) records live failure-isolation evidence and the
-successful final recheck. Next: Twin dispatches Astra's tweak pass on this branch.
-No merge or separate review chain
-per this brief; Twin owns the subsequent Astra tweak pass and landing.
-Resume by creating a fresh worktree from `feat/ai-usage`; the temporary build
-worktree is cleaned after verified push. No background build agents are running.

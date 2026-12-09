@@ -6,6 +6,28 @@ import (
 	"testing/quick"
 )
 
+func TestResetSentinels(t *testing.T) {
+	for _, reset := range []string{"1970-01-01T00:00:00Z", "1970-01-01T01:00:00+01:00", "0001-01-01T00:00:00Z", "2027-01-01T00:00:00Z", "invalid"} {
+		r, err := Percent("provider", "window", 10, reset)
+		if reset == "invalid" {
+			if err == nil {
+				t.Fatal("accepted invalid reset")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := ""
+		if reset == "2027-01-01T00:00:00Z" {
+			want = reset
+		}
+		if r.Data().ResetAt != want {
+			t.Fatalf("reset %q: got %q", reset, r.Data().ResetAt)
+		}
+	}
+}
+
 func TestPercentConservation(t *testing.T) {
 	if e := quick.Check(func(n uint16) bool {
 		used := float64(n) / 655.35

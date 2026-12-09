@@ -3,8 +3,28 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestDisplayLabelValidation(t *testing.T) {
+	dir := t.TempDir()
+	for _, label := range []string{"", " padded ", "bad\nlabel", "bad\tlabel", strings.Repeat("x", 101), "vm-1"} {
+		c := Load(func(name string) string {
+			if name == "OPENROUTER_KEY_NAME" {
+				return label
+			}
+			return ""
+		}, dir)
+		want := "configured key"
+		if label == "vm-1" {
+			want = label
+		}
+		if c.Scope != want {
+			t.Fatalf("label %q: got %q, want %q", label, c.Scope, want)
+		}
+	}
+}
 
 func TestConfig(t *testing.T) {
 	dir := t.TempDir()

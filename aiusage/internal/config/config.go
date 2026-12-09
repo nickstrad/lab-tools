@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 )
 
 type Config struct{ OpenRouter, Scope, Claude, Codex, Account, BrowserUse, ElevenLabs string }
@@ -17,9 +18,9 @@ func read(path string) []byte {
 	if e != nil {
 		return nil
 	}
-	defer f.Close()
 	b, e := io.ReadAll(io.LimitReader(f, (1<<20)+1))
-	if e != nil || len(b) > 1<<20 {
+	closeErr := f.Close()
+	if e != nil || closeErr != nil || len(b) > 1<<20 {
 		return nil
 	}
 	return b
@@ -28,7 +29,7 @@ func read(path string) []byte {
 // Load uses an explicit secrets file only; it never sources or executes its contents.
 func Load(getenv func(string) string, home string) Config {
 	c := Config{OpenRouter: strings.TrimSpace(getenv("OPENROUTER_API_KEY")), Scope: getenv("OPENROUTER_KEY_NAME")}
-	if c.Scope == "" {
+	if c.Scope == "" || len(c.Scope) > 100 || strings.TrimSpace(c.Scope) != c.Scope || strings.ContainsFunc(c.Scope, unicode.IsControl) {
 		c.Scope = "configured key"
 	}
 	if c.OpenRouter == "" && getenv("AIUSAGE_SECRETS_FILE") != "" {

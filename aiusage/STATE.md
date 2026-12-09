@@ -1,43 +1,30 @@
 # aiusage state
 
-Goal/spec: `/root/briefs/ai-usage-brief.md`; this pass implements only the cloud
-Addendum and Named additions. Survey, source links and blockers:
-[README.md](README.md#cloud-billing-addenda).
+Goal/spec: `/root/briefs/ai-usage-brief.md`, including cloud Addendum and Named
+additions. Survey, source links and blockers: [README.md](README.md).
 
-Status: cloud extension complete, verified and pushed on `feat/ai-usage`.
-Implementation: 8d33809381a53fb41fd09fa7a39cfd201dc14c6f, based on b7b48f9.
-Original AI implementation a66dce3bc41aefa67d89e275fde3e65c16ad6b88 has unchanged
-provider packages. This state checkpoint is published after the implementation.
+Status: Astra final tweak pass PASS / landable on `feat/ai-usage`; ready to publish.
+Reviewed baseline: adfc482, including AI implementation a66dce3 and cloud
+implementation 8d33809. Working tree: `/root/Software/lab-tools-astra-aiusage`.
 
-Done: names-only local secrets/environment inventory; isolated Browser Use
-balance and ElevenLabs quota/overage adapters; explicit offline gaps for Vercel,
-Cloudflare, turbopuffer, Neon, Render, Convex, Infisical, GitHub, Perplexity,
-Google Cloud/YouTube/Drive and DigitalOcean. Environment/explicit literal-file
-configuration, credits rendering and balance-only rows preserve unknown values.
-README/tests contain durable findings; no separate knowledge entry/script needed.
+Review covers all seven adapters, offline billing-gap registrations, credential
+loading, bounded HTTP/subprocess I/O, redacted failures and README accuracy.
+Small fixes: explicit missing Codex weekly row; consistent epoch reset handling;
+safe OpenRouter display-label fallback; credential-file close-error handling;
+more precise GitHub/Perplexity blockers and ElevenLabs output documentation.
+Regression tests cover the changed behavior; removed an unused Codex fixture.
+No secret values were printed or added. No fresh authenticated API calls in this
+pass; Sol's 2026-12-09 live evidence remains recorded in README. Browser Use and
+ElevenLabs public response contracts rechecked against official documentation.
 
-Live evidence (2026-12-09): Browser Use billing HTTP 200, three USD balances with
-null subscription period end; ElevenLabs subscription HTTP 200, credit quota/
-reset and USD overage, null upcoming invoice. Combined Linux binary JSON returned
-both integrations and all gap rows; credential strings absent. GitHub `/user`
-succeeded, usage and premium-request billing both HTTP 404; Perplexity Computer
-analytics HTTP 401 with existing ordinary API key. Other routes could not be
-authenticated with locally inventoried credentials. No paid generation or auth
-scope changes. Optional invoice parsing is documented/tested, not live verified.
+Validation: unit and race suites, vet, parser fuzzing (13,861 executions), gofmt,
+diff check and CGO-free Linux amd64/macOS arm64 builds passed.
+Next: commit and push this branch; Twin owns merge to main.
+No new integration or credential work is required for this tweak pass. Remaining
+provider gaps need the credentials or verified schemas described in README.
 
-Validation: unit suite, race suite, vet, gofmt, diff check, CGO-free Linux amd64
-and macOS arm64 builds passed. New parser/auth/config/CLI/coverage tests are
-offline and synthetic. VM kb searches failed before allocating IDs because the
-installed CLI's configuration is missing; corpus was not opened.
-
-Next: Twin owns later tweak dispatch/landing. No merge or separate review chain,
-per brief. AI subscription gaps remain documented. No pending cloud build work;
-new credentials/supported account billing routes unblock the documented gaps.
-
-Resume: branch `feat/ai-usage`; checks exited, no detached agents. Run checks from
-`aiusage/`. Temporary worktree is cleaned after verified publication; recreate
-from `/root/Software/lab-tools` with:
-
-```sh
-git worktree add /root/Software/lab-tools-aiusage-cloud feat/ai-usage
-```
+Resume: inspect git status and this file in the worktree above; run checks from
+`aiusage/`. No detached agents. Test/build processes are owned by this review
+session and have exited successfully. Findings are captured in README/tests; no additional knowledge entry
+or reusable script is needed. VM kb searches failed before allocating IDs due
+to missing configuration; the corpus was not opened.

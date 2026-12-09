@@ -24,4 +24,12 @@ func TestCodexParser(t *testing.T) {
 	}
 }
 
-const agyValid = `{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.9924,"reset_time":"2026-12-13T22:45:23Z"},{"window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}]}}}`
+func TestMissingWeeklyWindow(t *testing.T) {
+	rows, err := Parse([]byte(`{"rate_limit":{"primary_window":{"used_percent":10,"limit_window_seconds":18000}}}`))
+	if err != nil || len(rows) != 2 {
+		t.Fatal(rows, err)
+	}
+	if rows[0].Data().Scope != "5h" || rows[0].Data().Status != "available" || rows[1].Data().Scope != "weekly" || rows[1].Data().Status != "unavailable" {
+		t.Fatal("missing weekly quota was not reported")
+	}
+}

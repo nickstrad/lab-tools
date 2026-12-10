@@ -11,6 +11,7 @@ Each command is linked to the lesson where it was introduced. Example values are
 | [mktemp](#mktemp), [cat](#cat), [rm](#rm) | [Timing optional](../lessons/01-introduction/02-elapsed-vs-cpu/optional.md) | Private evidence file |
 | [vmstat](#vmstat), [/dev/null](#dev-null) | [Host baseline](../lessons/01-introduction/03-host-baseline/lesson.md) | Sample system activity; discard unneeded output |
 | [Request fixture](#request-fixture) | [Test a hypothesis](../lessons/02-methodologies/01-test-a-hypothesis/lesson.md) | Shared stage-timing experiment with configurable synthetic delays |
+| [Go CLI](#go-cli), [Go time package](#go-time-package) | [USE method](../lessons/02-methodologies/02-use-method/lesson.md) | Compile bounded local fixtures and measure elapsed durations |
 
 ## Bash
 
@@ -25,6 +26,8 @@ In [Counters, profiles and traces](../lessons/01-introduction/05-counters-profil
 In [Repeat the baseline](../lessons/01-introduction/06-repeat-the-baseline/lesson.md), `script=${BASH_SOURCE[0]}` identifies the current script's invocation path. `${script%/*}` removes its last slash-separated component; the case pattern `*/*` checks whether a directory is present, otherwise the directory is `.`. This lets the wrapper find an earlier script relative to its own location without depending on the caller's working directory (ordinary checkout, not a symlink to the script elsewhere). `for trial in 1 2 3; do ...; done` repeats the existing script exactly three times. `if ! bash "$baseline" 2>&1; then ...; fi` stops on a failed trial, merging stderr into stdout for readability. Example: `bash systems-performance/lessons/01-introduction/06-repeat-the-baseline/run.sh` from the repo root prints three labeled pairs.
 
 In [Test a hypothesis](../lessons/02-methodologies/01-test-a-hypothesis/lesson.md), `source "$here/../../../shared/request-fixture.sh"` loads Bash function definitions into the current shell. Unlike launching `bash script.sh`, sourcing makes those functions available to the caller; source only trusted checked-in code. `local TIMEFORMAT='request_elapsed_s=%3R'` scopes the timing format to the helper function. Both runners set strict error handling before sourcing. The helper does no work at load time; `request_fixture_check` validates prerequisites and `request_fixture_run` performs one bounded request.
+
+In [USE method](../lessons/02-methodologies/02-use-method/lesson.md), the runner uses `export GOTOOLCHAIN=local GO111MODULE=off GOPROXY=off GOSUMDB=off GOWORK=off GOFLAGS='' GOMAXPROCS=2` to keep its child Go command local and limited. These exports are scoped to the script process and children, not your login shell. See [Go CLI](#go-cli).
 
 ## uname
 
@@ -76,6 +79,8 @@ In [Host baseline](../lessons/01-introduction/03-host-baseline/lesson.md), `time
 
 In [Operation timing](../lessons/01-introduction/04-operation-timing/lesson.md), `timeout -k 1s 2s sleep 4` normally returns 124 after about two seconds. Zero means the managed command succeeded; 124 normally indicates a deadline (a command can also independently return 124); other nonzero codes indicate a command failure or wrapper error. A forced kill may return 137, which alone does not establish the cause. The controlled fixture uses 7 for deliberate rejection and reserves 124 for deadline. The one-second grace is not an extra success budget. For real services record explicit outcomes rather than assuming process status alone proves cancellation.
 
+In [USE method](../lessons/02-methodologies/02-use-method/lesson.md), `timeout -k 2s 90s go run -p=2 main.go` bounds the entire compile-and-run lifecycle (when run in the lesson directory with the runner's environment). The three-second fixture's own window excludes compilation. Nonzero wrapper status means the comparison is invalid; simulated admission rejections are counted separately inside the fixture.
+
 ## head
 
 `head -c 8 /dev/zero | wc -c` prints 8: -c selects bytes; wc -c counts bytes. The lesson uses 8388608 bytes (8 MiB). [First lesson](../lessons/01-introduction/02-elapsed-vs-cpu/lesson.md).
@@ -119,3 +124,11 @@ The procps vmstat utility summarizes Linux task, memory, swap, I/O and CPU activ
 ## Request fixture
 
 The [shared Bash helper](../shared/request-fixture.sh) was extracted from [Counters, profiles and traces](../lessons/01-introduction/05-counters-profiles-traces/lesson.md) when reused in [Test a hypothesis](../lessons/02-methodologies/01-test-a-hypothesis/lesson.md). From the course root, run `bash -euo pipefail -c 'source shared/request-fixture.sh; request_fixture_check; request_fixture_run example 0.6 0.2'`. The three positional arguments are case label, lease delay in seconds, backend delay in seconds. Use small nonnegative delays within the fixed eight-second request deadline. The helper checks prerequisites, then each request emits started/success counters, named stage durations in seconds, one digest and whole-request elapsed time. Example: lease 0.602, backend 0.225, whole request 0.832, success 1. This is simulated waiting plus an 8 MiB checksum, not a live database or distributed trace. The original lesson 5 runner remains compatible; the new lesson uses A/B/A to vary only lease delay. Failed cases stop the wrapper; check matching digests before interpretation.
+
+## Go CLI
+
+The Go command compiles and runs Go programs. `go run -p=2 main.go` compiles the named file and executes it, with at most two concurrent build tasks. Use the [lesson runner](../lessons/02-methodologies/02-use-method/lesson.md) from the repository root: it checks command availability and sets `GOTOOLCHAIN=local` (no automatic toolchain download), `GO111MODULE=off` (standalone standard-library fixture), `GOPROXY=off GOSUMDB=off` (no dependency or checksum service lookup), `GOWORK=off` (ignore workspace), `GOFLAGS=''` (no inherited build flags), and `GOMAXPROCS=2` (at most two logical processors executing Go code simultaneously per process, not a strict OS CPU quota). The first run may populate Go's normal build cache and take longer; subsequent runs may reuse cached builds. Expect a header and two trial rows, not a saved executable. An exit failure means the fixture failed, not an application rejection. [Go command documentation](https://pkg.go.dev/cmd/go). [First lesson](../lessons/02-methodologies/02-use-method/lesson.md).
+
+## Go time package
+
+Go's standard library `time.Now()` records a time value; `time.Since(start)` and `end.Sub(start)` use its monotonic component when available, making elapsed intervals robust to wall-clock adjustments. `time.Sleep(150 * time.Millisecond)` pauses the goroutine for at least about 150 ms; scheduling can extend it. `float64(d) / float64(time.Millisecond)` converts a duration to milliseconds without truncating whole milliseconds. The [USE fixture](../lessons/02-methodologies/02-use-method/main.go) measures actual lease hold and observation intervals, and derives the utilization percentage. Example: 300.8 ms busy / 1502.0 ms window × 100 = 20.0%. These are elapsed resource-occupancy measurements, not CPU time. [Package documentation](https://pkg.go.dev/time). [First lesson](../lessons/02-methodologies/02-use-method/lesson.md).

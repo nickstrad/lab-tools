@@ -15,8 +15,9 @@ A 5–10 minute daily lab following Brendan Gregg’s *Systems Performance*, sec
 | [Chapter 1, lesson 6: Repeat the baseline](lessons/01-introduction/06-repeat-the-baseline/lesson.md) | 2026-12-07 | Repeat three fixed checksum pairs; compare observed timing variation. |
 | [Chapter 2, lesson 1: Test a hypothesis](lessons/02-methodologies/01-test-a-hypothesis/lesson.md) | 2026-12-08 | Test competing latency explanations by shortening one synthetic stage and repeating the baseline. |
 | [Chapter 2, lesson 2: USE method](lessons/02-methodologies/02-use-method/lesson.md) | 2026-12-09 | Compare pool utilization, queue wait and admission rejections for spaced and burst arrivals. |
+| [Chapter 2, lesson 3: Concurrency sweep](lessons/02-methodologies/03-concurrency-sweep/lesson.md) | 2026-12-10 | Compare successful throughput, acquisition wait and latency at concurrency 1, 2 and 4 with two fixed leases. |
 
-Migrated on December 4, 2026. Host execution is unconfirmed. Chapter 1 complete; Chapter 2 in progress (8/96 lessons published). Next: Chapter 2, lesson 3 — Concurrency sweep (mini-gateway provisional).
+Migrated on December 4, 2026. Host execution is unconfirmed. Chapter 1 complete; Chapter 2 in progress (9/96 lessons published). Next: Chapter 2, lesson 4 — Latency distribution (mini-gateway provisional).
 
 From an existing lab-tools checkout on main, run `git pull --ff-only`. Open the next lesson's `lesson.md` and follow its walkthrough. Each folder holds its runnable code and, if needed, an `install.sh`. Read `optional.md` only if you want to go deeper. The [tools index](tools/index.md) explains commands, flags and output.
 

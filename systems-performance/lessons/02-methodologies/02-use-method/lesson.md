@@ -4,7 +4,7 @@
 
 **Predict:** Four requests arrive either one at a time or all in one burst. With one backend lease and one waiting slot, can the burst have LOWER average lease utilization but more saturation and errors?
 
-**Tools introduced:** [Go CLI](../../../tools/index.md#go-cli) and [Go time package](../../../tools/index.md#go-time-package). Reused [Bash](../../../tools/index.md#bash), [timeout](../../../tools/index.md#timeout) and [/dev/null](../../../tools/index.md#dev-null).
+**Tools introduced:** [Go CLI](../../../tools/index.md#go-cli) and [Go time package](../../../tools/index.md#go-time-package). The runner now uses the [shared Go fixture runner](../../../tools/index.md#go-fixture-runner), extracted in [Concurrency sweep](../03-concurrency-sweep/lesson.md). Reused [Bash](../../../tools/index.md#bash), [timeout](../../../tools/index.md#timeout) and [/dev/null](../../../tools/index.md#dev-null).
 
 ## 1. Run two arrival patterns against the same resource
 
@@ -14,7 +14,7 @@ From the root of lab-tools on Ubuntu:
 bash systems-performance/lessons/02-methodologies/02-use-method/run.sh
 ```
 
-Prerequisites: Bash, GNU timeout and a working local Go toolchain. The runner checks for the commands first. If Go is missing, use the [official Go installation guide](https://go.dev/doc/install) separately before continuing. No gateway, PostgreSQL, telemetry, sudo or external dependency is needed. The runner compiles [main.go](main.go) with `go run -p=2` (at most two concurrent build tasks) and limits the Go runtime to two logical processors with GOMAXPROCS. Local toolchain only; module downloads disabled. `timeout -k 2s 90s` allows for a cold build, then terminates the owned process group if necessary. The experiment itself takes about three seconds.
+Prerequisites: Bash, GNU timeout and a working local Go toolchain. The runner checks for the commands first. If Go is missing, use the [official Go installation guide](https://go.dev/doc/install) separately before continuing. No gateway, PostgreSQL, telemetry, sudo or external dependency is needed. The runner sources [the shared helper](../../../shared/run-go-fixture.sh), which compiles [main.go](main.go) with `go run -p=2` (at most two concurrent build tasks) and limits the Go runtime to two logical processors with GOMAXPROCS. Local toolchain only; module downloads disabled. `timeout -k 2s 90s` allows for a cold build, then terminates the owned process group if necessary. The experiment itself takes about three seconds.
 
 The fixture is a serial admission model with real elapsed timings, not a production connection pool:
 

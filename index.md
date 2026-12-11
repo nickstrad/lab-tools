@@ -13,7 +13,7 @@ The [README](README.md) has install and usage examples. For lab operations, star
 | [view-fingerprint.sh](view-fingerprint.sh) | Reports the current user and shell, OS and kernel, noninteractive sudo availability, tool versions, Docker group membership, disk space, and memory. |
 | [Systems Performance lab](https://github.com/nickstrad/distributed-systems-algorithms/blob/main/systems-performance/README.md) | Daily Ubuntu performance lessons, scripts, and a command reference. |
 | [learn](learn/README.md) | Holds one-off, read-only scripts for learning how the lab host works. |
-| [install-shell-tools.sh](install-shell-tools.sh) | Installs Ubuntu terminal utilities such as ripgrep, fzf, and jq. `--dry-run` previews the packages. |
+| [install-shell-tools.sh](install-shell-tools.sh) | Installs Ubuntu terminal utilities such as ripgrep, fzf, jq, and sysstat (iostat, mpstat, pidstat, sar). `--dry-run` previews the packages. |
 | [install-lab-dependencies.sh](install-lab-dependencies.sh) | Installs Docker, Go, PostgreSQL, and Mosh on Ubuntu. Sets Docker and PostgreSQL to start on demand. |
 | [.zshrc](.zshrc) | Configures interactive Zsh, including history, aliases, the lab K3s shortcut, and integrations for Starship, zoxide, and fzf. |
 | [pplx-search](README.md#perplexity-search) | Queries the Perplexity Search API from the command line or a local HTTP server, with domain filters and JSON output. [Source](pplx-search/) |

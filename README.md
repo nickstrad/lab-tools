@@ -60,7 +60,8 @@ sudo ./install-shell-tools.sh
 
 The installer adapts the APT package list from a lab VM bootstrap script.
 It checks for fzf, ripgrep, fd, zoxide, Delta, GitHub CLI, bat, eza, btop,
-tmux, direnv, hyperfine, jq, unzip, Starship, Lazygit, and Glow. It skips
+tmux, direnv, hyperfine, jq, unzip, Starship, Lazygit, Glow, and sysstat
+(which provides iostat, mpstat, pidstat and sar). It skips
 commands already on PATH, lists packages with no APT candidate, and installs
 the remaining packages from your configured repositories. Ubuntu provides
 fd as `fdfind` and bat as `batcat`.

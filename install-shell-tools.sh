@@ -29,6 +29,7 @@ tools=(
     fzf:fzf ripgrep:rg fd-find:fdfind zoxide:zoxide git-delta:delta gh:gh
     bat:batcat eza:eza btop:btop tmux:tmux direnv:direnv hyperfine:hyperfine
     jq:jq unzip:unzip starship:starship lazygit:lazygit glow:glow
+    sysstat:iostat
 )
 
 missing=()

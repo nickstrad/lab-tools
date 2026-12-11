@@ -1,6 +1,6 @@
 # drive-sync
 
-> Archived proposal, December 4, 2026: the [Systems Performance course](../../systems-performance/README.md) now lives directly in Git. No Drive sync is needed for this course. The original proposal below is retained for history.
+> Archived proposal, December 4, 2026: the [Systems Performance course](https://github.com/nickstrad/distributed-systems-algorithms/blob/main/systems-performance/README.md) now lives in distributed-systems-algorithms. No Drive sync is needed for this course. The original proposal below is retained for history.
 
 **Status: planned, not built.** This folder holds the plan for a script that
 keeps the Systems Performance Lab's Google Drive folder and

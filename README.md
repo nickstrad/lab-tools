@@ -16,7 +16,7 @@ entry point; installation never initializes or adopts a live plan.
 
 ## Systems Performance lessons
 
-[Systems Performance on Ubuntu](systems-performance/README.md): 5–10 minute lessons with runnable code, an optional follow-up and a growing tool index.
+[Systems Performance on Ubuntu](https://github.com/nickstrad/distributed-systems-algorithms/blob/main/systems-performance/README.md): 5–10 minute lessons with runnable code, an optional follow-up and a growing tool index.
 
 ## Experiment runner
 

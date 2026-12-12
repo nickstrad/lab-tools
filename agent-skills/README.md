@@ -4,7 +4,7 @@ Skills that should be available in every session of every agent CLI, kept in one
 
 | Skill | What it does |
 |---|---|
-| [draw-visual](draw-visual/SKILL.md) | Draws C4 architecture and other technical diagrams as terminal text, native Mermaid, SVG, PNG or zoomable HTML. Ships the `visual-drawer` Claude Code subagent in `agents/`. Renderers install under `~/.local/share/draw-visual` (first run needs Go and network). Imported from `nickstrad/personal-config`. |
+| [draw-visual](draw-visual/SKILL.md) | Charts CSV, JSON and DuckDB measurements. Draws C4 architecture and other technical diagrams as terminal text, native Mermaid, SVG, PNG or zoomable HTML. Ships the `visual-drawer` Claude Code subagent in `agents/`. Renderers install under `~/.local/share/draw-visual` (first run needs Go and network). Imported from `nickstrad/personal-config`. |
 | [save-ongoing-work](save-ongoing-work/SKILL.md) | Saves the current thread to `~/AI/ongoing-work/<date>-<slug>/`: a self-contained `HANDOFF.md`, copies of artifacts that would otherwise be lost, and `resume.sh`, which reopens the exact CLI session. Keeps `~/AI/ongoing-work/INDEX.md` current. |
 
 ## How they are configured

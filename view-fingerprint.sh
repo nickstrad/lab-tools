@@ -175,6 +175,7 @@ FROM root_disk;
 .print 'Memory and swap'
 .print 'Available estimates RAM that applications can use without swapping. Sizes use binary units.'
 .print "Command: free -b"
+.print 'Columns: Resource = RAM or swap. Total, Used, Free, Shared, Buffers/cache and Available are binary sizes.'
 SELECT CASE fields[1] WHEN 'Mem:' THEN 'RAM' ELSE 'Swap' END AS "Resource",
        format_bytes(try_cast(fields[2] AS BIGINT)) AS "Total",
        format_bytes(try_cast(fields[3] AS BIGINT)) AS "Used",
@@ -183,5 +184,23 @@ SELECT CASE fields[1] WHEN 'Mem:' THEN 'RAM' ELSE 'Swap' END AS "Resource",
        format_bytes(try_cast(fields[6] AS BIGINT)) AS "Buffers/cache",
        format_bytes(try_cast(fields[7] AS BIGINT)) AS "Available"
 FROM memory_rows ORDER BY fields[1];
+
+.print ''
+.print 'Memory occupancy'
+.print 'Compare the used share within each resource. A dash means missing or undefined capacity.'
+.print 'Source: used and total bytes from the same free -b sample above.'
+.print 'Columns: Resource = RAM or swap. Used % = used divided by total. Share spans 0 to 100 percent.'
+WITH sizes AS (
+    SELECT fields[1] AS kind, try_cast(fields[2] AS BIGINT) AS capacity,
+           try_cast(fields[3] AS BIGINT) AS used_bytes
+    FROM memory_rows
+), ratios AS (
+    SELECT kind, 100.0 * used_bytes / nullif(capacity, 0) AS pct FROM sizes
+)
+SELECT CASE kind WHEN 'Mem:' THEN 'RAM' ELSE 'Swap' END AS "Resource",
+       round(pct, 2) AS "Used %",
+       CASE WHEN pct BETWEEN 0 AND 100 THEN bar(pct, 0, 100, 20) END AS "Share"
+FROM ratios ORDER BY kind;
+.print 'For memory pressure, also check available RAM. Occupancy alone cannot establish pressure.'
 SQL
 } | duckdb -batch -bail -init /dev/null -box -nullvalue '-' :memory:

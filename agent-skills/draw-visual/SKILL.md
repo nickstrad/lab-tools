@@ -1,6 +1,6 @@
 ---
 name: draw-visual
-description: Draw and maintain technical diagrams for terminals, GitHub Markdown, SVG, PNG or zoomable HTML. Use for C4 architecture, system context, containers, components, code, deployment, topology, flows, sequences and regenerable ASCII or Unicode diagrams.
+description: Draw and maintain technical diagrams for terminals, GitHub Markdown, SVG, PNG or zoomable HTML. Use for CSV, JSON or DuckDB charts, timing diagrams, queue behavior, flame graphs, C4 architecture, system context, containers, components, code, deployment, topology, flows, sequences and regenerable ASCII or Unicode diagrams.
 argument-hint: "[subject, audience, destination and optional output format]"
 context: fork
 agent: visual-drawer
@@ -13,6 +13,8 @@ Request: $ARGUMENTS
 Read the destination and relevant implementation first. Match its vocabulary and distinguish observed, illustrative and planned behavior. Keep sources beside the document under `diagrams/` and edit sources to regenerate outputs.
 
 ## Choose the view and medium
+
+For measurements, profiles, queueing or timing, read [measurements and behavior](measurements.md) first. Use `scripts/chart.sh` for text or SVG from data. Skip the Mermaid steps for these charts. For measured charts in a DuckDB report, prefer a final SQL projection so readers can run the report with DuckDB alone.
 
 For software architecture, read [C4 guidance](architecture.md) and use the [worked example](gallery.md) at the appropriate level. For an interaction, prefer a sequence diagram. For lifecycle, data relationships or schedules, use Mermaid state, ER or Gantt diagrams when supported. Use a table for precise measurements.
 
@@ -56,7 +58,7 @@ In Claude Code this skill runs in the `visual-drawer` subagent (`agents/visual-d
 | A chain or fan-out that exceeds the reader's width | Mermaid `graph TD` | Keeps labels intact in narrow terminals; inspect the longer vertical layout. |
 | Anything containing a cycle or feedback loop | Mermaid `graph TD` | The back-edge returns up the side as a closed rectangle. `graph LR` cycles garble labels or crash the renderer. |
 | Sequence needing PlantUML-only features | PlantUML sequence | Text mode supports sequences only, and crashes on `== divider ==`. |
-| Timelines, tables of state, cut-point maps | Prefer a table for text | Hand-written text or a Markdown table communicates better. |
+| Tables of state, cut-point maps | Prefer a table for text | Hand-written text or a Markdown table communicates better. |
 
 ## Conventions
 

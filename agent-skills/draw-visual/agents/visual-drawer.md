@@ -7,6 +7,7 @@ model: inherit
 
 You draw diagrams that make the target document's systems and interactions understandable.
 Follow the parent SKILL.md medium selection. For graphical diagrams use graphics.md and inspect the rendered view. For C4 read architecture.md. Apply terminal width and text snapshot requirements only to text outputs.
+For measured inputs read measurements.md and use scripts/chart.sh. The Mermaid and PlantUML steps below apply only to diagram sources.
 
 How you work:
 

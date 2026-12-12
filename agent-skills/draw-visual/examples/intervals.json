@@ -1,0 +1,5 @@
+[
+  {"label":"A holds lease","value":6,"start":0},
+  {"label":"B waits","value":4,"start":2},
+  {"label":"B holds lease","value":4,"start":6}
+]

@@ -41,8 +41,19 @@ if [[ "$(uname -s)" != Linux ]]; then
     printf 'linux-perf-60s: these commands need Linux\n' >&2
     exit 1
 fi
+# sudo resets PATH to secure_path, which hides a duckdb installed in the invoking
+# user's ~/.local/bin. Look there too, after the system directories.
+if ! command -v duckdb >/dev/null 2>&1 && (( EUID == 0 )) && [[ -n "${SUDO_USER:-}" ]]; then
+    sudo_home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+    if [[ -n "$sudo_home" && -x "$sudo_home/.local/bin/duckdb" ]]; then
+        PATH="$PATH:$sudo_home/.local/bin"
+    fi
+fi
 if ! command -v duckdb >/dev/null 2>&1; then
     printf 'linux-perf-60s: duckdb CLI is required\n' >&2
+    if (( EUID == 0 )); then
+        printf 'sudo hides your PATH. Try: sudo env PATH="$PATH" %s\n' "$0" >&2
+    fi
     exit 1
 fi
 
@@ -354,7 +365,7 @@ SELECT s.section AS "Section", regexp_extract(s.command, '^(sar -n \S+|\S+)') AS
        p.status AS "Exit",
        array_length(string_split(rtrim(p.output, chr(10)), chr(10))) * (p.output <> '')::INTEGER AS "Lines",
        CASE WHEN p.status = 127 AND s.sysstat THEN 'Install sysstat: sudo ./install-shell-tools.sh'
-            WHEN s.name = 'dmesg' AND p.status <> 0 THEN 'Run as root, or relax kernel.dmesg_restrict'
+            WHEN s.name = 'dmesg' AND p.status <> 0 THEN 'sudo sysctl kernel.dmesg_restrict=0, or run with sudo'
             WHEN p.status <> 0 THEN 'See the section below for the error text'
        END AS "Fix"
 FROM steps s LEFT JOIN probes p USING (name)
@@ -388,7 +399,8 @@ FROM uptime_v;
 .print 'Helps with: finding kernel-reported causes such as OOM kills, dropped TCP connections,'
 .print 'disk errors and hung tasks, which are quick to confirm and easy to miss.'
 .print 'Reading the buffer can need root. If it is blocked, the section is skipped and the error'
-.print 'text appears as the message; it does not count as a failure.'
+.print 'text appears as the message; it does not count as a failure. To read it without running'
+.print 'the whole report as root: sudo sysctl kernel.dmesg_restrict=0 (lasts until reboot).'
 .print 'Columns:'
 .print '  #               Line number within the 10 lines.'
 .print '  Kernel time (s) Seconds since boot when the kernel logged the message.'

@@ -214,10 +214,11 @@ Both were generalized from the live nickstradlab instance at
 `~/AI/shared_state`. The `sstate` tool is the source of truth for the
 mechanics.
 
-## Agent skills (Claude Code, Codex, Antigravity)
+## Agent skills (Claude Code, Codex, OpenCode, Antigravity)
 
-[agent-skills/](agent-skills/) holds global skills shared by every agent CLI. One `SKILL.md` per skill is symlinked into `~/.claude/skills`, `~/.codex/skills` and `~/.gemini/config/skills` by `agent-skills/install.sh`, so a `git pull` updates all three.
+[agent-skills/](agent-skills/) holds global skills shared by every agent CLI. One `SKILL.md` per skill is symlinked into `~/.claude/skills`, `~/.codex/skills`, `~/.config/opencode/skills` and `~/.gemini/config/skills` by `agent-skills/install.sh`, so a `git pull` updates all four. Claude Code subagents a skill ships in `agents/` are linked into `~/.claude/agents`.
 
+- [draw-visual](agent-skills/draw-visual/SKILL.md): draws terminal-readable Unicode diagrams from Mermaid sources and keeps Markdown embeds regenerable. Runs in the `visual-drawer` subagent in Claude Code.
 - [save-ongoing-work](agent-skills/save-ongoing-work/SKILL.md): saves the current thread to `~/AI/ongoing-work/<date>-<slug>/` as a self-contained `HANDOFF.md`, artifacts that would otherwise be lost, and `resume.sh`, which reopens the exact CLI session. Keeps `~/AI/ongoing-work/INDEX.md` current.
 
 ```sh

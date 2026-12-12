@@ -1,9 +1,10 @@
-# agent-skills: global skills for Claude Code, Codex and Antigravity
+# agent-skills: global skills for Claude Code, Codex, OpenCode and Antigravity
 
-Skills that should be available in every session of every agent CLI, kept in one place. All three CLIs read the same `SKILL.md` format: YAML front matter with `name` and `description`, then Markdown instructions, plus optional `scripts/`.
+Skills that should be available in every session of every agent CLI, kept in one place. All four CLIs read the same `SKILL.md` format: YAML front matter with `name` and `description`, then Markdown instructions, plus optional `scripts/`.
 
 | Skill | What it does |
 |---|---|
+| [draw-visual](draw-visual/SKILL.md) | Draws terminal-readable Unicode diagrams from Mermaid (or PlantUML) sources and keeps Markdown embeds regenerable with `scripts/render.py`. Ships the `visual-drawer` Claude Code subagent in `agents/`. Renderers install under `~/.local/share/draw-visual` (first run needs Go and network). Imported from `nickstrad/personal-config`. |
 | [save-ongoing-work](save-ongoing-work/SKILL.md) | Saves the current thread to `~/AI/ongoing-work/<date>-<slug>/`: a self-contained `HANDOFF.md`, copies of artifacts that would otherwise be lost, and `resume.sh`, which reopens the exact CLI session. Keeps `~/AI/ongoing-work/INDEX.md` current. |
 
 ## How they are configured
@@ -14,7 +15,8 @@ Skills that should be available in every session of every agent CLI, kept in one
 |---|---|---|---|
 | Claude Code | `~/.claude/skills/<name>` | `$CLAUDE_CODE_SESSION_ID` | `claude --resume <id>` |
 | Codex | `~/.codex/skills/<name>` | `$CODEX_THREAD_ID` | `codex resume <id>` |
-| Antigravity (`agy`) | `~/.gemini/config/skills/<name>` (`~/.gemini/antigravity/skills` points there) | none: the agent passes the id from `agy conversations list` | `agy --conversation <id>` |
+| OpenCode | `~/.config/opencode/skills/<name>` | not supported by save-ongoing-work yet | |
+| Antigravity (`agy`) | `~/.gemini/config/skills/<name>` | none: the agent passes the id from `agy conversations list` | `agy --conversation <id>` |
 
 Because they are symlinks, `git pull` in this repo updates every CLI. Nothing is copied, so there is no drift.
 
@@ -25,6 +27,8 @@ Because they are symlinks, `git pull` in this repo updates every CLI. Nothing is
 ```
 
 A real (non-symlink) directory already at a target is left alone and reported, so hand-made skills are never overwritten.
+
+A skill can ship Claude Code subagents as `<name>/agents/*.md`; `install.sh` links each into `~/.claude/agents/`. The other CLIs have no compatible subagent format, so the skill's `SKILL.md` tells them to read that file and follow it themselves.
 
 ## Adding a skill
 

@@ -1,0 +1,10 @@
+flowchart TD
+    subgraph api["Loan web app · Go container"]
+        handler["Reservation handler<br/>Component · Go HTTP<br/>Validates requests"]
+        service["Loan service<br/>Component · Go<br/>Applies borrowing rules"]
+        repo["Loan repository<br/>Component · Go SQL<br/>Persists reservations"]
+        handler -->|Requests a reservation| service
+        service -->|Saves accepted loans| repo
+    end
+    db[("Loan store<br/>Container · PostgreSQL<br/>Stores reservations")]
+    repo -->|Inserts loans via SQL| db

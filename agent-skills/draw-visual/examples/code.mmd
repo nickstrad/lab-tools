@@ -1,0 +1,13 @@
+classDiagram
+    class LoanService {
+        +Reserve(bookID, readerID) error
+    }
+    class LoanRepository {
+        <<interface>>
+        +Save(Loan) error
+    }
+    class SQLRepository {
+        +Save(Loan) error
+    }
+    LoanService --> LoanRepository : saves approved loans
+    SQLRepository ..|> LoanRepository : implements

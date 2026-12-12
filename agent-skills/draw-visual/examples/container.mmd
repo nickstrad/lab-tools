@@ -1,0 +1,10 @@
+flowchart LR
+    reader(["Reader<br/>Person · borrows books"])
+    subgraph library["Library · Software system"]
+        api["Loan web app<br/>Container · Go<br/>Manages reservations"]
+        db[("Loan store<br/>Container · PostgreSQL<br/>Stores reservations")]
+        api -->|Reads and writes loans via SQL| db
+    end
+    mail["Mail service<br/>External system<br/>Delivers reminders"]
+    reader -->|Reserves books via HTTPS| api
+    api -->|Sends due dates via HTTPS| mail

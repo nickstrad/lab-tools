@@ -1,0 +1,6 @@
+flowchart TD
+    reader(["Reader<br/>Person · borrows books"])
+    library["Library<br/>Software system · tracks loans"]
+    mail["Mail service<br/>External system · delivers reminders"]
+    reader -->|Reserves books via web| library
+    library -->|Sends due dates via HTTPS| mail

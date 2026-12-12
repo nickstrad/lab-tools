@@ -1,7 +1,7 @@
 ---
 name: draw-visual
-description: Draw terminal-readable Unicode diagrams from Mermaid (preferred) or PlantUML sources and maintain regenerable Markdown embeds. Use for architecture, topology, flow, or sequence diagrams intended for plain-text reading, or to update existing draw-visual embeds. Not for raster images or graphical SVG diagrams.
-argument-hint: "[what to draw, the Markdown file to embed it in, and where the source should live]"
+description: Draw and maintain technical diagrams for terminals, GitHub Markdown, SVG, PNG or zoomable HTML. Use for C4 architecture, system context, containers, components, code, deployment, topology, flows, sequences and regenerable ASCII or Unicode diagrams.
+argument-hint: "[subject, audience, destination and optional output format]"
 context: fork
 agent: visual-drawer
 ---
@@ -10,17 +10,25 @@ agent: visual-drawer
 
 Request: $ARGUMENTS
 
-Use this skill for diagrams that must read well in terminals and plain-text Markdown.
-You write a diagram source, render it to Unicode text, and embed that text in Markdown.
-The source is the truth; rendered text is never edited by hand.
+Read the destination and relevant implementation first. Match its vocabulary and distinguish observed, illustrative and planned behavior. Keep sources beside the document under `diagrams/` and edit sources to regenerate outputs.
 
-If the requested diagram or target is unclear, ask for the missing information.
+## Choose the view and medium
+
+For software architecture, read [C4 guidance](architecture.md) and use the [worked example](gallery.md) at the appropriate level. For an interaction, prefer a sequence diagram. For lifecycle, data relationships or schedules, use Mermaid state, ER or Gantt diagrams when supported. Use a table for precise measurements.
+
+Honor explicit format requests and existing embeds. Otherwise choose by reader.
+
+- Terminal, plain Markdown, bat or glow — follow the text steps below. Use ASCII for restricted character sets.
+- GitHub README, issue or PR — use native Mermaid. For images or a zoomable page, choose SVG, PNG or HTML. Read [graphical outputs](graphics.md) and follow that workflow.
+- Both audiences — use the dual workflow in [graphical outputs](graphics.md) and the text checks below.
+
+Ask only when missing information materially changes the result.
 
 Resolve helper and reference paths relative to this skill's directory: `${CLAUDE_SKILL_DIR}` in Claude Code, otherwise the folder holding this `SKILL.md`. Use its scripts for rendering and snapshots.
 
 In Claude Code this skill runs in the `visual-drawer` subagent (`agents/visual-drawer.md`). In Codex, OpenCode and Antigravity, which do not fork it, read `agents/visual-drawer.md` first and follow it yourself. If the Request line above is empty or shows a placeholder, the request is the user's message.
 
-## Steps
+## Text workflow
 
 1. Read the target Markdown file and any document the request names, so labels match its actor names.
 2. Make sure the renderer exists: `scripts/setup.sh` (idempotent; add `--with-plantuml` only when you need PlantUML).
@@ -39,7 +47,7 @@ In Claude Code this skill runs in the `visual-drawer` subagent (`agents/visual-d
 8. Run `DRAW_VISUAL_MAX_WIDTH=70 scripts/render.py --check FILE.md` (adjust to the actual target). Capture the final reader-facing plain output when available, then run `bash scripts/snapshot.sh --input OUTPUT.md --out SNAPSHOT_DIR --columns 70,80`. See [snapshot-review.md](snapshot-review.md) for prerequisites, raw-text input, manifests, and limitations.
 9. Open and visually inspect every generated PNG at readable scale. Check complete labels, spacing, connected arrows, wrapping, clipping, and reading order. Fix sources and regenerate both embeds and snapshots after changes. Generation and width checks alone do not finish validation. If images cannot be opened, report inspection as pending. Report source/embed paths, widths, reviewed viewport sizes, and limitations; clean temporary images after review when requested.
 
-## Choosing a diagram type
+## Choosing a text diagram type
 
 | The visual shows | Use | Notes |
 | --- | --- | --- |
@@ -48,7 +56,7 @@ In Claude Code this skill runs in the `visual-drawer` subagent (`agents/visual-d
 | A chain or fan-out that exceeds the reader's width | Mermaid `graph TD` | Keeps labels intact in narrow terminals; inspect the longer vertical layout. |
 | Anything containing a cycle or feedback loop | Mermaid `graph TD` | The back-edge returns up the side as a closed rectangle. `graph LR` cycles garble labels or crash the renderer. |
 | Sequence needing PlantUML-only features | PlantUML sequence | Text mode supports sequences only, and crashes on `== divider ==`. |
-| Timelines, tables of state, cut-point maps | Not this skill | Hand-written text or a Markdown table communicates better. |
+| Timelines, tables of state, cut-point maps | Prefer a table for text | Hand-written text or a Markdown table communicates better. |
 
 ## Conventions
 

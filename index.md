@@ -27,6 +27,7 @@ The [README](README.md) has install and usage examples. For lab operations, star
 | [agent-skills](agent-skills/README.md) | Holds shared CLI skills. The [installer](agent-skills/install.sh) links them into Claude Code, Codex, and Antigravity. |
 | [save-ongoing-work](agent-skills/save-ongoing-work/SKILL.md) | Saves a thread handoff, selected artifacts, and a session resume command under `~/AI/ongoing-work/`. The [helper](agent-skills/save-ongoing-work/scripts/ongoing-work.sh) manages the handoff folders and index. |
 | [shared_state](shared_state/README.md) | Defines the [coordination protocol](shared_state/PROTOCOL.md) and provides [host bootstrap](shared_state/bootstrap.sh) and [plan templates](shared_state/templates/) for multi-agent work. On the lab host, live plans are under `~/AI/shared_state/`. Use `sstate` for writes. |
+| [agent-scripts](agent-scripts/README.md) | Holds the system scripts agents ran to investigate the host (memory, CPU, disk, network, kernel) and commented git sequences, one topic folder each with a short write-up and ASCII visual, so they can be studied and reused. |
 | [agent_work](agent_work/README.md) | Provides an agent workbench with [templates](agent_work/templates/) for scripts, saved queries, questions, side quests, pain points, and a knowledge base. |
 | [Repository knowledge base](kb/README.md) | Indexes short lab facts in [kb/data](kb/data/) and detailed procedures in [kb/writeups](kb/writeups/), including K3s recovery, Grafana, Tailscale access, Muse SSH, and coordination. The lab-wide notebook is under `~/AI/`. |
 

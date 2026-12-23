@@ -1,0 +1,308 @@
+#!/usr/bin/env bash
+# Prepare a Linux host (x86_64 or aarch64) to run Firecracker microVMs.
+# Idempotent: each step checks its own result and skips work already done.
+# Writes only under FC_PREFIX (default /opt/lab-firecracker).
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR
+# shellcheck source=fc-common.sh
+source "${SCRIPT_DIR}/fc-common.sh"
+
+usage() {
+    printf '%s\n' \
+        'Usage: fc-host-setup.sh [--check] [--install-deps] [--prefix DIR]' \
+        'Install a pinned Firecracker release, a guest kernel and a smoke-test rootfs,' \
+        'check KVM and tap networking prerequisites, and print a capability report.' \
+        '' \
+        '  --check         Only report; change nothing on the host.' \
+        '  --install-deps  apt-get install missing helper packages (curl, squashfs-tools,' \
+        '                  e2fsprogs, iproute2). Without it, missing tools are reported.' \
+        "  --prefix DIR    Install root (default ${FC_PREFIX}; env FC_PREFIX)." \
+        '' \
+        'Exit status: 0 when the host is ready for fc-smoke-test.sh, 1 when something' \
+        'is missing (see the report), 2 for usage errors.'
+}
+
+check_only=false
+install_deps=false
+while (( $# )); do
+    case "$1" in
+        --check) check_only=true ;;
+        --install-deps) install_deps=true ;;
+        --prefix) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; FC_PREFIX="$2"; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) printf 'Unknown argument: %s\n' "$1" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+if ! "$check_only" && (( EUID != 0 )); then
+    printf 'Run as root (sudo) to install, or use --check to report only.\n' >&2
+    exit 2
+fi
+
+arch="$(fc_arch)" || exit 1
+fc_paths "$arch"
+
+# Report rows, printed in order at the end.
+declare -a report_keys=()
+declare -A report=()
+missing=0
+note() {
+    local key="$1" value="$2"
+    [[ -v "report[$key]" ]] || report_keys+=("$key")
+    report[$key]="$value"
+}
+lack() {
+    note "$1" "MISSING: $2"
+    missing=$(( missing + 1 ))
+}
+
+# --- Helper tools -----------------------------------------------------------
+
+declare -A tool_package=(
+    [curl]=curl [tar]=tar [sha256sum]=coreutils [unsquashfs]=squashfs-tools
+    [mkfs.ext4]=e2fsprogs [ip]=iproute2 [ping]=iputils-ping
+)
+missing_tools=()
+check_tools() {
+    missing_tools=()
+    local tool
+    for tool in curl tar sha256sum unsquashfs mkfs.ext4 ip ping; do
+        command -v "$tool" >/dev/null || missing_tools+=("$tool")
+    done
+}
+check_tools
+if (( ${#missing_tools[@]} )) && "$install_deps" && ! "$check_only"; then
+    if command -v apt-get >/dev/null; then
+        packages=()
+        for tool in "${missing_tools[@]}"; do packages+=("${tool_package[$tool]}"); done
+        fc_log "Installing helper packages: ${packages[*]}"
+        apt-get install -y --no-install-recommends "${packages[@]}"
+        check_tools
+    else
+        fc_warn 'apt-get not found; install the missing tools with the host package manager.'
+    fi
+fi
+has_tool() { command -v "$1" >/dev/null; }
+
+# --- KVM --------------------------------------------------------------------
+
+kvm="$(fc_kvm_status)"
+case "$kvm" in
+    ready) note 'KVM' "yes (/dev/kvm read/write as $(id -un))" ;;
+    no-access)
+        lack 'KVM' "/dev/kvm exists but is not read/write for $(id -un); add the user to the kvm group" ;;
+    missing)
+        if [[ "$arch" == x86_64 ]] && ! grep -qE '\b(vmx|svm)\b' /proc/cpuinfo; then
+            lack 'KVM' 'no /dev/kvm and the CPU exposes no vmx/svm (nested virtualization off?)'
+        else
+            lack 'KVM' 'no /dev/kvm (kvm module not loaded, or the kernel lacks KVM)'
+        fi ;;
+esac
+if [[ -n "${SUDO_USER:-}" && -e /dev/kvm ]] && ! id -nG "$SUDO_USER" | tr ' ' '\n' | grep -qx kvm; then
+    note 'KVM (sudo user)' "${SUDO_USER} is not in the kvm group; non-root use needs: usermod -aG kvm ${SUDO_USER}"
+fi
+
+page_size="$(getconf PAGESIZE)"
+if [[ "$page_size" == 4096 ]]; then
+    note 'Host page size' '4096'
+else
+    note 'Host page size' "${page_size} (untested with this toolkit; Raspberry Pi 5 defaults to 16K pages, see README)"
+fi
+
+# --- Firecracker and jailer ---------------------------------------------------
+
+installed_version() {
+    [[ -x "$1" ]] || return 1
+    "$1" --version 2>/dev/null | sed -n '1s/^Firecracker //p'
+}
+
+install_firecracker() {
+    local tgz="firecracker-${FC_VERSION}-${arch}.tgz"
+    local work
+    work="$(mktemp -d "${FC_PREFIX}/.download.XXXXXX")"
+    fc_log "Downloading ${tgz}"
+    if ! curl -fsSL --retry 3 -o "${work}/${tgz}" "${FC_RELEASE_URL}/${tgz}"; then
+        rm -rf -- "$work"; fc_warn "Download failed: ${FC_RELEASE_URL}/${tgz}"; return 1
+    fi
+    if ! fc_sha256_ok "${work}/${tgz}" "${FC_TGZ_SHA256[$arch]}"; then
+        rm -rf -- "$work"; fc_warn "Checksum mismatch for ${tgz}"; return 1
+    fi
+    tar -xzf "${work}/${tgz}" -C "$work"
+    local src="${work}/release-${FC_VERSION}-${arch}"
+    mkdir -p -- "$FC_RELEASE_DIR"
+    install -m 0755 "${src}/firecracker-${FC_VERSION}-${arch}" "${FC_RELEASE_DIR}/firecracker"
+    install -m 0755 "${src}/jailer-${FC_VERSION}-${arch}" "${FC_RELEASE_DIR}/jailer"
+    rm -rf -- "$work"
+}
+
+if ! "$check_only"; then
+    mkdir -p -- "$FC_PREFIX" "$FC_BIN_DIR" "$FC_IMAGE_DIR" "$FC_RUN_DIR"
+    if [[ "$(installed_version "${FC_RELEASE_DIR}/firecracker" || true)" != "$FC_VERSION" ]] \
+        || [[ ! -x "${FC_RELEASE_DIR}/jailer" ]]; then
+        if has_tool curl && has_tool tar; then
+            install_firecracker || true
+        fi
+    fi
+    if [[ -x "${FC_RELEASE_DIR}/firecracker" && -x "${FC_RELEASE_DIR}/jailer" ]]; then
+        ln -sfn -- "${FC_RELEASE_DIR}/firecracker" "$FC_FIRECRACKER"
+        ln -sfn -- "${FC_RELEASE_DIR}/jailer" "$FC_JAILER"
+    fi
+fi
+
+fc_installed="$(installed_version "$FC_FIRECRACKER" || true)"
+if [[ "$fc_installed" == "$FC_VERSION" ]]; then
+    note 'Firecracker' "${fc_installed} (${FC_FIRECRACKER})"
+else
+    lack 'Firecracker' "pinned ${FC_VERSION} not installed at ${FC_FIRECRACKER}"
+fi
+jailer_installed=''
+if [[ -x "$FC_JAILER" ]]; then
+    jailer_installed="$("$FC_JAILER" --version 2>/dev/null | sed -n '1p' || true)"
+fi
+if [[ -n "$jailer_installed" ]]; then
+    note 'Jailer' "${jailer_installed} (${FC_JAILER})"
+else
+    lack 'Jailer' "not installed at ${FC_JAILER}"
+fi
+other_fc="$(command -v firecracker || true)"
+if [[ -n "$other_fc" && "$(readlink -f -- "$other_fc")" != "$(readlink -f -- "$FC_FIRECRACKER" 2>/dev/null || true)" ]]; then
+    note 'Other install on PATH' "${other_fc} ($(installed_version "$other_fc" || printf 'unknown version')); left untouched"
+fi
+
+# --- Guest kernel -----------------------------------------------------------
+
+fetch_pinned() {
+    local url="$1" dest="$2" sha="$3"
+    fc_sha256_ok "$dest" "$sha" && return 0
+    fc_log "Downloading ${url##*/}"
+    curl -fsSL --retry 3 -o "${dest}.part" "$url" || { rm -f -- "${dest}.part"; return 1; }
+    if ! fc_sha256_ok "${dest}.part" "$sha"; then
+        rm -f -- "${dest}.part"; fc_warn "Checksum mismatch for ${url}"; return 1
+    fi
+    mv -f -- "${dest}.part" "$dest"
+}
+
+if ! "$check_only" && has_tool curl; then
+    fetch_pinned "${FC_CI_URL}/${arch}/${FC_KERNEL_NAME}" "$FC_KERNEL" "${FC_KERNEL_SHA256[$arch]}" || true
+fi
+if fc_sha256_ok "$FC_KERNEL" "${FC_KERNEL_SHA256[$arch]}"; then
+    note 'Guest kernel' "${FC_KERNEL_NAME} (${FC_KERNEL})"
+else
+    lack 'Guest kernel' "${FC_KERNEL} absent or fails its checksum"
+fi
+
+# --- Smoke-test rootfs ------------------------------------------------------
+# The upstream Ubuntu squashfs plus /usr/local/sbin/fc-smoke-init, which the
+# smoke test boots as PID 1. The init prints markers on the serial console,
+# configures eth0 from kernel command-line variables, pings the host, waits
+# so the host can ping back, then reboots; with reboot=k the guest reboot
+# makes Firecracker exit, which is the clean shutdown path on both arches.
+
+smoke_init() {
+    cat <<'INIT'
+#!/bin/sh
+# fc-smoke-init: PID 1 for the lab-tools Firecracker smoke test.
+# Kernel command-line variables fc_ip, fc_host and fc_hold arrive as environment.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sysfs /sys 2>/dev/null
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+echo "FC_SMOKE userspace-reached kernel=$(uname -r) arch=$(uname -m) pid=$$"
+if [ -n "$fc_ip" ] && ip link show eth0 >/dev/null 2>&1; then
+    ip link set lo up
+    ip addr add "$fc_ip" dev eth0
+    ip link set eth0 up
+    if ping -c 3 -W 2 "$fc_host" >/dev/null 2>&1; then
+        echo "FC_SMOKE guest-ping-ok host=$fc_host"
+    else
+        echo "FC_SMOKE guest-ping-failed host=$fc_host"
+    fi
+else
+    echo "FC_SMOKE network-skipped"
+fi
+echo "FC_SMOKE holding ${fc_hold:-5}s"
+sleep "${fc_hold:-5}"
+echo "FC_SMOKE shutdown"
+sync
+echo b > /proc/sysrq-trigger
+sleep 10
+INIT
+}
+
+build_rootfs() {
+    local work tree size_mib
+    work="$(mktemp -d "${FC_PREFIX}/.rootfs.XXXXXX")"
+    tree="${work}/root"
+    fc_log 'Unpacking the guest root filesystem'
+    unsquashfs -q -n -d "$tree" "$FC_SQUASHFS" >/dev/null
+    install -d -m 0755 "${tree}/usr/local/sbin"
+    smoke_init > "${tree}/usr/local/sbin/fc-smoke-init"
+    chmod 0755 "${tree}/usr/local/sbin/fc-smoke-init"
+    size_mib=$(( $(du -sm -- "$tree" | cut -f1) + 256 ))
+    fc_log "Building ${FC_ROOTFS} (${size_mib} MiB)"
+    rm -f -- "${FC_ROOTFS}.part"
+    truncate -s "${size_mib}M" -- "${FC_ROOTFS}.part"
+    mkfs.ext4 -q -F -L fcsmoke -d "$tree" "${FC_ROOTFS}.part" "${size_mib}M"
+    mv -f -- "${FC_ROOTFS}.part" "$FC_ROOTFS"
+    rm -rf -- "$work"
+}
+
+rootfs_stamp="squashfs=${FC_SQUASHFS_SHA256[$arch]} init=$(smoke_init | sha256sum | cut -d' ' -f1)"
+rootfs_current() {
+    [[ -f "$FC_ROOTFS" && -f "$FC_ROOTFS_STAMP" ]] && [[ "$(cat -- "$FC_ROOTFS_STAMP")" == "$rootfs_stamp" ]]
+}
+
+if ! "$check_only" && ! rootfs_current; then
+    if has_tool curl && has_tool unsquashfs && has_tool mkfs.ext4; then
+        if fetch_pinned "${FC_CI_URL}/${arch}/${FC_SQUASHFS_NAME}" "$FC_SQUASHFS" "${FC_SQUASHFS_SHA256[$arch]}"; then
+            build_rootfs && printf '%s\n' "$rootfs_stamp" > "$FC_ROOTFS_STAMP"
+        fi
+    fi
+fi
+if rootfs_current; then
+    note 'Smoke rootfs' "${FC_SQUASHFS_NAME} + fc-smoke-init (${FC_ROOTFS})"
+else
+    lack 'Smoke rootfs' "${FC_ROOTFS} not built"
+fi
+
+# --- Networking prerequisites -----------------------------------------------
+# The smoke test creates and removes its own tap device; nothing persistent
+# is configured here. Bridges are optional for Firecracker and not required.
+
+if [[ -c /dev/net/tun ]]; then
+    note 'TUN/TAP' '/dev/net/tun present'
+else
+    lack 'TUN/TAP' '/dev/net/tun missing (load the tun module)'
+fi
+if has_tool ip; then
+    in_use="$(ip -o -4 addr show | awk -v net="${FC_SMOKE_NET}." 'index($4, net) == 1 {print $2}')"
+    if [[ -z "$in_use" ]]; then
+        note 'Smoke subnet' "${FC_SMOKE_NET}.0/30 free"
+    else
+        lack 'Smoke subnet' "${FC_SMOKE_NET}.0/30 overlaps addresses on ${in_use//$'\n'/, }; set FC_SMOKE_NET"
+    fi
+fi
+
+if (( ${#missing_tools[@]} )); then
+    lack 'Helper tools' "${missing_tools[*]} (rerun with --install-deps)"
+else
+    note 'Helper tools' 'all present'
+fi
+
+# --- Capability report ------------------------------------------------------
+
+printf '\nFirecracker host capability report (%s)\n' "$(hostname)"
+printf '  %-22s %s\n' 'Architecture' "$arch" 'Host kernel' "$(uname -r)" 'Pinned release' "$FC_VERSION" 'Prefix' "$FC_PREFIX"
+for key in "${report_keys[@]}"; do
+    printf '  %-22s %s\n' "$key" "${report[$key]}"
+done
+if (( missing == 0 )); then
+    printf '\nReady: yes. Next: sudo %s/fc-smoke-test.sh\n' "$SCRIPT_DIR"
+    exit 0
+fi
+printf '\nReady: no (%d item(s) missing; see MISSING above).\n' "$missing"
+exit 1

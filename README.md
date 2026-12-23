@@ -31,6 +31,15 @@ GitHub Release assets and backs them up to R2 through rclone. It also backs
 up local harness bundles. See the [Linux setup and restore guide](kb/writeups/artifact-backup-r2.md)
 for the credential loader, systemd timer, and Grafana dashboard.
 
+## Firecracker microVM hosts
+
+[firecracker/](firecracker/README.md) prepares an x86_64 or aarch64 host to
+run Firecracker microVMs. `sudo firecracker/fc-host-setup.sh` checks
+`/dev/kvm` and installs a pinned release, a guest kernel and a smoke-test
+rootfs under `/opt/lab-firecracker`. It ends with a capability report.
+`sudo firecracker/fc-smoke-test.sh` boots one microVM, checks it, and shuts
+it down. Both scripts are safe to re-run.
+
 ## Disk usage
 
 `disk-usage.sh` shows filesystem capacity for the requested directories and

@@ -54,7 +54,12 @@ prereq_fail() {
 [[ "$(fc_kvm_status)" == ready ]] || prereq_fail '/dev/kvm is missing or not read/write'
 [[ -x "$FC_FIRECRACKER" ]] || prereq_fail "no Firecracker at ${FC_FIRECRACKER}"
 fc_sha256_ok "$FC_KERNEL" "${FC_KERNEL_SHA256[$arch]}" || prereq_fail "guest kernel ${FC_KERNEL}"
-[[ -f "$FC_ROOTFS" && -f "$FC_ROOTFS_STAMP" ]] || prereq_fail "smoke rootfs ${FC_ROOTFS}"
+# fc-host-setup.sh writes the stamp only after a successful build; its last
+# line is the digest of the image that build produced.
+rootfs_digest="$(sed -n 's/^image=//p' -- "$FC_ROOTFS_STAMP" 2>/dev/null || true)"
+if [[ -z "$rootfs_digest" ]] || ! fc_sha256_ok "$FC_ROOTFS" "$rootfs_digest"; then
+    prereq_fail "smoke rootfs ${FC_ROOTFS} is missing or not from a successful build"
+fi
 if "$use_net"; then
     [[ -c /dev/net/tun ]] || prereq_fail '/dev/net/tun is missing'
 fi

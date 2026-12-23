@@ -22,7 +22,7 @@ versions, guest images, TUN/TAP, the smoke subnet and helper tools. It exits
 | KVM | Checks `/dev/kvm` exists and is read/write for the caller. On x86_64 without it, says whether the CPU exposes vmx/svm. Never loads modules or edits groups; it prints the fix. |
 | Firecracker | Downloads the pinned release (`v1.19.0`) for the host arch, verifies the published SHA-256 and installs `firecracker` and `jailer` to `/opt/lab-firecracker/releases/<version>/`, linked from `/opt/lab-firecracker/bin/`. |
 | Guest kernel | Downloads the pinned Firecracker CI kernel (`vmlinux-6.1.155`) for the arch and verifies its pinned SHA-256. |
-| Smoke rootfs | Downloads the pinned CI Ubuntu 24.04 squashfs, adds `/usr/local/sbin/fc-smoke-init` and builds `smoke-rootfs.ext4` with `mkfs.ext4 -d` (no loop mount). A stamp file records the inputs; the image is rebuilt only when they change. |
+| Smoke rootfs | Downloads the pinned CI Ubuntu 24.04 squashfs, adds `/usr/local/sbin/fc-smoke-init` and builds `smoke-rootfs.ext4` with `mkfs.ext4 -d` (no loop mount). Every build step is checked. The stamp file is written only after a successful build and records the inputs and the digest of the finished image. A failed, interrupted or since-damaged build therefore has no matching stamp: setup reports the rootfs missing and rebuilds it on the next run. |
 | Networking | Checks `/dev/net/tun` and that the smoke subnet (`172.30.250.0/30`, override with `FC_SMOKE_NET=a.b.c`) is unused. Nothing persistent is configured: the smoke test creates its own tap device. Firecracker does not need a bridge. |
 | Helper tools | Needs curl, tar, sha256sum, unsquashfs, mkfs.ext4, ip and ping. `--install-deps` installs missing ones with apt-get; otherwise they are reported. |
 

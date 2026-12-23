@@ -131,11 +131,15 @@ install_firecracker() {
     if ! fc_sha256_ok "${work}/${tgz}" "${FC_TGZ_SHA256[$arch]}"; then
         rm -rf -- "$work"; fc_warn "Checksum mismatch for ${tgz}"; return 1
     fi
-    tar -xzf "${work}/${tgz}" -C "$work"
+    # Each step is checked: bash ignores set -e inside this function (it is
+    # called from an || list).
     local src="${work}/release-${FC_VERSION}-${arch}"
-    mkdir -p -- "$FC_RELEASE_DIR"
-    install -m 0755 "${src}/firecracker-${FC_VERSION}-${arch}" "${FC_RELEASE_DIR}/firecracker"
-    install -m 0755 "${src}/jailer-${FC_VERSION}-${arch}" "${FC_RELEASE_DIR}/jailer"
+    if ! tar -xzf "${work}/${tgz}" -C "$work" \
+        || ! mkdir -p -- "$FC_RELEASE_DIR" \
+        || ! install -m 0755 "${src}/firecracker-${FC_VERSION}-${arch}" "${FC_RELEASE_DIR}/firecracker" \
+        || ! install -m 0755 "${src}/jailer-${FC_VERSION}-${arch}" "${FC_RELEASE_DIR}/jailer"; then
+        rm -rf -- "$work"; fc_warn "Installing ${tgz} failed"; return 1
+    fi
     rm -rf -- "$work"
 }
 
@@ -233,38 +237,82 @@ sleep 10
 INIT
 }
 
+# The stamp is the record of a successful build, and nothing else writes it.
+# Line 1 names the inputs (squashfs and init digests); line 2 is the digest of
+# the finished image. build_rootfs removes the stamp before it touches the
+# image and writes it only after every step has succeeded, so an image from a
+# failed, interrupted or since-damaged build never matches and is rebuilt on
+# the next run. The function checks each step itself: called from an `if` or
+# an `||` list, bash ignores set -e inside it.
+rootfs_inputs="v2 squashfs=${FC_SQUASHFS_SHA256[$arch]} init=$(smoke_init | sha256sum | cut -d' ' -f1)"
+
+rootfs_build_failed() {
+    fc_warn "Smoke rootfs build failed: $1"
+    [[ -n "${work:-}" ]] && rm -rf -- "$work"
+    rm -f -- "${FC_ROOTFS}.part" "${FC_ROOTFS_STAMP}.part"
+    return 1
+}
+
 build_rootfs() {
-    local work tree size_mib
-    work="$(mktemp -d "${FC_PREFIX}/.rootfs.XXXXXX")"
+    local work='' tree size_mib image_sha
+    rm -f -- "$FC_ROOTFS_STAMP" || { rootfs_build_failed "cannot remove ${FC_ROOTFS_STAMP}"; return 1; }
+    work="$(mktemp -d "${FC_PREFIX}/.rootfs.XXXXXX")" || { rootfs_build_failed 'mktemp'; return 1; }
     tree="${work}/root"
     fc_log 'Unpacking the guest root filesystem'
-    unsquashfs -q -n -d "$tree" "$FC_SQUASHFS" >/dev/null
-    install -d -m 0755 "${tree}/usr/local/sbin"
-    smoke_init > "${tree}/usr/local/sbin/fc-smoke-init"
-    chmod 0755 "${tree}/usr/local/sbin/fc-smoke-init"
-    size_mib=$(( $(du -sm -- "$tree" | cut -f1) + 256 ))
+    unsquashfs -q -n -d "$tree" "$FC_SQUASHFS" >/dev/null \
+        || { rootfs_build_failed "unsquashfs ${FC_SQUASHFS}"; return 1; }
+    [[ -x "${tree}/bin/sh" ]] || { rootfs_build_failed 'unpacked tree has no /bin/sh'; return 1; }
+    if ! { install -d -m 0755 "${tree}/usr/local/sbin" \
+            && smoke_init > "${tree}/usr/local/sbin/fc-smoke-init" \
+            && chmod 0755 "${tree}/usr/local/sbin/fc-smoke-init"; }; then
+        rootfs_build_failed 'writing fc-smoke-init'; return 1
+    fi
+    size_mib="$(du -sm -- "$tree" | cut -f1)" || size_mib=''
+    [[ "$size_mib" =~ ^[0-9]+$ ]] || { rootfs_build_failed 'measuring the unpacked tree'; return 1; }
+    size_mib=$(( size_mib + 256 ))
     fc_log "Building ${FC_ROOTFS} (${size_mib} MiB)"
-    rm -f -- "${FC_ROOTFS}.part"
-    truncate -s "${size_mib}M" -- "${FC_ROOTFS}.part"
-    mkfs.ext4 -q -F -L fcsmoke -d "$tree" "${FC_ROOTFS}.part" "${size_mib}M"
-    mv -f -- "${FC_ROOTFS}.part" "$FC_ROOTFS"
+    if ! { rm -f -- "${FC_ROOTFS}.part" \
+            && truncate -s "${size_mib}M" -- "${FC_ROOTFS}.part" \
+            && mkfs.ext4 -q -F -L fcsmoke -d "$tree" "${FC_ROOTFS}.part" "${size_mib}M" \
+            && sync -- "${FC_ROOTFS}.part"; }; then
+        rootfs_build_failed "mkfs.ext4 ${FC_ROOTFS}.part"; return 1
+    fi
+    image_sha="$(sha256sum -- "${FC_ROOTFS}.part" | cut -d' ' -f1)" || image_sha=''
+    [[ "$image_sha" =~ ^[0-9a-f]{64}$ ]] || { rootfs_build_failed 'hashing the image'; return 1; }
+    mv -f -- "${FC_ROOTFS}.part" "$FC_ROOTFS" \
+        || { rootfs_build_failed "installing ${FC_ROOTFS}"; return 1; }
+    if ! { printf '%s\nimage=%s\n' "$rootfs_inputs" "$image_sha" > "${FC_ROOTFS_STAMP}.part" \
+            && sync -- "${FC_ROOTFS_STAMP}.part" \
+            && mv -f -- "${FC_ROOTFS_STAMP}.part" "$FC_ROOTFS_STAMP"; }; then
+        rootfs_build_failed "writing ${FC_ROOTFS_STAMP}"; return 1
+    fi
     rm -rf -- "$work"
+    return 0
 }
 
-rootfs_stamp="squashfs=${FC_SQUASHFS_SHA256[$arch]} init=$(smoke_init | sha256sum | cut -d' ' -f1)"
+# Current only if the stamp names today's inputs and the image still has the
+# digest recorded when it was built.
 rootfs_current() {
-    [[ -f "$FC_ROOTFS" && -f "$FC_ROOTFS_STAMP" ]] && [[ "$(cat -- "$FC_ROOTFS_STAMP")" == "$rootfs_stamp" ]]
+    [[ -f "$FC_ROOTFS" && -f "$FC_ROOTFS_STAMP" ]] || return 1
+    local inputs='' image=''
+    { IFS= read -r inputs; IFS= read -r image; } < "$FC_ROOTFS_STAMP" || true
+    [[ "$inputs" == "$rootfs_inputs" && "$image" == image=* ]] || return 1
+    fc_sha256_ok "$FC_ROOTFS" "${image#image=}"
 }
 
-if ! "$check_only" && ! rootfs_current; then
+rootfs_ok=false
+rootfs_current && rootfs_ok=true
+if ! "$check_only" && ! "$rootfs_ok"; then
     if has_tool curl && has_tool unsquashfs && has_tool mkfs.ext4; then
         if fetch_pinned "${FC_CI_URL}/${arch}/${FC_SQUASHFS_NAME}" "$FC_SQUASHFS" "${FC_SQUASHFS_SHA256[$arch]}"; then
-            build_rootfs && printf '%s\n' "$rootfs_stamp" > "$FC_ROOTFS_STAMP"
+            build_rootfs && rootfs_current && rootfs_ok=true
         fi
     fi
 fi
-if rootfs_current; then
+if "$rootfs_ok"; then
     note 'Smoke rootfs' "${FC_SQUASHFS_NAME} + fc-smoke-init (${FC_ROOTFS})"
+elif [[ -f "$FC_ROOTFS" ]]; then
+    lack 'Smoke rootfs' "${FC_ROOTFS} is not from a successful build of the current inputs; rerun setup to rebuild it"
 else
     lack 'Smoke rootfs' "${FC_ROOTFS} not built"
 fi

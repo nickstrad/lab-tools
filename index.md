@@ -8,6 +8,7 @@ The [README](README.md) has install and usage examples. For lab operations, star
 | --- | --- |
 | [labexp](labexp/README.md) | Runs experiments, schedules seed campaigns, records resource profiles, and publishes metrics to the lab dashboards. |
 | [labext](labexp/labext/README.md) | Bridges repo artifacts to the labexp queue. It holds the generic artifact contract, one wrapper folder per artifact and the queue list. |
+| [firecracker](firecracker/README.md) | Prepares an x86_64 or aarch64 host for Firecracker microVMs: KVM check, a pinned release, a guest kernel and rootfs, and a capability report. Includes a smoke test that boots one microVM. |
 | [disk-usage.sh](disk-usage.sh) | Reports filesystem capacity and the size of immediate directory entries. `--docker` adds local Docker disk usage. |
 | [tailsend](tailsend/README.md) | Sends files and folders between the Mac, nickstradlab and vm-1. Uses rsync over SSH when SSH works and Taildrop otherwise. `check` tests a route first. |
 | [view-fingerprint.sh](view-fingerprint.sh) | Reports the current user and shell, OS and kernel, noninteractive sudo availability, tool versions, Docker group membership, disk space, and memory. |

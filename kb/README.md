@@ -50,3 +50,5 @@ fine; private keys, passwords and tokens never are.
 - [Antigravity CLI permissions and hands-free approvals](data/agy-permissions.md) —
   `Shift + Tab` modes, `/permissions` allowlists (`command(*)`), `Ctrl + K`/`Alt + J`
   subagent shortcuts, and `--dangerously-skip-permissions` resume commands.
+
+- [Unattended OpenSSH alongside Tailscale SSH](data/ssh-over-tailscale.md)

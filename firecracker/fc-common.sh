@@ -82,3 +82,41 @@ fc_log() {
 fc_warn() {
     printf '[fc] WARNING: %s\n' "$*" >&2
 }
+
+# Ask KVM whether it can give a VM the interrupt controller Firecracker needs.
+# Firecracker always uses an in-kernel one: on x86_64 KVM_CREATE_IRQCHIP, on
+# aarch64 a virtual GICv3, or GICv2 as its fallback. SoCs without an ARM GIC
+# (Raspberry Pi 3 and older, BCM2837) have no virtual GIC, and Firecracker
+# then fails with "Error creating the global interrupt controller ... No such
+# device". bash cannot issue ioctls, so perl does: it creates a throwaway VM
+# (closed on exit) and, on aarch64, only tests device creation
+# (KVM_CREATE_DEVICE_TEST). Needs read/write access to /dev/kvm.
+# Prints one line. Status 0: supported; 1: not supported; 3: could not probe.
+fc_irqchip_probe() {
+    local arch="$1"
+    if ! command -v perl >/dev/null; then
+        printf 'perl not found\n'; return 3
+    fi
+    perl -e '
+        use strict; use warnings;
+        my $arch = shift;
+        sub out { print "$_[1]\n"; exit $_[0]; }
+        open(my $kvm, "+<", "/dev/kvm") or out(3, "cannot open /dev/kvm: $!");
+        my $vmfd = ioctl($kvm, 0xAE01, 0);                       # KVM_CREATE_VM
+        defined $vmfd or out(3, "KVM_CREATE_VM failed: $!");
+        open(my $vm, "+<&=", int($vmfd)) or out(3, "cannot use the VM fd: $!");
+        if ($arch eq "x86_64") {
+            defined ioctl($vm, 0xAE60, 0)                        # KVM_CREATE_IRQCHIP
+                and out(0, "in-kernel irqchip (KVM_CREATE_IRQCHIP)");
+            out(1, "KVM_CREATE_IRQCHIP failed: $!");
+        }
+        my @tried;
+        for my $gic ([7, "GICv3"], [5, "GICv2"]) {               # KVM_DEV_TYPE_ARM_VGIC_V3 / _V2
+            my $dev = pack("LLL", $gic->[0], 0, 1);              # type, fd, KVM_CREATE_DEVICE_TEST
+            defined ioctl($vm, 0xC00CAEE0, $dev)                 # KVM_CREATE_DEVICE
+                and out(0, "virtual $gic->[1]");
+            push @tried, "$gic->[1]: $!";
+        }
+        out(1, "no virtual GIC (" . join("; ", @tried) . ")");
+    ' "$arch"
+}

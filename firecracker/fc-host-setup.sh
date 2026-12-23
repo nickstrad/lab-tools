@@ -106,6 +106,23 @@ if [[ -n "${SUDO_USER:-}" && -e /dev/kvm ]] && ! id -nG "$SUDO_USER" | tr ' ' '\
     note 'KVM (sudo user)' "${SUDO_USER} is not in the kvm group; non-root use needs: usermod -aG kvm ${SUDO_USER}"
 fi
 
+# The interrupt controller is checked here, before the smoke test, because
+# without it Firecracker cannot start any VM, and the smoke test would only
+# say "Userspace NOT REACHED".
+if [[ "$kvm" == ready ]]; then
+    irqchip_status=0
+    irqchip="$(fc_irqchip_probe "$arch")" || irqchip_status=$?
+    case "$irqchip_status" in
+        0) note 'Interrupt controller' "$irqchip" ;;
+        1) if [[ "$arch" == aarch64 ]]; then
+               lack 'Interrupt controller' "KVM offers ${irqchip}. This SoC has no ARM GIC (for example Raspberry Pi 3 and older, BCM2837), so Firecracker cannot run on this host; see README"
+           else
+               lack 'Interrupt controller' "${irqchip}; Firecracker cannot start a VM on this host"
+           fi ;;
+        *) note 'Interrupt controller' "not checked (${irqchip}); the smoke test is the verdict" ;;
+    esac
+fi
+
 page_size="$(getconf PAGESIZE)"
 if [[ "$page_size" == 4096 ]]; then
     note 'Host page size' '4096'

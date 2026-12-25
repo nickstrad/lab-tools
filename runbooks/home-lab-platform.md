@@ -214,6 +214,9 @@ cluster state/storage and killall changes cluster networking. Uninstall,
 PVC/PV deletion, namespace deletion, and destructive disk cleanup require an
 explicit separately approved recovery procedure with verified backups. Never
 remove Docker volumes or change administrative networking to repair k3s.
+Docker images, volumes and containers that must survive the VM disk cleanup
+carry the label `cleanup.keep=true`; see
+[vm-cleanup/PROTOCOL.md](../vm-cleanup/PROTOCOL.md).
 
 ## Historical first installation attempt
 

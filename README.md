@@ -60,6 +60,18 @@ options or directory arguments exit with status 2.
 The script adapts the reporting portions of a lab VM disk guard and a
 companion disk usage script. It reads usage data and prints to the terminal.
 
+## VM disk cleanup
+
+[vm-cleanup/](vm-cleanup/README.md) holds `cleanup.sh`, which clears the Go
+build cache and prunes Docker build cache and images from last-used evidence.
+It runs as a dry-run unless you pass `--apply`. On vm-1 the disk guard runs it
+at 93%. Docker
+images, volumes and containers labeled **`cleanup.keep=true`** are never removed.
+Everything unlabeled is prunable, so label what must survive and prefer
+rebuildable artifacts: see [the protocol](vm-cleanup/PROTOCOL.md). The folder's
+[skill](vm-cleanup/SKILL.md) and [scenario write-ups](vm-cleanup/scenarios/README.md)
+cover the evaluation loop.
+
 ## Ubuntu terminal tools
 
 ```sh

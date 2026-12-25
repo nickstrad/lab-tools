@@ -1,5 +1,14 @@
 # Home Lab Platform — current state
 
+**vm-cleanup built, not merged (2026-12-25):** branch `feat/vm-cleanup` adds
+[vm-cleanup/](vm-cleanup/README.md): `cleanup.sh`, the `cleanup.keep=true`
+[protocol](vm-cleanup/PROTOCOL.md), a skill and the vm-1 scenarios. On vm-1 the
+disk guard now calls the installed copy `/root/bin/vm-cleanup.sh`; the
+rollback copy is `/root/bin/disk-guard.sh.bak-20261225-pre-vm-cleanup`. Next:
+cross-family review (Fable for this Opus build), then merge, then refresh
+`/root/bin/vm-cleanup.sh` from `main`. Run report:
+`/root/runs/disk-guard/vm-cleanup-report.md`.
+
 **aiusage final tweak pass — landable:** Astra reviewed `feat/ai-usage` at baseline
 adfc482 against `/root/briefs/ai-usage-brief.md`, including both cloud addenda.
 Small parser/configuration fixes and README corrections are implemented; unit,

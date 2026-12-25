@@ -52,3 +52,7 @@ fine; private keys, passwords and tokens never are.
   subagent shortcuts, and `--dangerously-skip-permissions` resume commands.
 
 - [Unattended OpenSSH alongside Tailscale SSH](data/ssh-over-tailscale.md)
+
+- [Docker cleanup and the `cleanup.keep=true` label](data/vm-cleanup.md): what
+  vm-cleanup prunes, how to protect an image, volume or container, and the
+  err-toward-remaking rule.

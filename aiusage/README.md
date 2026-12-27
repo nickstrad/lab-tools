@@ -42,7 +42,9 @@ credential refreshes, account changes or paid API requests were made.
 - **Stability/auth:** Claude and Codex internal routes may change. Expired or
   rejected credentials are unavailable with HTTP status; use the owning CLI to
   sign in. The reporter never refreshes or rewrites credentials. Antigravity and
-  Muse require their CLI on PATH and an existing login; no dashboard scraping.
+  Muse require their CLI and an existing login; no dashboard scraping. The CLI
+  is looked up on PATH, then in `$HOME/.local/bin` and `/root/.local/bin`, so
+  scheduled jobs with a minimal PATH still find it.
 
 Sources: [OpenRouter current-key contract](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key),
 [Claude organization usage API](https://platform.claude.com/docs/en/manage-claude/usage-cost-api),
@@ -123,7 +125,8 @@ not opened. Project findings are recorded here rather than in the VM store.
 
 ## Install and run
 
-Requires Go 1.26 to build, plus `agy` / `muse` on PATH for their rows. Verified
+Requires Go 1.26 to build, plus `agy` / `muse` on PATH or in `~/.local/bin`
+for their rows; the CLIs themselves need `HOME` set to find their login. Verified
 with agy 1.5.27 and Muse 1.4.28. Missing CLIs leave the other providers working.
 
 ```sh

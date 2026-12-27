@@ -36,3 +36,43 @@ func TestCommandBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveFallsBackToLocalBin(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	if e := os.MkdirAll(bin, 0700); e != nil {
+		t.Fatal(e)
+	}
+	p := filepath.Join(bin, "usage-cli")
+	if e := os.WriteFile(p, []byte("#!/bin/sh\nprintf ok\n"), 0700); e != nil {
+		t.Fatal(e)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	if got := Resolve("usage-cli"); got != p {
+		t.Fatalf("Resolve = %q, want %q", got, p)
+	}
+	out, e := Run(context.Background(), "usage-cli")
+	if e != nil || string(out) != "ok" {
+		t.Fatalf("Run = %q, %v", out, e)
+	}
+	if got := Resolve("no-such-usage-cli"); got != "no-such-usage-cli" {
+		t.Fatalf("missing command resolved to %q", got)
+	}
+	if got := Resolve("/abs/usage"); got != "/abs/usage" {
+		t.Fatalf("path changed to %q", got)
+	}
+}
+
+func TestResolvePrefersPath(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "usage-cli")
+	if e := os.WriteFile(p, []byte("#!/bin/sh\n"), 0700); e != nil {
+		t.Fatal(e)
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", dir)
+	if got := Resolve("usage-cli"); got != p {
+		t.Fatalf("Resolve = %q, want %q", got, p)
+	}
+}

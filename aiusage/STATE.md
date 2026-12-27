@@ -3,7 +3,13 @@
 Goal/spec: `/root/briefs/ai-usage-brief.md`, including cloud Addendum and Named
 additions. Survey, source links and blockers: [README.md](README.md).
 
-Status: OpenAI org API spend row added on branch `aiusage-openai` (2026-12-27,
+Status: Antigravity row fix on branch `aiusage-antigravity-path` (2026-12-27,
+stacked on `aiusage-openai`, unmerged, unreviewed): `command.Resolve` falls back
+to `~/.local/bin` and `/root/.local/bin` when `agy`/`muse` are not on PATH, so
+minimal-PATH report jobs show the Antigravity rows again. Next: review, merge
+after `aiusage-openai`. Muse still reports `server_sent_no_usage` even with a
+full PATH; that is a separate Muse-side gap.
+Previous: OpenAI org API spend row added on branch `aiusage-openai` (2026-12-27,
 unmerged, unreviewed): `internal/openai` (Costs API, month-to-date vs recorded
 $100 limit), `OPENAI_ADMIN_KEY` in config, live check $5.39. Next: review, then
 merge to main. Earlier baseline: Astra final tweak pass PASS on `feat/ai-usage`

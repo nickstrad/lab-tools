@@ -77,3 +77,34 @@ func TestCloudCredentials(t *testing.T) {
 		t.Fatal("implicit credentials accepted")
 	}
 }
+
+func TestOpenAIAdminCredential(t *testing.T) {
+	home := t.TempDir()
+	env := map[string]string{}
+	get := func(k string) string { return env[k] }
+	if Load(get, home).OpenAIAdmin != "" {
+		t.Fatal("key invented without a source")
+	}
+	def := filepath.Join(home, DefaultOpenAISecretsFile)
+	if err := os.MkdirAll(filepath.Dir(def), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(def, []byte("OTHER=x\nOPENAI_ADMIN_KEY='default-file'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if Load(get, home).OpenAIAdmin != "default-file" {
+		t.Fatal("default file not read")
+	}
+	explicit := filepath.Join(home, "explicit.env")
+	if err := os.WriteFile(explicit, []byte("export OPENAI_ADMIN_KEY=explicit-file\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	env["AIUSAGE_SECRETS_FILE"] = explicit
+	if Load(get, home).OpenAIAdmin != "explicit-file" {
+		t.Fatal("explicit file did not win over default")
+	}
+	env["OPENAI_ADMIN_KEY"] = "env-key"
+	if Load(get, home).OpenAIAdmin != "env-key" {
+		t.Fatal("environment did not win")
+	}
+}

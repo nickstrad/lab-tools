@@ -42,10 +42,10 @@ func TestExecutableWithoutCredentials(t *testing.T) {
 	if e := json.Unmarshal(b, &rows); e != nil {
 		t.Fatal(e)
 	}
-	if len(rows) != 18 || rows[0].Status != "unavailable" || rows[3].Provider != "Antigravity" || *rows[3].Remaining != 50 || rows[4].Remaining != nil {
+	if len(rows) != 19 || rows[0].Status != "unavailable" || rows[3].Provider != "OpenAI" || rows[3].Status != "unavailable" || rows[4].Provider != "Antigravity" || *rows[4].Remaining != 50 || rows[5].Remaining != nil {
 		t.Fatalf("unexpected report: %s", b)
 	}
-	for _, r := range rows[5:] {
+	for _, r := range rows[6:] {
 		if r.Status != "unavailable" || r.Remaining != nil {
 			t.Fatal("missing cloud credentials fabricated billing data")
 		}

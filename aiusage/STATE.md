@@ -3,7 +3,11 @@
 Goal/spec: `/root/briefs/ai-usage-brief.md`, including cloud Addendum and Named
 additions. Survey, source links and blockers: [README.md](README.md).
 
-Status: Astra final tweak pass PASS / landable on `feat/ai-usage`.
+Status: OpenAI org API spend row added on branch `aiusage-openai` (2026-12-27,
+unmerged, unreviewed): `internal/openai` (Costs API, month-to-date vs recorded
+$100 limit), `OPENAI_ADMIN_KEY` in config, live check $5.39. Next: review, then
+merge to main. Earlier baseline: Astra final tweak pass PASS on `feat/ai-usage`
+(merged to main).
 Implementation 7937850 is pushed to origin; this commit records the handoff.
 Reviewed baseline: adfc482, including AI implementation a66dce3 and cloud
 implementation 8d33809. Working tree: `/root/Software/lab-tools-astra-aiusage`.

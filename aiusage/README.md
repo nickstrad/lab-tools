@@ -16,6 +16,7 @@ credential refreshes, account changes or paid API requests were made.
 | OpenAI / Codex | First-party CLI backend `GET https://chatgpt.com/backend-api/wham/usage`, bearer `tokens.access_token` and `ChatGPT-Account-Id` from `~/.codex/auth.json`. Internal endpoint used by the open-source CLI; not a public usage API. | Live primary window was weekly (`limit_window_seconds=604800`), 20% used, Unix reset; secondary null. Window duration determines scope, not primary/secondary position. |
 | Google / Antigravity | Official CLI fallback `agy usage --json`; CLI owns Google subscription auth. | Live `command.data.groups[].buckets[]`: `remaining_fraction`, `window`, `reset_time`; weekly and 5h buckets for Gemini and Claude/GPT groups. Some unused buckets return epoch reset: display unknown. No model turn (num_turns=0). |
 | Muse | Installed CLI `muse usage --json` (help: “no model turn”), existing subscription login. | Live schemaVersion=1, allowance=null, reason=server_sent_no_usage. This is unavailable, not zero consumption or unlimited allowance. |
+| OpenAI API (org) | Official Costs API `GET https://api.openai.com/v1/organization/costs?start_time=<1st of month, America/Chicago>&bucket_width=1d&limit=31`, bearer read-only Admin key `OPENAI_ADMIN_KEY`; follows `next_page` (bounded). Added 2026-12-27 on owner request. | Daily USD buckets summed into month-to-date spend (live $5.39 on 2026-12-27). The API has no balance or limit route, so the $100/month organization limit is the recorded constant `openai.MonthlyLimitUSD` (update it by hand if the owner changes the limit). Percent used is in the reason column; reset is the next Chicago month start. Buckets are daily, so the first bucket boundary may not align exactly with Chicago midnight. |
 
 ### Gaps
 
@@ -32,8 +33,8 @@ credential refreshes, account changes or paid API requests were made.
 - **OpenRouter exact reset timestamp:** current-key metadata exposes a cadence
   (`monthly`), not the next timestamp. Display cadence separately in JSON and in
   the reset column; no inferred date. An uncapped key has unknown limit/remaining.
-- **API billing outside these subscriptions:** no Anthropic admin or OpenAI org
-  admin key was found among environment names or the existing secrets-file key
+- **API billing outside these subscriptions:** OpenAI org API spend is now
+  reported (see the OpenAI API row above). No Anthropic admin key was found among environment names or the existing secrets-file key
   names. Admin organization usage APIs require suitable credentials/roles and
   measure API usage rather than the personal subscription pools. Implementing
   those separate billing scopes needs an owner request and supplied admin auth.
@@ -141,7 +142,8 @@ AIUSAGE_SECRETS_FILE="$HOME/Software/.secrets/yt-transcribe.env" \
 `OPENROUTER_API_KEY` in the environment takes precedence over the optional
 `AIUSAGE_SECRETS_FILE`. That file accepts literal `NAME=value`, `export NAME=value`,
 and matching single/double quotes. It performs no expansion, command execution
-or sourcing; use literal values without trailing comments. No file is scanned
+or sourcing; use literal values without trailing comments. Apart from the OpenAI
+default file described below, no file is scanned
 implicitly. `OPENROUTER_KEY_NAME` is only a display label (default `configured key`),
 not an API-selected key or a verified key identity. Empty labels, labels longer
 than 100 bytes, surrounding whitespace or control characters fall back to
@@ -153,6 +155,10 @@ wins over the **same explicit** `AIUSAGE_SECRETS_FILE` literal reader. Select
 `~/Software/.secrets/jobsearch.env` for Browser Use or `c4-video.env` for ElevenLabs.
 For all keyed services together, inject their environment variables with your
 secrets manager or select one private file containing literal assignments.
+`OPENAI_ADMIN_KEY` (read-only OpenAI Admin key) resolves from the environment,
+then `AIUSAGE_SECRETS_FILE`, then — the one implicit file read —
+`$HOME/Software/.secrets/social-story-hosting.env` (`config.DefaultOpenAISecretsFile`),
+read with the same literal parser and used only for that variable.
 Never pass keys as flags. The reporter does not extract GitHub credentials;
 its GitHub row records the survey blocker rather than a runtime integration.
 

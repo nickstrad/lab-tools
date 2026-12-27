@@ -11,7 +11,13 @@ import (
 	"unicode"
 )
 
-type Config struct{ OpenRouter, Scope, Claude, Codex, Account, BrowserUse, ElevenLabs string }
+type Config struct{ OpenRouter, Scope, Claude, Codex, Account, BrowserUse, ElevenLabs, OpenAIAdmin string }
+
+// DefaultOpenAISecretsFile (relative to home) holds the owner's read-only OpenAI
+// Admin API key. It is the one file read without AIUSAGE_SECRETS_FILE naming it,
+// and only for OPENAI_ADMIN_KEY, because that key lives in a different file than
+// the other aiusage credentials. It is read as literals, never sourced.
+const DefaultOpenAISecretsFile = "Software/.secrets/social-story-hosting.env"
 
 func read(path string) []byte {
 	f, e := os.Open(path)
@@ -38,6 +44,9 @@ func Load(getenv func(string) string, home string) Config {
 	// Resolve only explicitly selected files. The inventory is never scanned at runtime.
 	c.BrowserUse = credential(getenv, "BROWSER_USE_API_KEY")
 	c.ElevenLabs = credential(getenv, "ELEVENLABS_API_KEY")
+	if c.OpenAIAdmin = credential(getenv, "OPENAI_ADMIN_KEY"); c.OpenAIAdmin == "" && home != "" {
+		c.OpenAIAdmin = envKey(read(filepath.Join(home, DefaultOpenAISecretsFile)), "OPENAI_ADMIN_KEY")
+	}
 	codexHome := getenv("CODEX_HOME")
 	if codexHome == "" {
 		codexHome = filepath.Join(home, ".codex")

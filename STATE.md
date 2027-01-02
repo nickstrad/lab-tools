@@ -1,5 +1,16 @@
 # Home Lab Platform — current state
 
+**Standards: reuse dst, rapid for property tests — landed 2027-01-02** (Nick's
+direction, 2027-01-01). [GO-CODING-APPROACH.md](GO-CODING-APPROACH.md) gains
+*Deterministic simulation: reuse dst* (reuse `github.com/nickstrad/dst`, what
+stays in the consumer, and the planning rule that names a dst extension) and a
+property-test rule (`pgregory.net/rapid`, `proptest`); three plan documents no
+longer direct the opposite. Commits 40dd333, ac5423b, 247d0c7, 96774e5. Opus
+built, Astra reviewed (FAIL, one repair round, PASS). Existing hand-rolled
+property tests in labexp and sstate were listed for Nick, not rewritten:
+`/root/runs/dst-standards-orchestrator-2027-01-01/orchestrator-report.md`.
+Nothing in flight.
+
 **aiusage final tweak pass — landable:** Astra reviewed `feat/ai-usage` at baseline
 adfc482 against `/root/briefs/ai-usage-brief.md`, including both cloud addenda.
 Small parser/configuration fixes and README corrections are implemented; unit,

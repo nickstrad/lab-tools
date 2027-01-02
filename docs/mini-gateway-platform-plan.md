@@ -24,7 +24,7 @@ this changes documentation only, without app or cluster mutations.
 | Runtime | `cmd/mini-gateway`, `cmd/mgctl`, `cmd/loadgen`; JSON configuration and bounded shutdown. | Project adds production multi-stage image and optional load/canary images. No Dockerfile or portable Kubernetes package was found in this revision. |
 | Local deployment | `deploy/dev/up.sh`, `docker-compose.yml`, `down.sh`: gateway is a host binary, Postgres and monitoring are Docker containers; DB uses tmpfs. | Preserve this workflow. Create a separate portable deployment base and lab overlay with durable Postgres PVC; never use `make run-down` as a persistent platform stop. |
 | Simulation | `scripts/sweep.sh`, `internal/sim/simtest`, `test/e2e`, `cmd/mgsim`. | Reuse native ranges/replay, mount durable evidence, aggregate coverage honestly. `mgsim` is 11 toy echo + 5 database baseline scenarios, not the full gateway/fleet test suite. |
-| Property/fuzz | Native model tests and Go fuzz targets; `scripts/fuzz.sh` and planted-bug tests. | Expose missing property case/range controls in the project without replacing its generators. Export crashers and bounded fuzz cache. |
+| Property/fuzz | Native model tests and Go fuzz targets; `scripts/fuzz.sh` and planted-bug tests. | Expose missing property case/range/seed controls in the project. Where that work touches the tests' generators, new and touched property tests follow [lab-tools' standard](../GO-CODING-APPROACH.md#tests-portability-and-handoff) (*Property-based tests & fuzzing*: rapid); mini-gateway's own conventions govern its module policy and are being updated separately in that repo. Export crashers and bounded fuzz cache. |
 | Live tests | `scripts/tier-r.sh`, `test/e2e/realtier.go`, `test/bench/benchrun`: Docker-managed dependencies, real processes and isolated ports. | Project introduces an explicit externally provisioned dependency mode; platform runs owned PG17 dependencies and finite Jobs. Existing scripts cannot simply be placed in an unprivileged Kubernetes Job. |
 | Telemetry | `/healthz`, `/stats`, `/metrics`, CSV, OTLP/HTTP JSON; `deploy/obs-dev/otelcol.yaml`, `scripts/obs-chain.sh`. | Add OTel SDK instrumentation at the obs/runtime boundary; export only to shared Collector, then Prometheus; preserve CSV, naming/merge laws and freshness. |
 | Readiness | `internal/shell/admin.go` returns 503 only for failed health; degraded health is 200. `drain_test.go` proves 200 while draining; `tcp_test.go` proves admin answers while engine blocked. | Project adds explicit readiness semantics (accepting, not draining, fresh engine publication), independently tested. HTTP 200 from `/healthz` alone is insufficient. |
@@ -107,8 +107,10 @@ coalescing hardcodes 400 seeds (100 under `-short`). Repeating them with `-count
 repeats existing deterministic cases rather than generating new case coverage.
 Project work should add bounded seed/range/case inputs and exact replay of a
 reported configuration/seed, retaining current defaults and CI expectations.
-No general shrinking contract should be claimed for these model tests; native
-Go fuzzing provides minimized failure inputs where supported.
+Where that changes a test's generator, the property-test rule in the table
+above applies. No general shrinking contract should be claimed for these
+model tests as they stand; native Go fuzzing provides minimized failure
+inputs where supported.
 
 A bounded single-target fuzz profile can use:
 

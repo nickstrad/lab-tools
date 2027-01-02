@@ -34,7 +34,11 @@ Dependencies point inward:
   exit. Keep behavior in testable packages.
 
 Prefer the standard library. Add a dependency only for a concrete need;
-record the reason and keep it inside the layer that uses it. A provider's
+record the reason and keep it inside the layer that uses it. The
+deterministic simulation kernel `github.com/nickstrad/dst` is a standing,
+already-justified dependency for simulation (see
+[Deterministic simulation: reuse dst](#deterministic-simulation-reuse-dst));
+name it as the reason, do not re-argue it. A provider's
 SDK recommendation does not imply a Go SDK exists: verify the official
 API contract before choosing a client or encoding requests.
 
@@ -213,6 +217,44 @@ apply *Production SQLite* norms:
   filesystems. Never back up an active WAL database with raw `cp` — use the
   Online Backup API, `VACUUM INTO`, or Litestream, and test restores with
   `PRAGMA integrity_check`.
+
+## Deterministic simulation: reuse dst
+
+Nick's direction, 2027-01-01. This rule also stands for sibling repos that
+take this file as their reference.
+
+- **Reuse, never rebuild:** deterministic simulation machinery comes from
+  `github.com/nickstrad/dst` (tag `v0.1.0`, spec version 1, frozen) and is
+  never re-created from scratch in a consumer. Package `dst` gives virtual
+  time, an event queue ordered by time then sequence number, cancellable
+  timers with generation-checked handles, named random streams, step,
+  same-instant and queue limits, invariant checks with first-failure-wins,
+  typed outcomes, a trace with a SHA-256 digest, and a replay record.
+  Package `simtest` gives the seed sweep as subtests, the replay line and
+  the rerun-and-compare determinism check.
+- **Consuming it:** require a tag in `go.mod` (`go get
+  github.com/nickstrad/dst@v0.1.0`, then `go mod tidy`) and do not commit
+  a `go.work`. Rust consumers take the `dst` crate as a git dependency at
+  the same tag. Access, local checkouts and upgrades: dst's
+  `docs/consuming.md`.
+- **What stays in the consumer:** what can fail and what correct means for
+  that system: the fault registry and schedule text, shrinkers, its own
+  node, network or store model, its invariants and error types. The dst
+  kernel knows no faults, nodes or networks. In `mini-gateway`, the kernel
+  now owns the clock, queue, timer handles, run loop, limits, invariant
+  checks, stream derivation and trace digest; its `internal/sim` layer keeps
+  faults, schedule text, the shrinker, the `REPLAY:` line, its error types,
+  `Snapshot`, the state digest and quiesce checks
+  (`docs/knowledge/sim-dst-layer.md` there). The
+  `distributed-systems-algorithms` adapter likewise keeps nodes,
+  incarnations, timers and its network and store models over the kernel.
+- **Planning rule:** when planned work needs simulation dst does not have
+  (I/O and disk faults, persistence across restarts, a new paradigm), the
+  plan names the **dst extension** as part of the work, done in dst by its
+  own spec-first process (the semantics rule, then the TLA+ and Lean
+  models, then the conformance vectors, then each library), rather than
+  growing a local simulator in the consumer. A plan that touches such an
+  area and is silent on dst is incomplete.
 
 ## Tests, portability and handoff
 

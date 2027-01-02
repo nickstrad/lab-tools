@@ -584,7 +584,7 @@ flowchart TD
 
 ### Key Property Tests & Invariants by Chunk
 
-Following [GO-CODING-APPROACH.md](../GO-CODING-APPROACH.md) (*Effective Software Testing* + design-by-contract), every chunk must include deterministic seeded property tests (`math/rand/v2`) and/or `testing.F` fuzz targets for its core invariants — plus always-on test assertions guarding pre/post-conditions:
+Following [GO-CODING-APPROACH.md](../GO-CODING-APPROACH.md) (*Effective Software Testing* + design-by-contract), every chunk must include property tests and/or `testing.F` fuzz targets for its core invariants — plus always-on test assertions guarding pre/post-conditions. The landed labexp chunks wrote their property tests with hand-rolled seeded `math/rand/v2` (and in one case `math/rand`) generators, as this plan then directed. New property tests follow the standards' *Property-based tests & fuzzing* rule instead (`pgregory.net/rapid`, no hand-rolled generators or shrinkers, 2027-01-01); the existing tests move to rapid only when their owning work touches them:
 
 | Chunk | Key Places for Property Tests & Fuzzing | Required Invariants |
 | --- | --- | --- |

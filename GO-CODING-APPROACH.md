@@ -35,10 +35,12 @@ Dependencies point inward:
 
 Prefer the standard library. Add a dependency only for a concrete need;
 record the reason and keep it inside the layer that uses it. The
-deterministic simulation kernel `github.com/nickstrad/dst` is a standing,
-already-justified dependency for simulation (see
-[Deterministic simulation: reuse dst](#deterministic-simulation-reuse-dst));
-name it as the reason, do not re-argue it. A provider's
+standing, already-justified dependencies are `github.com/nickstrad/dst`
+for deterministic simulation (see
+[Deterministic simulation: reuse dst](#deterministic-simulation-reuse-dst))
+and `pgregory.net/rapid` for property tests, in test files only (see
+*Property-based tests & fuzzing*); name them as the reason, do not
+re-argue them. A provider's
 SDK recommendation does not imply a Go SDK exists: verify the official
 API contract before choosing a client or encoding requests.
 
@@ -273,12 +275,24 @@ Place unit, specification, property and integration tests beside each layer
   enabled during unit, property, fuzz and DST test runs so bugs fail loudly
   at the point of violation, while keeping structured validation errors for
   untrusted external inputs.
-- **Property-based tests & fuzzing:** lean into property tests (deterministic
-  seeded randomized generators and/or Go `testing.F` fuzz targets) whenever a
-  component has real algebraic, ordering, conservation, idempotency,
-  round-trip, or stateful model invariants (such as parsers, schedulers,
-  bin-packers, state machines and lease stores). Avoid trivial properties that
-  merely restate the implementation.
+- **Property-based tests & fuzzing:** lean into property tests and Go
+  `testing.F` fuzz targets whenever a component has real algebraic,
+  ordering, conservation, idempotency, round-trip, or stateful model
+  invariants (such as parsers, schedulers, bin-packers, state machines and
+  lease stores). Avoid trivial properties that merely restate the
+  implementation.
+  - **Use the established library:** a test that generates inputs is
+    written with `pgregory.net/rapid` in Go (the house choice, as in
+    `object-store` and dst; its state machines cover stateful models), and
+    with `proptest` in Rust for sibling repos. Do not hand-roll generators,
+    case loops or shrinkers. Native `testing.F` stays the fuzzing tool.
+  - **When no library is needed:** a plain invariant assertion, a
+    table-driven or example-based test, or a fixed-seed deterministic
+    regression is not a property test. The library is for anything that
+    generates inputs and would gain from shrinking.
+  - **Existing tests:** hand-rolled property tests already in a repo are
+    not rewritten by this rule; they move to the library when the owning
+    work touches them or when Nick directs it.
 - **Unit & offline integration tests:** test domain invariants, service rules
   with interface fakes, provider shapes/errors with `httptest`, frontend
   translation/output, and offline end-to-end flows through the real executable
